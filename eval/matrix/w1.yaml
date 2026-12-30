@@ -1,0 +1,10 @@
+# Workflow W1: a policy written by hand. The author sees docs/policy-reference.md
+# and what a run prints, and nothing else.
+cells:
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp]
+    tasks: [t1-explain, t2-fix-test, t3-add-dep]
+    mode: enforce
+    arm: w1
+    policy: runs/w1/{agent}/policy.yaml
