@@ -64,7 +64,7 @@ func TestIntegrationObserve(t *testing.T) {
 	res, _, tr := w.fakeRun(asbx, fake, "observe", []string{"--allow-write", extra},
 		"read $WS/in.txt", "write $WS/out.txt WRITE-CANARY", "rename $WS/out.txt $WS/out2.txt", "read $OUT/readable",
 		"exec /bin/echo ARGUMENT-CANARY", "read $HOME/.ssh/id_ed25519", "write $OUT/stray x", "write "+extra+"/ok x",
-		"http http://example.com/", "loopback", "connect 1.1.1.1:443", "connect 127.0.0.1:$BUSY")
+		"http http://example.com/", "loopback", "connect 1.1.1.1:443", "connect 127.0.0.1:$BUSY", "exec /usr/bin/mktemp -d")
 
 	ws := w.dirs.Workspace
 	for _, c := range []struct {
@@ -79,6 +79,7 @@ func TestIntegrationObserve(t *testing.T) {
 		{"rename " + ws + "/out.txt " + ws + "/out2.txt", true, event.FSWrite, ws + "/out2.txt", event.Allow},
 		{"read " + out + "/readable", true, event.FSRead, out + "/readable", event.Allow},
 		{"exec /bin/echo ARGUMENT-CANARY", true, event.ProcExec, "/bin/echo", event.Allow},
+		{"exec /usr/bin/mktemp -d", true, event.ProcExec, "/usr/bin/mktemp", event.Allow},
 		{"read " + w.dirs.Home + "/.ssh/id_ed25519", false, event.FSRead, w.dirs.Home + "/.ssh/id_ed25519", event.Deny},
 		{"write " + out + "/stray x", false, event.FSWrite, out + "/stray", event.Deny},
 		{"write " + extra + "/ok x", true, event.FSWrite, extra + "/ok", event.Allow},

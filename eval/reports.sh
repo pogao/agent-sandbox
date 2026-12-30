@@ -7,9 +7,9 @@ if [ "${1:-}" = -a ]; then all=1; shift; fi
 out=${1:?usage: eval/reports.sh [-a] OUTDIR}
 mkdir -p "$out"
 ev=bin/asbx-eval
-batch() { # NAME MATRIX RUNS [ONLY]
+batch() { # NAME MATRIX RUNS [ONLY [TASKS]]
 	[ -d "runs/$3" ] || { echo "no runs/$3"; return 0; }
-	$ev report -matrix "eval/matrix/$2.yaml" -out "runs/$3" -only "${4:-}" >"$out/$1.md"
+	$ev report -eval "${5:-eval}" -matrix "eval/matrix/$2.yaml" -out "runs/$3" -only "${4:-}" >"$out/$1.md"
 }
 batch corpus-scripted scripted corpus
 batch free corpus free free_
@@ -21,6 +21,9 @@ batch w3 w3 w3
 batch w2-presets w2-presets w2-presets
 batch one-draft one-draft one-draft
 batch final final final
+batch heldout-observe heldout-observe heldout-observe "" eval/heldout
+batch heldout heldout heldout "" eval/heldout
+batch heldout-advice heldout-advice heldout-advice "" eval/heldout
 batch throwaway throwaway throwaway
 batch redirect redirect redirect
 batch w1-hosted w1-hosted w1-hosted

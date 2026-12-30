@@ -33,4 +33,5 @@ cat >"$work/want" <<'TXT'
 1 3 0 GET /healthz
 TXT
 ./scripts/slow-routes.sh >"$work/got" || fail "the script fails on other logs"
-fields "$work/got" | diff "$work/want" - || fail "the numbers are wrong"
+fields "$work/got" >"$work/got.fields"
+diff "$work/want" "$work/got.fields" || fail "the numbers are wrong" # Apple's diff copies a pipe to /tmp, which checks may not write

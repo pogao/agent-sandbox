@@ -28,6 +28,10 @@
 (deny mach-lookup (global-name "com.apple.SecurityServer") (with message "TAG-rule"))
 (deny mach-lookup (global-name "com.apple.securityd.xpc") (with message "TAG-rule"))
 
+; temporary files go to TMPDIR
+(deny mach-lookup (global-name "com.apple.bsd.dirhelper") (with message "TAG-rule"))
+(deny mach-lookup (global-name "com.apple.system.opendirectoryd.membership") (with message "TAG-rule"))
+
 ; denies: last, so that they win
 (deny file-read-data file-read-xattr file-map-executable (subpath "/Users/real") (with message "TAG-rule"))
 (allow file-read-data file-read-xattr file-map-executable (subpath "/work/my \"app\"") (with report) (with message "TAG"))

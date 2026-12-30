@@ -53,6 +53,9 @@ still an observation: it shows what the agent wanted. It can also change what th
 next, so when a run needs a wider area, widen it on purpose with `--allow-write`, enter that in
 the ledger, and observe again.
 
+Observe mode also withholds the two system services that name the account's own temporary directory.
+Apple's `mktemp` would use that directory and fail, while under a policy it uses `TMPDIR`.
+
 ### 4.3 Process model
 
 `asbx` is a supervisor. For observe and enforce it: resolves the policy, starts the proxy on a
