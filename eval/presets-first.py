@@ -1,17 +1,20 @@
-"""Plays an author who starts with a blank policy and takes the presets that
-"asbx policy suggest" names before any single rule.
+"""Plays an author who starts with a blank policy, or with the given one, and
+takes the presets that "asbx policy suggest" names before any single rule.
 
-usage: eval/presets-first.py AGENT PROJECT OUTDIR
+usage: eval/presets-first.py AGENT PROJECT OUTDIR [START]
 Prints one line per run. Compare with "asbx-eval authors -start
 eval/policies/blank.yaml", whose authors get single rules only.
 """
-import json, os, re, subprocess, sys
+import json, os, re, shutil, subprocess, sys
 
-agent, project, out = sys.argv[1:4]
+agent, project, out, *start = sys.argv[1:]
 out = os.path.abspath(out)
 os.makedirs(out)
 tasks = sorted((t for t in os.listdir(f"eval/tasks/{project}") if re.match(r"t\d+-", t)), key=lambda t: int(t[1:t.index("-")]))
 extends, runs = ["base"], 0
+if start:
+    shutil.copy(start[0], f"{out}/start.yaml")
+    extends = ["./start.yaml"]
 
 
 def write():

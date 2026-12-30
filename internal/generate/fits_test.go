@@ -1,9 +1,11 @@
 package generate
 
 import (
-	"reflect"
+	"fmt"
+	"strings"
 	"testing"
 
+	"github.com/pogao/agent-sandbox/internal/event"
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
 
@@ -27,14 +29,39 @@ func TestFits(t *testing.T) {
 		known[name] = resolved(t, "version: 0\nexec: {default: allow}\n"+text, trace)
 	}
 	p := resolved(t, "version: 0\nexec: {default: allow}\nfilesystem: {read: ['${workspace}/**']}", trace)
-	fits, undecided := Fits(p, trace, known)
-	want := []Fit{{"homebrew", 2}, {"agent", 1}, {"node", 1}}
-	if !reflect.DeepEqual(fits, want) || undecided != 5 {
-		t.Errorf("got %v of %d, want %v of 5", fits, undecided, want)
+	fit := func(tr *event.Trace, denied bool, presets map[string]*policy.Policy) (string, int) {
+		fits, undecided := Fits([]Judged{{tr, p, presets}}, denied)
+		var out []string
+		for _, f := range fits {
+			out = append(out, fmt.Sprintf("%s %d %s", f.Preset, f.Answers, f.Seen[0]))
+		}
+		return strings.Join(out, "\n"), undecided
+	}
+	want := "homebrew 2 fs.read /opt/homebrew/Cellar/node/26/bin/node\nagent 1 fs.write /private/tmp/agent-501/x.sock\nnode 1 fs.write ~/.npm/_logs/a"
+	if got, undecided := fit(trace, true, known); got != want || undecided != 5 {
+		t.Errorf("got\n%s\nof %d, want\n%s\nof 5", got, undecided, want)
 	}
 
-	recorded := observed(`write ~/.npm/_logs/a | node | denied`)
-	if fits, undecided := Fits(p, recorded, known); len(fits) != 0 || undecided != 0 {
-		t.Errorf("a write that recording refused picks %v of %d", fits, undecided)
+	for _, tt := range []struct {
+		name, line string
+		undecided  int
+	}{
+		{"a write that recording refused", "write ~/.npm/_logs/a | node | denied", 0},
+		{"a port that some program opened", "listen localhost:0 | server.test", 1},
+	} {
+		if got, undecided := fit(observed(tt.line), false, map[string]*policy.Policy{
+			"node": resolved(t, "version: 0\nexec: {default: allow}\nfilesystem: {write: [~/.npm/**]}\nnetwork: {allow: ['localhost:*']}", trace),
+		}); got != "" || undecided != tt.undecided {
+			t.Errorf("%s picks %q of %d", tt.name, got, undecided)
+		}
+	}
+
+	// Every preset includes base here, so all of them answer what base does.
+	with := map[string]*policy.Policy{
+		"base":  resolved(t, "version: 0\nexec: {default: allow}\nfilesystem: {read: [/usr/**]}", trace),
+		"agent": resolved(t, "version: 0\nexec: {default: allow}\nfilesystem: {read: [/usr/**, /opt/**]}", trace),
+	}
+	if got, _ := fit(observed("read /usr/lib/x | sh"), false, with); got != "base 1 fs.read /usr/lib/x" {
+		t.Errorf("a policy without base is told to add %q", got)
 	}
 }

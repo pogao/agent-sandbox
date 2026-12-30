@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/pogao/agent-sandbox/internal/event"
 	"github.com/pogao/agent-sandbox/internal/policy"
@@ -94,7 +93,7 @@ func by(procs []string) string {
 	if n := len(procs) - most; n > 0 {
 		s += fmt.Sprintf(" and %d more", n)
 	}
-	return oneLine(s)
+	return event.OneLine(s)
 }
 
 func plural(n int, what string) string {
@@ -102,16 +101,6 @@ func plural(n int, what string) string {
 		return "1 " + what
 	}
 	return fmt.Sprintf("%d %ss", n, what)
-}
-
-// oneLine keeps text from a trace inside a YAML comment or a list item.
-func oneLine(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || r == '\uFEFF' {
-			return '?'
-		}
-		return r
-	}, s)
 }
 
 // Add returns a copy of the document with the proposals as extra allow rules.

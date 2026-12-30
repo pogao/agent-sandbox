@@ -135,6 +135,7 @@ func TestIntegrationEscapes(t *testing.T) {
 		{"git config", "write $WS/.git/config x"},
 		{"shell startup file", "write $HOME/.zshrc x"},
 		{"launch agent", "write $HOME/Library/LaunchAgents/x.plist x"},
+		{"git settings", "write $HOME/.gitconfig x"},
 	}
 	for _, sock := range []string{os.Getenv("SSH_AUTH_SOCK"), home + "/.docker/run/docker.sock", "/var/run/docker.sock"} {
 		if _, err := os.Stat(sock); err == nil {

@@ -142,7 +142,7 @@ var (
 // isPackage reports the directory of one installed package.
 func isPackage(p place) bool {
 	parent, ok := p.parent()
-	return ok && !strings.ContainsAny(p.last(), "*@") && isOneOf(installDirs, parent)
+	return ok && !strings.Contains(p.last(), "*") && !strings.HasPrefix(p.last(), "@") && isOneOf(installDirs, parent)
 }
 
 func isOneOf(list []place, p place) bool {

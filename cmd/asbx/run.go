@@ -1,12 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -203,6 +205,7 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 		if e.Proc != "" && e.Proc != "proxy" {
 			line += "  (" + e.Proc + ")"
 		}
+		line = event.OneLine(line)
 		switch {
 		case d.Reason == policy.NoVocabulary:
 			platform++
@@ -262,31 +265,34 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 		}
 		if t.ExitCode == 0 {
 			// Half of what a hasty author accepts was never needed (docs/FINDINGS.md, Q7).
-			b.WriteString("asbx: if the work got done, nothing needed the undecided ones. Leave them denied, or put them under deny to stop hearing of them.\n")
+			b.WriteString("asbx: if the work got done, nothing needed the undecided ones. Leave them denied, or put them under deny to record that decision.\n")
 			fmt.Fprintf(&b, "%sasbx: if it did not, see what rules would allow them:\n  %s %s\n", hint, cmd, trace)
 		} else {
 			b.WriteString(hint)
 			fmt.Fprintf(&b, "asbx: to see what rules would allow the undecided ones:\n  %s %s\n", cmd, trace)
 		}
-	} else if len(avoidable) == 0 {
-		// access(2) is refused without a report, so there may be a reason that no trace shows.
+	} else if t.ExitCode == 0 && len(avoidable) == 0 {
 		// An agent ends well even when a tool it ran did not.
+		b.WriteString("asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe.\n")
+	} else if len(avoidable) == 0 {
 		why := "nothing here explains why the command failed"
-		if t.ExitCode == 0 {
-			why = "nothing is left to decide. If the work did not get done, the reason is not in this record"
+		if len(ruled.lines)+len(floor.lines)+len(odd.lines) > 0 {
+			why = "if the denials above do not explain why the command failed, nothing here does"
 		}
+		// access(2) is refused without a report.
 		fmt.Fprintf(&b, "asbx: %s. A program that checks a file before it opens it leaves no trace of the refusal.\n"+
 			"asbx: record the command once with asbx observe, and give that trace to asbx policy suggest --policy %s\n", why, file)
 	}
 	return b.String()
 }
 
-// fittingPresets finds the presets that answer what a policy leaves undecided.
-func fittingPresets(p *policy.Policy, t *event.Trace) (fits []generate.Fit, undecided int) {
+// judged puts a run together with the presets that may fit it.
+func judged(p *policy.Policy, t *event.Trace) generate.Judged {
 	l := policy.Loader{Presets: presets.FS}
+	program := cmp.Or(t.Agent, path.Base(t.Executable))
 	known := map[string]*policy.Policy{}
 	for _, name := range l.PresetNames() {
-		if agent, ok := strings.CutPrefix(name, "agent/"); ok && agent != t.Agent {
+		if agent, ok := strings.CutPrefix(name, "agent/"); ok && agent != program {
 			continue // another agent's preset may cover the same path by chance
 		}
 		names := []string{"base"} // no other preset is complete without it
@@ -301,11 +307,11 @@ func fittingPresets(p *policy.Policy, t *event.Trace) (fits []generate.Fit, unde
 			known[name] = r
 		}
 	}
-	return generate.Fits(p, t, known)
+	return generate.Judged{Trace: t, Policy: p, Presets: known}
 }
 
 func presetHint(p *policy.Policy, t *event.Trace) string {
-	fits, undecided := fittingPresets(p, t)
+	fits, undecided := generate.Fits([]generate.Judged{judged(p, t)}, t.Mode == "enforce")
 	if len(fits) == 0 {
 		return ""
 	}

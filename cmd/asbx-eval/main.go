@@ -23,13 +23,15 @@ const usage = `usage:
   asbx-eval report -matrix FILE -out DIR [-only SUBSTR]
   asbx-eval parta [-matrix FILE] [-out DIR] [-extends PRESET,...] [-orders N]
   asbx-eval authors -agent NAME -project NAME -author accept-all|accept-needed -start FILE -out DIR
+  asbx-eval ledger LEDGER...
 
 list prints the tasks, or the cells of a matrix. run runs every cell that has no
 result yet, so an interrupted batch continues where it stopped. status counts the
 results and names each cell that did not pass. report prints means for each
 agent, project, and arm, and lists what was denied. parta replays the recordings
 offline and prints how many new rules each further task forces. authors plays an
-author who extends a policy while the agent works through the tasks.`
+author who extends a policy while the agent works through the tasks. ledger
+prints an author's ledger with the reach and kind of each addition computed anew.`
 
 func main() {
 	if len(os.Args) < 2 {

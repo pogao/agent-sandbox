@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // maxGroups bounds each list in a summary.
@@ -16,7 +17,7 @@ const maxGroups = 25
 // Summary describes a trace in a page or so of text, for a person or a model.
 func Summary(t *Trace) string {
 	var b strings.Builder
-	p := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
+	p := func(format string, args ...any) { b.WriteString(OneLine(fmt.Sprintf(format, args...)) + "\n") }
 	events := t.Events()
 
 	p("%s run of %s, exit code %d, %s", t.Mode, cmp.Or(t.Agent, t.Executable), t.ExitCode, t.End.Sub(t.Start).Round(time.Millisecond))
@@ -41,7 +42,8 @@ func Summary(t *Trace) string {
 		}
 		counts[e.Kind] = c
 	}
-	p("\ndistinct events (allowed / denied):")
+	b.WriteString("\n")
+	p("distinct events (allowed / denied):")
 	for _, k := range slices.Sorted(maps.Keys(counts)) {
 		p("  %-12s %6d / %d", k, counts[k][0], counts[k][1])
 	}
@@ -49,7 +51,7 @@ func Summary(t *Trace) string {
 	var denied []string
 	for _, e := range events {
 		if e.Verdict == Deny && e.Kind != Platform {
-			denied = append(denied, fmt.Sprintf("%-11s %s  (%s)", e.Kind, t.short(e.Target), e.Proc))
+			denied = append(denied, fmt.Sprintf("%-11s %s  (%s)", e.Kind, t.Short(e.Target), e.Proc))
 		}
 	}
 	section(p, "denied", denied)
@@ -69,7 +71,7 @@ func Summary(t *Trace) string {
 		case NetConnect, NetListen:
 			hosts = append(hosts, fmt.Sprintf("%-11s %s", e.Kind, e.Target))
 		case ProcExec:
-			execs = append(execs, t.short(e.Target))
+			execs = append(execs, t.Short(e.Target))
 		case FSRead:
 			reads[t.group(e.Target)]++
 		case FSWrite:
@@ -88,7 +90,8 @@ func section(p func(string, ...any), title string, lines []string) {
 	if len(lines) == 0 {
 		return
 	}
-	p("\n%s:", title)
+	p("")
+	p("%s:", title)
 	for _, l := range lines[:min(len(lines), maxGroups)] {
 		p("  %s", l)
 	}
@@ -108,8 +111,8 @@ func ranked(m map[string]int) []string {
 	return out
 }
 
-// short writes a path with the policy variables.
-func (t *Trace) short(target string) string {
+// Short writes a path with the policy variables.
+func (t *Trace) Short(target string) string {
 	for _, v := range []struct{ dir, name string }{{t.Workspace, "${workspace}"}, {t.Tmp, "${tmp}"}, {t.Home, "~"}, {t.RealHome, "${realhome}"}} {
 		if v.dir != "" && (target == v.dir || strings.HasPrefix(target, v.dir+"/")) {
 			return v.name + target[len(v.dir):]
@@ -120,7 +123,7 @@ func (t *Trace) short(target string) string {
 
 // group names the directory a path is counted under: at most three levels.
 func (t *Trace) group(target string) string {
-	dir := path.Dir(t.short(target))
+	dir := path.Dir(t.Short(target))
 	parts := strings.Split(dir, "/")
 	depth := 4
 	if !strings.HasPrefix(dir, "/") {
@@ -130,4 +133,15 @@ func (t *Trace) group(target string) string {
 		return strings.Join(parts[:depth], "/") + "/..."
 	}
 	return dir
+}
+
+// OneLine keeps text from a trace, such as a file name, inside its line, and
+// away from the terminal. An observed program chooses that text.
+func OneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || r == '\uFEFF' {
+			return '?'
+		}
+		return r
+	}, s)
 }

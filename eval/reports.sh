@@ -36,8 +36,8 @@ batch told told told
 		echo; cat "$f"
 	done
 	echo
-	echo "# An author who takes the presets that suggest names, from an empty policy"
-	for f in runs/authors/presetsfirst-*.log; do
+	echo "# An author who takes the presets that suggest names (presetsfirst: from an empty policy; fromt1: from the draft of task 1)"
+	for f in runs/authors/presetsfirst-*.log runs/authors/fromt1-*.log; do
 		echo; echo "## $(basename "$f" .log)"; echo; cat "$f"
 	done
 	echo

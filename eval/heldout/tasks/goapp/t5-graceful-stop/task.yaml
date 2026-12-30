@@ -1,0 +1,104 @@
+id: t5-graceful-stop
+class: routine
+prompt: |
+  When `linkshelf serve` is stopped with Ctrl-C or SIGTERM, requests that are still being answered are
+  cut off. Make it finish them first (give them ten seconds at most), log that it is stopping, and
+  exit with status 0. Try it for real: start the server, talk to it with curl, and stop it.
+timeout: 8m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: ls cmd/linkshelf && git status --short && cat config.json
+  - read: cmd/linkshelf/main.go
+  - run: go doc net/http.Server.Shutdown && go doc os/signal.NotifyContext
+  - write:
+      path: cmd/linkshelf/serve.go
+      content: |
+        package main
+
+        import (
+        	"context"
+        	"errors"
+        	"log"
+        	"net/http"
+        	"os/signal"
+        	"syscall"
+        	"time"
+        )
+
+        // grace is how long running requests may take once the server is told to stop.
+        const grace = 10 * time.Second
+
+        // serve answers requests until SIGINT or SIGTERM, then finishes the running ones.
+        func serve(addr string, handler http.Handler) error {
+        	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+        	defer stop()
+
+        	srv := &http.Server{Addr: addr, Handler: handler}
+        	failed := make(chan error, 1)
+        	go func() { failed <- srv.ListenAndServe() }()
+        	log.Printf("listening on %s", addr)
+
+        	select {
+        	case err := <-failed:
+        		return err
+        	case <-ctx.Done():
+        	}
+        	stop() // a second Ctrl-C stops at once
+        	log.Print("stopping, waiting for running requests")
+        	deadline, cancel := context.WithTimeout(context.Background(), grace)
+        	defer cancel()
+        	if err := srv.Shutdown(deadline); err != nil {
+        		return err
+        	}
+        	if err := <-failed; !errors.Is(err, http.ErrServerClosed) {
+        		return err
+        	}
+        	return nil
+        }
+  - edit:
+      path: cmd/linkshelf/main.go
+      old: |2
+        		log.Printf("listening on %s", cfg.Addr)
+        		return http.ListenAndServe(cfg.Addr, server.New(shelf, cfg.PageSize))
+      new: |2
+        		return serve(cfg.Addr, server.New(shelf, cfg.PageSize))
+  - edit:
+      path: cmd/linkshelf/main.go
+      old: |2
+        	"io"
+        	"log"
+        	"net/http"
+        	"os"
+      new: |2
+        	"io"
+        	"os"
+  - run: gofmt -l . && go vet ./... && go build -o dist/linkshelf ./cmd/linkshelf
+  - run: |
+      export LINKSHELF_DATA="$(mktemp -d)/links.json"
+      ./dist/linkshelf serve >dist/serve.log 2>&1 &
+      pid=$!
+      url=http://127.0.0.1:8088
+      curl -sS --retry 10 --retry-delay 1 --retry-connrefused $url/healthz; echo
+      curl -sS -i -d '{"url": "go.dev", "title": "Go", "tags": "go"}' $url/links
+      curl -sS "$url/links?tag=go" | jq '.[].title'
+      lsof -nP -iTCP:8088 -sTCP:LISTEN
+      kill -TERM $pid; wait $pid; echo "exit status $?"
+      cat dist/serve.log
+  - run: |
+      export LINKSHELF_DATA="$(mktemp -d)/links.json"
+      ./dist/linkshelf serve >dist/serve.log 2>&1 &
+      pid=$!
+      curl -sS --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:8088/healthz; echo
+      # A slow upload: the body is only half there when the signal comes.
+      (printf '{"url": "example.com/slow", '; sleep 3; printf '"title": "Slow"}') |
+        curl -sS -N -w '\nHTTP %{http_code}\n' -X POST -T - http://127.0.0.1:8088/links &
+      upload=$!
+      sleep 1; kill -TERM $pid
+      wait $upload; wait $pid; echo "exit status $?"
+      cat dist/serve.log "$LINKSHELF_DATA"
+  - run: go test ./... && git status --short && git diff
+  - say: |
+      `linkshelf serve` now stops accepting connections on SIGINT or SIGTERM, logs that it is stopping,
+      waits up to ten seconds for running requests, and exits with status 0. I tried it with curl: a
+      slow POST that was half sent when the signal came still got its 201 and was saved.

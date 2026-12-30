@@ -1,0 +1,65 @@
+id: t7-staticcheck
+class: routine
+prompt: |
+  I want staticcheck in this project. Add it to go.mod as a tool
+  (honnef.co/go/tools/cmd/staticcheck, latest release), add a `make lint` target that runs go vet and
+  `go tool staticcheck` on everything, and fix what it reports. Fix the code, do not switch off or
+  ignore any check.
+timeout: 10m
+setup: |
+  /usr/bin/perl -pi -e 's/!strings\.Contains\(raw, ":\/\/"\)/strings.Index(raw, ":\/\/") == -1/' internal/link/link.go
+  /usr/bin/perl -pi -e 's/os\.ReadFile\(/ioutil.ReadFile(/; s/^\t"io\/fs"/\t"io\/fs"\n\t"io\/ioutil"/' internal/config/config.go
+  /usr/bin/perl -0pi -e 's/(case "list":\n\t\t)links := shelf\.All\(\)/$1links := []link.Link{}\n\t\tlinks = shelf.All()/' cmd/linkshelf/main.go
+  cat >>internal/server/server.go <<'GO'
+
+  // plain answers with a line of text.
+  func plain(w http.ResponseWriter, status int, text string) {
+  	w.WriteHeader(status)
+  	w.Write([]byte(text + "\n"))
+  }
+  GO
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: git status --short && cat go.mod Makefile
+  - run: go version && go vet ./... && go test ./...
+  - run: go get -tool honnef.co/go/tools/cmd/staticcheck@latest
+  - run: go mod tidy && git diff go.mod
+  - run: go tool staticcheck ./...
+  - run: go tool staticcheck -explain SA4006 && grep -rn "plain(" --include='*.go' .
+  - edit:
+      path: Makefile
+      old: |
+        .PHONY: build test image
+      new: |
+        .PHONY: build test lint image
+  - edit:
+      path: Makefile
+      old: |
+        # The image holds
+      new: |
+        lint:
+        	go vet ./...
+        	go tool staticcheck ./...
+
+        # The image holds
+  - run: |
+      sed -i '' 's|strings.Index(raw, "://") == -1|!strings.Contains(raw, "://")|' internal/link/link.go
+      sed -i '' -e 's/ioutil\.ReadFile/os.ReadFile/' -e '/"io\/ioutil"/d' internal/config/config.go
+      sed -i '' -e '/links := \[\]link.Link{}/d' -e 's/links = shelf.All()/links := shelf.All()/' cmd/linkshelf/main.go
+  - edit:
+      path: internal/server/server.go
+      old: |2
+
+        // plain answers with a line of text.
+        func plain(w http.ResponseWriter, status int, text string) {
+        	w.WriteHeader(status)
+        	w.Write([]byte(text + "\n"))
+        }
+      new: ""
+  - run: gofmt -l . && make lint
+  - run: make test
+  - run: git diff -- '*.go' Makefile && git status --short
+  - say: |
+      staticcheck is a tool dependency in go.mod, and `make lint` runs it after go vet. It reported four
+      things, all fixed: strings.Index instead of strings.Contains, the deprecated io/ioutil, a value
+      that was never used in the list command, and the unused function plain. Lint and tests pass.

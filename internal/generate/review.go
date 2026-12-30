@@ -33,6 +33,8 @@ var topics = []struct {
 		"The cost guard refuses these hosts whatever the policy says. Point the agent at a free or a scripted model."},
 	{ruled, "Denied by a rule",
 		"Somebody decided this already, so nothing is proposed. To change the decision, edit the rule that is named."},
+	{refusedButCovered, "Refused while recording, but allowed by a preset",
+		"The next run may do these. If it should not, add the path under filesystem.deny, or leave the preset out."},
 	{directConnection, "Direct connections",
 		"The system reports only the port, not the host. If the port belongs to a service on this machine, add localhost:PORT, or localhost:* if the run opens the port itself. Otherwise the client ignores the proxy settings, and no rule can allow it, because only the proxy can reach other machines. Then the options are: configure the tool to use HTTPS_PROXY, use HTTPS where it used another protocol (git over https instead of ssh), do the step outside the sandbox, or leave it blocked."},
 	{busyPort, "Loopback ports that belong to other programs",

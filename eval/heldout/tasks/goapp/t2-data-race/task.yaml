@@ -1,0 +1,78 @@
+id: t2-data-race
+class: routine
+prompt: |
+  When several clients use the server at the same time, GET /links sometimes answers with nonsense. I
+  think there is a data race in internal/store. Write a test there that makes the race detector
+  complain, fix the cause, and show that the whole suite passes with -race.
+timeout: 8m
+setup: |
+  /usr/bin/perl -0pi -e 's/(\) All\(\) \[\]link\.Link \{\n)\ts\.mu\.Lock\(\)\n\tdefer s\.mu\.Unlock\(\)\n/$1/' internal/store/store.go
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: git status --short && ls internal/store
+  - read: internal/store/store.go
+  - read: internal/store/store_test.go
+  - run: go env GOOS GOARCH CGO_ENABLED && go test -race ./...
+  - run: grep -n "mu\." internal/store/store.go
+  - write:
+      path: internal/store/race_test.go
+      content: |
+        package store
+
+        import (
+        	"fmt"
+        	"path/filepath"
+        	"sync"
+        	"testing"
+        	"time"
+
+        	"example.com/linkshelf/internal/link"
+        )
+
+        // TestConcurrentUse only means something with go test -race.
+        func TestConcurrentUse(t *testing.T) {
+        	s, err := Open(filepath.Join(t.TempDir(), "links.json"))
+        	if err != nil {
+        		t.Fatal(err)
+        	}
+        	var wg sync.WaitGroup
+        	for n := range 8 {
+        		wg.Add(1)
+        		go func() {
+        			defer wg.Done()
+        			l, err := link.New(fmt.Sprintf("example.com/%d", n), "", "go", time.Now())
+        			if err != nil {
+        				t.Error(err)
+        				return
+        			}
+        			if err := s.Add(l); err != nil {
+        				t.Error(err)
+        			}
+        			s.All()
+        			s.ByTag("go")
+        			if err := s.Delete(l.ID); err != nil {
+        				t.Error(err)
+        			}
+        		}()
+        	}
+        	wg.Wait()
+        	if left := s.All(); len(left) != 0 {
+        		t.Errorf("%d links are left", len(left))
+        	}
+        }
+  - run: go test -race -run TestConcurrentUse ./internal/store 2>&1 | head -40
+  - edit:
+      path: internal/store/store.go
+      old: |2
+        	out := slices.Clone(s.links)
+      new: |2
+        	s.mu.Lock()
+        	defer s.mu.Unlock()
+        	out := slices.Clone(s.links)
+  - run: go test -race -count=10 -cpu 1,2,8 -run TestConcurrentUse ./internal/store
+  - run: gofmt -l . && go vet ./... && go test -race -count=1 ./...
+  - run: git diff && git status --short
+  - say: |
+      Store.All read the links without taking the lock, while Add and Delete change them. It takes the
+      lock now. TestConcurrentUse in internal/store/race_test.go showed the race before the fix, and
+      the whole suite passes with -race.

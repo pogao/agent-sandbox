@@ -102,7 +102,7 @@ var checks = []struct {
 	{RunsLater, Warning, write("~/go/bin/mytool"), write("~/go/pkg/mod/bin/mytool")},
 	{RunsLater, Warning, write("~/.local/bin/**"), write("~/.local/share/mytool/**")},
 	{RunsLater, Warning, write("/Applications/**"), read("/Applications/**")},
-	{RunsLater, Warning, write("~/.gitconfig"), read("~/.gitconfig")},
+	{RunsLater, Warning, write("~/.config/git/**"), read("~/.config/git/**")},
 	{RunsLater, Warning, write("~/.config/git/**"), write("~/.config/gitui/**")},
 	{RunsLater, Warning, write("~/.claude/**"), write("~/.claude/projects/**")},
 	{RunsLater, Warning, write("~/.config/opencode/opencode.json"), write("~/.local/share/opencode/**")},

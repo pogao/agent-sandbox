@@ -244,8 +244,8 @@ Denied in every mode. No policy, preset, or overlay can allow these.
 `~/.gnupg`, `~/.netrc`, `~/.git-credentials`, `~/.docker/config.json`, the data of password managers
 and browsers, shell history, and every file called `.env`.
 
-**Read but never written:** shell startup files, `~/Library/LaunchAgents`, and in every git
-repository `hooks/` and `config`.
+**Read but never written:** shell startup files, `~/Library/LaunchAgents`, `~/.gitconfig`,
+`~/.config/git/config`, and in every git repository `hooks/` and `config`.
 
 The last one means that `git init`, `git clone`, `git config`, and `git remote add` fail inside the
 sandbox. Do those steps outside. For the same reason, nothing whose name ends in `.git` can be created, renamed, or deleted.
@@ -257,6 +257,7 @@ sandbox. Do those steps outside. For the same reason, nothing whose name ends in
 | With a deny such as `${workspace}/*/secret` or `${workspace}/**/*.pem`, a directory that the wildcard stands for can be renamed to a place the deny does not cover, and the file read there | Low | Preventing it would forbid removing any file beside that directory. `policy lint` warns. Name the directory, or start the pattern with `/**/` |
 | The hooks and config of a git submodule whose name holds a slash (`.git/modules/a/b`) can be replaced by moving its directory away and back | Medium | Git replaces its own files there in the same way, and the kernel does not say which is a directory |
 | A `.env` that is a symlink to a file with another name can be read | Medium | The kernel reports the resolved name. Deny the real file |
+| The Go and Node presets open the shared caches (`~/go`, `~/Library/Caches/go-build`, `~/.npm`) for writing. A later build outside the sandbox uses what a run left there | Medium | The tools share one cache by design. Give the run its own with `env.set`, as shown under `env`; the next build then downloads again |
 | `localhost:*` does not cover ports that were in use when the run started, but does cover a service that starts later | Low | Seatbelt cannot tell whose port it is |
 | A port opened under a `localhost` rule may be bound to all interfaces | Low | Seatbelt does not distinguish them. An outside client could open a connection in a test, but no data arrived |
 | `exec.deny` matches a path, not a program | Low | A copy has another path |

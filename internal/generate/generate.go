@@ -24,8 +24,9 @@ type Draft struct {
 	EnvSet  []Proposal // settings that avoid a denial
 	Notes   []Note
 
-	study *study
-	stats stats
+	picked []Fit
+	study  *study
+	stats  stats
 }
 
 type stats struct{ events, presets, rules int }
@@ -57,6 +58,9 @@ func Generate(presets *policy.Document, extends []string, in []Input, o Options)
 		case t == covered && a.Kind == event.Platform:
 		case t == covered:
 			d.stats.presets++
+			if a.Verdict == event.Deny {
+				n.add(refusedButCovered, a, "")
+			}
 		case t != grantable:
 			n.add(t, a, detail)
 		case a.Verdict == event.Allow:
@@ -174,7 +178,7 @@ func (s *study) agents() string {
 			name = r.Executable[strings.LastIndexByte(r.Executable, '/')+1:]
 		}
 		if name != "" {
-			names[oneLine(name)] = true
+			names[event.OneLine(name)] = true
 		}
 	}
 	return strings.Join(sortedKeys(names), ", ")

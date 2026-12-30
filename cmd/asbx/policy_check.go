@@ -102,7 +102,7 @@ func printWouldDeny(path string, p *policy.Policy, events []event.Event) bool {
 			if g.reason != policy.ByDefault {
 				note = strings.TrimSpace(x.d.Rule + "  " + note)
 			}
-			line := fmt.Sprintf("    %-11s %s  (%s)", x.e.Kind, x.e.Target, x.e.Proc)
+			line := event.OneLine(fmt.Sprintf("    %-11s %s  (%s)", x.e.Kind, x.e.Target, x.e.Proc))
 			if note != "" {
 				line += "  " + note
 			}

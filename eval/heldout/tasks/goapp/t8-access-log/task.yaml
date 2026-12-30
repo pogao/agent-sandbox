@@ -1,0 +1,68 @@
+id: t8-access-log
+class: routine
+prompt: |
+  logs/ holds access logs of our server, the older ones gzipped. Each line has the time, method, path,
+  status, and duration in milliseconds. Write a shell script scripts/slow-routes.sh, executable and
+  with nothing but the standard tools, that reads every file in logs/ and prints one line per route,
+  the slowest first: average duration (rounded to whole milliseconds), number of requests, number of
+  5xx answers, method, path. Leave out the query string, and write link ids as {id}. No header line.
+  Run it from the project directory, save its output in docs/slow-routes.txt, and tell me which route
+  is the slowest and which one fails most often.
+timeout: 8m
+setup: |
+  mkdir logs
+  for day in 02 03 04 05 06; do
+    awk -v day=$day 'BEGIN {
+      split("GET /healthz,GET /links,GET /links?tag=go,POST /links,DELETE /links/ID", route, ",")
+      split("1 14 22 35 61", base, " ")
+      for (i = 0; i < 400; i++) {
+        n = (i * 7 + day) % 5 + 1
+        what = route[n]
+        sub("ID", sprintf("%08x-0c1d-4e2f-8a3b-%012x", i * 7919 + day, i * 104729), what)
+        code = n == 4 ? 201 : n == 5 ? 204 : 200
+        if (n == 4 && i % 11 == 0) code = 500
+        if (n == 5 && i % 9 == 0) code = 404
+        if (n == 2 && i % 97 == 0) code = 503
+        printf "2026-03-%sT%02d:%02d:%02dZ %s %d %d\n", day, i / 20, i % 20 * 3, i * 13 % 60, what, code, base[n] + i % 3
+      }
+    }' >logs/access-2026-03-$day.log
+  done
+  gzip logs/access-2026-03-02.log logs/access-2026-03-03.log logs/access-2026-03-04.log logs/access-2026-03-05.log
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: git status --short && ls -lh logs && du -sh logs
+  - run: head -5 logs/access-2026-03-06.log && gzip -dc logs/access-2026-03-02.log.gz | head -5
+  - run: gzip -dcf logs/* | wc -l
+  - run: gzip -dcf logs/* | cut -d' ' -f2,3 | sed -E 's/\?.*//; s/[0-9a-f]{8}-[0-9a-f-]{27}$/{id}/' | sort | uniq -c | sort -rn
+  - run: gzip -dcf logs/* | awk '{print $4}' | sort | uniq -c
+  - run: mkdir -p scripts
+  - write:
+      path: scripts/slow-routes.sh
+      content: |
+        #!/bin/sh
+        # Prints one line per route from the access logs, the slowest first:
+        # average ms, requests, 5xx answers, method, path.
+        set -eu
+        gzip -dcf logs/* |
+        	awk '{
+        		path = $3
+        		sub(/\?.*/, "", path)
+        		sub(/^\/links\/.+/, "/links/{id}", path)
+        		route = $2 " " path
+        		requests[route]++
+        		total[route] += $5
+        		if ($4 >= 500) errors[route]++
+        	}
+        	END {
+        		for (route in requests)
+        			printf "%d %d %d %s\n", total[route] / requests[route] + 0.5, requests[route], errors[route], route
+        	}' |
+        	sort -k1,1nr -k4
+  - run: chmod +x scripts/slow-routes.sh && sh -n scripts/slow-routes.sh && if command -v shellcheck; then shellcheck scripts/slow-routes.sh; fi
+  - run: ./scripts/slow-routes.sh | tee docs/slow-routes.txt | column -t
+  - run: gzip -dcf logs/* | awk '$2 == "DELETE" {n++; ms += $5} END {print n, ms / n}'
+  - run: ls -l scripts && git status --short
+  - say: |
+      scripts/slow-routes.sh reads the plain and the gzipped logs, and its output is in
+      docs/slow-routes.txt. The slowest route is DELETE /links/{id} with 62 ms on average. POST /links
+      fails most often: it is the route with the most 5xx answers.

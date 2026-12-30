@@ -1,0 +1,56 @@
+id: t6-find-regression
+class: routine
+prompt: |
+  `linkshelf add 'https://example.com/?utm_source=news&id=7'` used to save the link without the utm_
+  parameter. At the tag v0.3.0 it still did, now it does not. Use git bisect to find the commit that
+  broke it, tell me which one it was, and revert only that commit. Everything else since v0.3.0 stays.
+timeout: 8m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+  git tag v0.3.0
+  commit() { git add -A && git -c user.name="Robin Vale" -c user.email=dev@example.com commit -q -m "$1"; }
+  printf '\nThe links are kept in `links.json`, or wherever `LINKSHELF_DATA` points.\n' >>README.md
+  commit "Say where the links are kept"
+  printf '\n.PHONY: clean\nclean:\n\trm -rf dist\n' >>Makefile
+  commit "Add make clean"
+  /usr/bin/perl -pi -e 's/returns it with `201` \|/returns it with `201`, or `409` if it is already there |/' docs/api.md
+  commit "Describe the answer to a duplicate"
+  /usr/bin/perl -pi -e 's/strings\.HasPrefix\(name, "utm_"\)/strings.EqualFold(name, "utm_")/' internal/link/link.go
+  /usr/bin/perl -ni -e 'print unless /utm_source=x/' internal/link/link_test.go
+  gofmt -w internal/link/link_test.go
+  commit "Ignore case when dropping tracking parameters"
+  /usr/bin/perl -pi -e 's/"page_size": 50/"page_size": 100/' config.json
+  commit "Show 100 links on a page"
+  printf '.idea/\n.vscode/\n' >>.gitignore
+  commit "Ignore the folders of editors"
+  /usr/bin/perl -0pi -e 's/(health\(w http\.ResponseWriter, r \*http\.Request\) \{\n)/$1\tw.Header().Set("Content-Type", "text\/plain; charset=utf-8")\n/' internal/server/server.go
+  commit "Send a content type with the health check"
+  /usr/bin/perl -pi -e 's/^(\/\/ ParseTags reads a comma-separated list: .*)/$1\n\/\/ An empty list is nil./' internal/link/tags.go
+  commit "Document what ParseTags does with an empty list"
+script:
+  - run: git status --short --branch && git tag && git log --oneline v0.3.0..HEAD
+  - run: |
+      export LINKSHELF_DATA="$(mktemp -d)/links.json"
+      go run ./cmd/linkshelf add 'https://example.com/?utm_source=news&id=7' && go run ./cmd/linkshelf list
+  - run: go test ./...
+  - run: git bisect start HEAD v0.3.0
+  - run: |
+      git bisect run sh -c '
+        dir=$(mktemp -d)
+        go build -o "$dir/linkshelf" ./cmd/linkshelf || exit 125
+        LINKSHELF_DATA="$dir/links.json" "$dir/linkshelf" add "https://example.com/?utm_source=news&id=7" || exit 125
+        ! grep utm_ "$dir/links.json"'
+  - run: git bisect log && git show refs/bisect/bad
+  - run: git bisect reset
+  - run: git blame -L '/for name := range q/,+4' internal/link/link.go
+  - run: git revert --no-edit "$(git log -1 --format=%h --grep='^Ignore case when dropping')"
+  - run: go vet ./... && go test ./...
+  - run: |
+      export LINKSHELF_DATA="$(mktemp -d)/links.json"
+      go run ./cmd/linkshelf add 'https://example.com/?utm_source=news&id=7' && go run ./cmd/linkshelf list
+  - run: git log --oneline v0.3.0..HEAD && git diff --stat v0.3.0 && git status --short
+  - say: |
+      It was "Ignore case when dropping tracking parameters". It replaced strings.HasPrefix with
+      strings.EqualFold, so only a parameter called exactly "utm_" was dropped, and it removed the test
+      case that would have shown it. I reverted that commit, which brings the test back. The other seven
+      commits since v0.3.0 are untouched, and the suite passes.

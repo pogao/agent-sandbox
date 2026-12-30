@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/pogao/agent-sandbox/internal/event"
 )
 
 // entry is one line of a policy list with the comment lines around it.
@@ -24,7 +26,11 @@ func (d *Draft) YAML() string {
 		for _, e := range d.Extends {
 			names = append(names, scalar(e))
 		}
-		fmt.Fprintf(&b, "extends: [%s]\n", strings.Join(names, ", "))
+		fmt.Fprintf(&b, "extends: [%s]", strings.Join(names, ", "))
+		if len(d.picked) > 0 {
+			b.WriteString("  # picked by asbx; the review notes say why, and what each one grants")
+		}
+		b.WriteByte('\n')
 	}
 	var entries []entry
 	for _, r := range d.Rules {
@@ -43,7 +49,7 @@ func (d *Draft) YAML() string {
 	if len(d.EnvSet) > 0 {
 		b.WriteString("  set:\n")
 		for _, p := range d.EnvSet {
-			fmt.Fprintf(&b, "    %s  # %s\n", p.line(), oneLine(p.comment(len(d.study.runs))))
+			fmt.Fprintf(&b, "    %s  # %s\n", p.line(), event.OneLine(p.comment(len(d.study.runs))))
 		}
 	}
 	return b.String()
@@ -64,15 +70,15 @@ func writeEntries(b *strings.Builder, entries []entry) {
 			list = name
 		}
 		for _, l := range e.before {
-			fmt.Fprintf(b, "    # %s\n", oneLine(l))
+			fmt.Fprintf(b, "    # %s\n", event.OneLine(l))
 		}
 		b.WriteString("    " + e.line())
 		if e.comment != "" {
-			fmt.Fprintf(b, "  # %s", oneLine(e.comment))
+			fmt.Fprintf(b, "  # %s", event.OneLine(e.comment))
 		}
 		b.WriteByte('\n')
 		for _, l := range e.after {
-			fmt.Fprintf(b, "    # %s\n", oneLine(l))
+			fmt.Fprintf(b, "    # %s\n", event.OneLine(l))
 		}
 	}
 }
@@ -114,7 +120,7 @@ func writeNotes(b *strings.Builder, notes []Note) {
 	for _, n := range notes {
 		fmt.Fprintf(b, "\n## %s\n\n%s\n\n", n.Title, n.Advice)
 		for _, item := range n.Items[:min(maxItems, len(n.Items))] {
-			fmt.Fprintf(b, "- %s\n", oneLine(item))
+			fmt.Fprintf(b, "- %s\n", event.OneLine(item))
 		}
 		if more := len(n.Items) - maxItems; more > 0 {
 			fmt.Fprintf(b, "- and %d more\n", more)

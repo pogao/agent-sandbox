@@ -173,13 +173,14 @@ func (g *grower) walk(n *node, at place, why string) {
 // says why it is granted whole. What the run wanted to put into it cannot show
 // before the directory exists.
 func (g *grower) neverCreated(at place, hits []*access) string {
-	if !g.write || !g.StateDirs || !slices.ContainsFunc(hits, func(a *access) bool { return a.Verdict == event.Deny }) {
+	refused := slices.ContainsFunc(hits, func(a *access) bool { return a.Verdict == event.Deny && a.RawOp == event.OpCreate })
+	if !g.write || !g.StateDirs || !refused || strings.Contains(at.last(), "*") || holdsPrograms(at.last()) || g.isCeiling(at) {
 		return ""
 	}
 	if isOneOf(packageDirs, at) {
 		return "a store of downloaded packages"
 	}
-	if parent, _ := at.parent(); isOneOf(stateHomes, parent) && !strings.ContainsAny(at.last(), ".*") {
+	if parent, _ := at.parent(); isOneOf(stateHomes, parent) && !strings.Contains(at.last(), ".") {
 		return "a directory where one program keeps its own data"
 	}
 	return ""

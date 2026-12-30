@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/pogao/agent-sandbox/internal/event"
 	"github.com/pogao/agent-sandbox/internal/generate"
 )
 
@@ -49,7 +50,7 @@ func policySuggest(args []string) error {
 			return err
 		}
 		if hint := presetHint(p, t.Trace); hint != "" {
-			fmt.Printf("# %s: %s\n", t.Name, hint)
+			fmt.Printf("# %s\n", event.OneLine(t.Name+": "+hint))
 		}
 	}
 	fmt.Print(adv.YAML(*pick == "general"))

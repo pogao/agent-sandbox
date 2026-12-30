@@ -59,6 +59,14 @@ func TestSuggestOptions(t *testing.T) {
 			[]string{"[low write /opt/homebrew/lib/node_modules/npm/lib/cli.js] < medium write /opt/homebrew/lib/node_modules/npm/lib/**"}},
 		{"a package store that could not be created", `write ~/.npm | node | denied`,
 			[]string{"low write ~/.npm < [medium write ~/.npm/**]"}},
+		{"a store and a file named after it", `
+			write ~/.npm | node | denied
+			write ~/.npm.lock | node | denied`,
+			[]string{"[low write ~/.npm*]"}},
+		{"a directory for programs that could not be created", `write ~/.local/share/bin | node | denied`,
+			[]string{"[low write ~/.local/share/bin]"}},
+		{"a package with its version in the name", `read /opt/homebrew/Cellar/openssl@3/3.6/lib/libssl.dylib | node | denied`,
+			[]string{"low read /opt/homebrew/Cellar/openssl@3/3.6/lib/libssl.dylib < [low read /opt/homebrew/Cellar/openssl@3/**] < medium read /opt/homebrew/Cellar/**"}},
 		{"a state directory that could not be created", `write ~/.cache/tool | node | denied`,
 			[]string{"low write ~/.cache/tool < [medium write ~/.cache/tool/**]"}},
 		{"a file next to the state directories", `write ~/.cache/tool.lock | node | denied`,

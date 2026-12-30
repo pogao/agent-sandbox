@@ -1,0 +1,112 @@
+id: t1-merge-conflict
+class: routine
+prompt: |
+  Merge the branch tag-counts into main. The two changed the same places, so expect conflicts: keep
+  what both sides added. Build and test everything before you commit the merge, and delete the branch
+  once it is merged.
+timeout: 8m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+  commit() { git add -A && git -c user.name="Robin Vale" -c user.email=dev@example.com commit -q -m "$1"; }
+  git switch -q -c tag-counts
+  cat >internal/store/tags.go <<'GO'
+  package store
+
+  import (
+  	"cmp"
+  	"slices"
+  )
+
+  // TagCount says how many links carry a tag.
+  type TagCount struct {
+  	Tag   string
+  	Links int
+  }
+
+  // TagCounts returns every tag, the most used one first.
+  func (s *Store) TagCounts() []TagCount {
+  	links := map[string]int{}
+  	for _, l := range s.All() {
+  		for _, tag := range l.Tags {
+  			links[tag]++
+  		}
+  	}
+  	var counts []TagCount
+  	for tag, n := range links {
+  		counts = append(counts, TagCount{tag, n})
+  	}
+  	slices.SortFunc(counts, func(a, b TagCount) int {
+  		return cmp.Or(cmp.Compare(b.Links, a.Links), cmp.Compare(a.Tag, b.Tag))
+  	})
+  	return counts
+  }
+  GO
+  /usr/bin/perl -0pi -e 's/(  rm ID +remove a link)`/$1\n  tags                     print every tag and how many links carry it`/; s/(\tcase "rm":\n.*?\n)/$1\tcase "tags":\n\t\tfor _, c := range shelf.TagCounts() {\n\t\t\tfmt.Fprintf(out, "%4d  %s\\n", c.Links, c.Tag)\n\t\t}\n\t\treturn nil\n/' cmd/linkshelf/main.go
+  /usr/bin/perl -pi -e 's/`list`, `rm`/`list`, `rm`, `tags`/' README.md
+  commit "Count the links per tag"
+  git switch -q main
+  /usr/bin/perl -0pi -e 's/(  rm ID +remove a link)`/$1\n  count                    print how many links there are`/; s/(\tcase "rm":\n.*?\n)/$1\tcase "count":\n\t\tfmt.Fprintln(out, len(shelf.All()))\n\t\treturn nil\n/' cmd/linkshelf/main.go
+  /usr/bin/perl -pi -e 's/`list`, `rm`/`list`, `rm`, `count`/' README.md
+  commit "Print how many links there are"
+script:
+  - run: git status && git branch -v
+  - run: git log --oneline --graph --all
+  - run: git diff main...tag-counts
+  - run: git merge tag-counts
+  - run: git status --short && git diff --name-only --diff-filter=U
+  - run: git diff
+  - edit:
+      path: README.md
+      old: |
+        <<<<<<< HEAD
+        | `cmd/linkshelf` | The command: `serve`, `add`, `list`, `rm`, `count` |
+        =======
+        | `cmd/linkshelf` | The command: `serve`, `add`, `list`, `rm`, `tags` |
+        >>>>>>> tag-counts
+      new: |
+        | `cmd/linkshelf` | The command: `serve`, `add`, `list`, `rm`, `count`, `tags` |
+  - edit:
+      path: cmd/linkshelf/main.go
+      old: |
+        <<<<<<< HEAD
+          count                    print how many links there are`
+        =======
+          tags                     print every tag and how many links carry it`
+        >>>>>>> tag-counts
+      new: |2
+          count                    print how many links there are
+          tags                     print every tag and how many links carry it`
+  - edit:
+      path: cmd/linkshelf/main.go
+      old: |
+        <<<<<<< HEAD
+        	case "count":
+        		fmt.Fprintln(out, len(shelf.All()))
+        =======
+        	case "tags":
+        		for _, c := range shelf.TagCounts() {
+        			fmt.Fprintf(out, "%4d  %s\n", c.Links, c.Tag)
+        		}
+        >>>>>>> tag-counts
+        		return nil
+      new: |2
+        	case "count":
+        		fmt.Fprintln(out, len(shelf.All()))
+        		return nil
+        	case "tags":
+        		for _, c := range shelf.TagCounts() {
+        			fmt.Fprintf(out, "%4d  %s\n", c.Links, c.Tag)
+        		}
+        		return nil
+  - run: git diff --check; gofmt -l . && go vet ./... && go test ./...
+  - run: |
+      export LINKSHELF_DATA="$(mktemp -d)/links.json"
+      go run ./cmd/linkshelf add go.dev "Go" "go, docs" && go run ./cmd/linkshelf add pkg.go.dev "Packages" go
+      go run ./cmd/linkshelf count && go run ./cmd/linkshelf tags
+  - run: git add README.md cmd/linkshelf/main.go && git commit --no-edit
+  - run: git branch -d tag-counts
+  - run: git log --oneline --graph -5 && git show --stat HEAD && git status
+  - say: |
+      tag-counts is merged into main and deleted. README.md and the usage text and the commands in
+      cmd/linkshelf/main.go conflicted; both `count` and `tags` are there now. go vet and the tests
+      passed before I committed the merge.

@@ -98,7 +98,7 @@ func TestDecide(t *testing.T) {
 		// Deny by default (rule 1), and write implies read (rule 3).
 		{event.FSRead, "/Users/dev/other", false, ByDefault},
 		{event.FSRead, "/Users/dev/.gitconfig", true, ByAllow},
-		{event.FSWrite, "/Users/dev/.gitconfig", false, ByDefault},
+		{event.FSWrite, "/Users/dev/.gitconfig", false, ByFloor},
 		{event.FSWrite, "/Users/dev/proj/a.go", true, ByAllow},
 		{event.FSRead, "/Users/dev/proj/a.go", true, ByAllow},
 		{event.FSRead, "/Users/dev/proj", true, ByAllow},

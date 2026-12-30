@@ -243,6 +243,7 @@ type topic int
 
 const (
 	covered topic = iota
+	refusedButCovered
 	grantable
 	onFloor
 	ruled

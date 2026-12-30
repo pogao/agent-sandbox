@@ -45,9 +45,13 @@ func policyGenerate(args []string) error {
 	if !slices.Contains(extends, "base") {
 		extends = append(list{"base"}, extends...)
 	}
+	var fits []generate.Fit
 	if !chosen {
-		if extends, err = withFitting(extends, in); err != nil {
+		if fits, err = fitting(in); err != nil {
 			return err
+		}
+		for _, f := range fits {
+			extends = append(extends, f.Preset)
 		}
 		fmt.Fprintf(os.Stderr, "asbx: the recording fits these presets: %s. Name others with --extends\n", strings.Join(extends, ", "))
 	}
@@ -58,6 +62,15 @@ func policyGenerate(args []string) error {
 	d, err := generate.Generate(base, extends, in, opts)
 	if err != nil {
 		return err
+	}
+	if len(fits) > 0 {
+		grants := map[string][]string{}
+		for _, f := range fits {
+			if grants[f.Preset], err = presetGrants(f.Preset); err != nil {
+				return err
+			}
+		}
+		d.Picked(fits, grants)
 	}
 	if *out == "" {
 		fmt.Print(d.YAML())
@@ -77,23 +90,43 @@ func policyGenerate(args []string) error {
 	return nil
 }
 
-// withFitting adds the presets that answer what the traces show.
-func withFitting(extends list, in []generate.Input) (list, error) {
+// fitting finds the presets that hold what the traces show in use.
+func fitting(in []generate.Input) ([]generate.Fit, error) {
+	base, err := policy.Loader{Presets: presets.FS}.LoadPresets("base")
+	if err != nil {
+		return nil, err
+	}
+	var runs []generate.Judged
 	for _, t := range in {
-		doc, err := policy.Loader{Presets: presets.FS}.LoadPresets(extends...)
+		p, err := resolve(base, traceDirs(t.Trace))
 		if err != nil {
 			return nil, err
 		}
-		p, err := resolve(doc, traceDirs(t.Trace))
-		if err != nil {
-			return nil, err
-		}
-		fits, _ := fittingPresets(p, t.Trace)
-		for _, f := range fits {
-			extends = append(extends, f.Preset)
+		runs = append(runs, judged(p, t.Trace))
+	}
+	fits, _ := generate.Fits(runs, false)
+	return fits, nil
+}
+
+// presetGrants lists what a preset itself lets a run write, reach, and see of
+// the environment.
+func presetGrants(name string) ([]string, error) {
+	doc, err := policy.Loader{Presets: presets.FS}.LoadPresets(name)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, l := range []struct {
+		verb  string
+		rules []policy.Text
+	}{{"write ", doc.Write}, {"network ", doc.NetAllow}, {"variable ", doc.EnvPass}} {
+		for _, r := range l.rules {
+			if r.Origin.File == "preset:"+name {
+				out = append(out, l.verb+r.Value)
+			}
 		}
 	}
-	return extends, nil
+	return out, nil
 }
 
 // createFile refuses to replace a policy, which somebody may have edited.

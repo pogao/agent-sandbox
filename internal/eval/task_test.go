@@ -158,6 +158,9 @@ func TestFixturesAreClean(t *testing.T) {
 			}
 			return nil
 		}
+		if e.Type()&fs.ModeSymlink != 0 {
+			return nil // eval/heldout shares the projects
+		}
 		data, err := os.ReadFile(path)
 		if strings.Contains(string(data), "/Users/") {
 			t.Errorf("%s holds a path from this machine", path)

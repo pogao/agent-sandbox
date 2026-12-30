@@ -41,7 +41,9 @@ means a program or an agent that follows a rule. More in [what was not
 measured](#what-was-not-measured).
 
 The tool changed while it was measured, because the first results showed what was wrong with it. The
-thresholds and the tasks did not change. Where a number was better after a change, both are given.
+thresholds and the tasks did not change. The plan asked to tune the generator on half of the tasks
+and to report on the other half. That was not done: the fixes came from failures on all of them. The
+results before and after each fix are in [How the tool changed](#how-the-tool-changed).
 
 ## The questions
 
@@ -52,7 +54,7 @@ is named below each section.
 
 **Yes.** Files, network hosts, programs, and environment variables were enough for both agents on all
 ten routine tasks of both projects. No preset and no generated policy uses the section for
-macOS-only rules. Both hand-written ones did, for a service they did not need (Q3).
+macOS-only rules. Both hand-written ones did, once each, for a service they did not need (Q3).
 
 Four needs did not fit at first. None took the escape hatch:
 
@@ -150,7 +152,8 @@ directories. Those are the presets.
 **Scripted runs stand for real ones, mostly.** A free hosted model did 13 of the same tasks. Judged by
 the policies from the scripted recordings, 9 needed nothing but the host of the model. Two used
 here-documents, which `asbx` now handles. One ran Apple's `make`, for which there is now a preset. One
-searched the disk with `find`, which should stay denied.
+searched the disk with `find`, which should stay denied. Nine of the 13 recordings lost some log
+messages, three of them about 1%, so a rare access may be missing.
 
 *`parta-base.md`, `held-out.md`*
 
@@ -211,7 +214,9 @@ run. Both agents still pass every task. opencode starts about a second later.
 #### Part A. The curve
 
 Ten routine tasks per project. Draft a policy from the first task, then count the rules that each
-further task forces. Average over 100 random orders. The start is `base` alone, which is the hard case.
+further task forces. The numbers are means over 200 random orders, and over 50 for the other starts
+below. The start is `base` alone, which is the hard case. The replay is offline. 40 of the 74
+recordings lost some log messages, at most 0.5% each except one.
 
 | | Setting | New rules at task 1 | task 6 | task 10 | Noise | Rules at the end | Lint warnings |
 |---|---|---|---|---|---|---|---|
@@ -229,12 +234,15 @@ further task forces. Average over 100 random orders. The start is `base` alone, 
 | | loose | 11.62 | 0.00 | 0.00 | 0.00 | 12.0 | 0 |
 
 - **At the default setting they end.** Two thirds of the rules or more come with the first task.
-- **At the tight setting they do not end where Go is used.** Every task asks for about 2 more rules,
-  because names in the build cache are hashes. This is the endless stream, and it comes from rules
-  about files.
+- **At the tight setting without presets they do not end where Go is used.** The mean stays near 2 rules
+  per task. About three tasks in ten ask for some, and then for several at once, because names in the
+  build cache are hashes. This is the endless stream, and it comes from rules about files.
+- **With the presets even the tight setting ends,** at 0.00 to 0.16 (`parta-presets.md`). The presets
+  hold the caches as whole directories.
 - **The loose setting buys nothing.** The curve is the same, with more warnings.
-- **What still arrives after the sixth task** is mostly a host nobody contacted before or a tool that
-  opens a local port. Both are real decisions.
+- **What still arrives after the sixth task:** nearly half is a cache that no earlier task had used.
+  The rest is a host nobody contacted before, or a tool that opens a local port. Those are real
+  decisions.
 
 With other starts, at the default setting:
 
@@ -264,6 +272,9 @@ No author broke an invariant, and no policy has a lint error.
 - **Half of what the hasty author accepted was never needed.** 30 of 63 additions came after a run
   that had passed.
 - **The careful author pays in runs,** up to 30 for one task. Nobody does that by hand. A tool can.
+  In three of the four sessions the search for one task stopped at its limit of 25 runs, so the careful
+  policy is small enough and not minimal. Both on Go still grant the telemetry directory, which no
+  task needs. The true ratio is therefore higher.
 - **An author who takes presets first** ends with 2 or 3 rules of their own, from a blank policy, on
   all four combinations. The rule left to decide was the workspace.
 
@@ -277,13 +288,16 @@ Which addition belongs in which row is our judgment, and each way was tried.
 | Additions | Another way | Tried |
 |---|---|---|
 | 33 | Leave it denied: Go's telemetry, the agents' sockets in `/tmp`, a log directory, a local port | the task passed before the addition, or passes under a policy that denies it |
-| 15 | Keep the cache for one run with `env.set` (`GOCACHE`, `GOPATH`, `npm_config_cache`) | 12 of 12 runs pass (`redirect.md`), with no loss of time that shows on projects this small |
+| 15 | Keep the cache for one run with `env.set` (`GOCACHE`, `GOPATH`, `npm_config_cache`) | 12 of 12 runs of three tasks per project pass (`redirect.md`), with no loss of time that shows on projects this small |
 | 2 | It is a setting that grants nothing (`SSL_CERT_FILE`) | yes |
 | 13 | None. Package registries, the workspace, installed software | |
 
-**50 of 63 exceptions had an answer that grants nothing.** By kind: 28 belong in a preset, 27 are
-noise, 8 widen a rule. None was about the project itself. In the final policies only one or two rules
-are needed by a single task.
+The additions are steps. The hasty author often needs several for one thing, such as `~/go`, then
+`~/go/pkg`, then `~/go/pkg/**`. Counted as needs per policy, there are 27, and **20 of the 27 had an
+answer that grants nothing.** By kind, the 63 additions are 27 times noise, 23 times something for a
+preset, 8 times a wider rule, 2 times specific to the project, and 3 times for one task. The kinds
+are computed: "preset" means that at least half of the tasks touch it. The two project ones are
+`sum.golang.org`, which only two tasks need and which the Go preset holds.
 
 The ledger of the changes to the presets and the baseline is `exception-ledger.jsonl`, 9 entries. Three
 of them are settings and not grants.
@@ -385,15 +399,16 @@ same kinds.
 
 | | Requests there | Additions of the hasty author here |
 |---|---|---|
-| Belongs in a preset | 24 of 60 | 28 of 63 |
+| Belongs in a preset | 24 of 60 | 23 of 63 |
 | Widens the policy | 20 of 60 | 8 of 63 |
-| About one project | 11 of 60 | 0 of 63 |
-| Needed for one task | 3 of 60 | 0 of 63, but all five pressure tasks |
+| About one project | 11 of 60 | 2 of 63 |
+| Needed for one task | 3 of 60 | 3 of 63, and all five pressure tasks |
 | Noise | 2 of 60 | 27 of 63 |
 
-- **Presets lead both lists,** and the same needs come up: Go's certificate service, the caches of
+- **Presets lead there and come second here,** and the same needs come up: Go's certificate service, the caches of
   package managers, Docker and ssh-agent sockets, writing `.git`.
-- **Nobody files an issue about noise.** People accept it. That makes it the more dangerous kind.
+- **Noise is rare in the issues and common here,** 2 of 60 against 27 of 63. A likely reason is that
+  people click it away and do not report it. That is a guess.
 - **Not seen here:** browsers under test, databases, GPUs, logins in the keychain, git worktrees. Two
   small projects do not show them.
 

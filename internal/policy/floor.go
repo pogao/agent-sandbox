@@ -54,6 +54,8 @@ var (
 		"~/.bashrc", "~/.bash_profile", "~/.bash_login", "~/.bash_logout", "~/.profile",
 		"~/.config/fish/**",
 		"~/Library/LaunchAgents/**",
+		// git settings can name programs that git then starts.
+		"~/.gitconfig", "~/.config/git/config",
 		// "*.git" also covers bare repositories, and "modules" submodules.
 		"/**/*.git/hooks/**",
 		"/**/*.git/config*",

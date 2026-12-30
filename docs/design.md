@@ -298,6 +298,7 @@ asbx trace summary <trace>                                          # compact, h
 asbx-eval list|run|status|report -matrix FILE -out DIR              # batches of agent runs, and their means
 asbx-eval parta      [-extends PRESET,...] [-orders N]              # §10.4 Part A, offline
 asbx-eval authors    -agent A -project P -author W -start FILE      # §10.4 Part B, under enforcement
+asbx-eval ledger     LEDGER...                                      # an author's ledger, kinds computed anew
 ```
 
 `--anonymous` hides the listings that would tell a hosted model whose machine this is or what is

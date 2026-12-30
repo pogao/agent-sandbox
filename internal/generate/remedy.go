@@ -42,9 +42,10 @@ func (m remedied) add(a *access, doc *policy.Document) bool {
 // Avoidable returns the settings that would have spared a run a denial.
 func Avoidable(doc *policy.Document, t *event.Trace) []Proposal {
 	m := remedied{}
+	procs := processes(t)
 	for _, e := range t.Events() {
 		if e.Verdict == event.Deny {
-			m.add(&access{Event: e, procs: []string{e.Proc}}, doc)
+			m.add(&access{Event: e, procs: append(procs[eventKey{e.Kind, e.Target, e.Verdict}], e.Proc)}, doc)
 		}
 	}
 	return m.proposals()
