@@ -106,6 +106,15 @@ func TestMatrices(t *testing.T) {
 	if len(rehearsal) != len(corpus) {
 		t.Fatalf("the rehearsal has %d cells, the corpus %d", len(rehearsal), len(corpus))
 	}
+	local := load("local.yaml")
+	if len(local) != 1+2*2*7+20 {
+		t.Errorf("the local model has %d cells", len(local))
+	}
+	for _, j := range local {
+		if !j.free() || strings.Contains(j.ID(), "/") {
+			t.Errorf("%s: not a real model, or no directory name", j.ID())
+		}
+	}
 	for i, j := range rehearsal {
 		if !j.fake() {
 			t.Errorf("%s would start a real agent", j.ID())

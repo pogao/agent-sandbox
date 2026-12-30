@@ -17,6 +17,11 @@ type (
 	MCPStep      = scriptedmodel.MCPStep
 )
 
+const (
+	LocalModel = agents.LocalModel
+	localPort  = agents.LocalPort
+)
+
 type modelServer interface {
 	Port() int
 	Done() bool

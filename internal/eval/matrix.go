@@ -34,7 +34,8 @@ var plainName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]*$`)
 // ID is the cell's directory name. No field may hold an underscore, so
 // different cells never share one.
 func (c Cell) ID() string {
-	fields := []string{c.Agent, strings.TrimPrefix(c.Driver, freePrefix), c.Project, c.Task, c.Mode}
+	driver := strings.ReplaceAll(strings.TrimPrefix(c.Driver, freePrefix), "/", "-")
+	fields := []string{c.Agent, driver, c.Project, c.Task, c.Mode}
 	if c.Arm != "" {
 		fields = append(fields, c.Arm)
 	}
@@ -63,7 +64,7 @@ func (c Cell) fake() bool {
 	return c.Agent == "fake" || strings.HasPrefix(c.Agent, "fake-")
 }
 
-// free says whether the cell calls a hosted free model.
+// free says whether a real model answers the cell, hosted or local.
 func (c Cell) free() bool { return !c.fake() && c.Driver != Scripted }
 
 // Job is a cell and the files it runs with, which its id does not show: use Arm

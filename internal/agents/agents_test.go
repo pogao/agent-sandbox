@@ -64,16 +64,20 @@ func TestOpencodeNeedsAFreeModel(t *testing.T) {
 		"opencode/-free",
 		"opencode/deepseek-free\nanthropic/x",
 		"lmstudio/qwen",
+		"lmstudio/google/gemma-4-26b-a4b-qat",
+		LocalModel + "-2",
+		"x" + LocalModel,
 		freeID + " ",
 	} {
 		t.Run(model, func(t *testing.T) {
-			refused(t, newRun(t, "opencode", Driver{Model: model}), "not a free opencode model")
+			refused(t, newRun(t, "opencode", Driver{Model: model}), "neither a free opencode model nor the local one")
 		})
 	}
 }
 
 func TestClaudeRunsOnlyAgainstTheScriptedModel(t *testing.T) {
 	refused(t, newRun(t, "claude", Driver{Model: freeID}), "only against the scripted model")
+	refused(t, newRun(t, "claude", Driver{Model: LocalModel}), "only against the scripted model")
 	refused(t, newRun(t, "claude", Driver{Model: "sonnet"}), "only against the scripted model")
 }
 
@@ -202,6 +206,7 @@ func TestOpencodeConfigIsPinned(t *testing.T) {
 	}{
 		{Driver{Model: freeID}, freeID, "opencode"},
 		{Driver{ScriptedPort: 4000}, "scripted/scripted", "scripted"},
+		{Driver{Model: LocalModel}, LocalModel, "lmstudio"},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			r := newRun(t, "opencode", tc.driver)
@@ -234,9 +239,10 @@ func TestOpencodeConfigIsPinned(t *testing.T) {
 			if tc.provider == "opencode" && providers != nil {
 				t.Errorf("a free-model run defines providers: %v", providers)
 			}
-			if tc.provider == "scripted" {
-				settings := providers["scripted"].(map[string]any)["settings"].(map[string]any)
-				if len(providers) != 1 || settings["baseURL"] != "http://127.0.0.1:4000/v1" {
+			if url := map[string]string{"scripted": "http://127.0.0.1:4000/v1", "lmstudio": "http://127.0.0.1:1234/v1"}[tc.provider]; url != "" {
+				provider := providers[tc.provider].(map[string]any)
+				_, named := provider["models"].(map[string]any)[strings.TrimPrefix(tc.model, tc.provider+"/")]
+				if len(providers) != 1 || provider["settings"].(map[string]any)["baseURL"] != url || !named {
 					t.Errorf("providers = %v", providers)
 				}
 			}

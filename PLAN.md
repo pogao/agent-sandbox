@@ -697,7 +697,9 @@ Collect these before any work starts, so the run does not stall later:
 
 - [x] Spending is already settled: none (§12.1). Confirm which free models to use and in which
       fallback order, and whether the local `lmstudio/*` models may be used.
-      *free models only: DeepSeek V4.1 Flash, then Muse Ember 1.1. LM Studio is never contacted.*
+      *free models only: DeepSeek V4.1 Flash, then Muse Ember 1.1. LM Studio was ruled out at
+      kickoff. On 2026-12-30, with the hosted limit closed for eight hours, the owner started it
+      and allowed it.*
 - [x] Whether `opencode` may use the owner's existing opencode login for the free models, if
       they turn out to need one (§11.4).
       *not needed: the free models work without a login.*
@@ -870,8 +872,9 @@ with the scripted model (§7.6). When a step needs a real model, run `opencode` 
   DeepSeek v4.1 Flash and Muse Ember 1.1; on this machine those are
   `opencode/deepseek-v4.1-flash-free` and `opencode/muse-ember-1.1-free`, and §3 lists the rest.
   The set changes, so read `opencode models` at the start and never guess an id.
-- **Allowed only if the owner agrees at kickoff:** the local `lmstudio/*` models, which are free
-  but need LM Studio running.
+- **Allowed since 2026-12-30:** one local model, `lmstudio/meta/muse-glimmer`, which the owner
+  serves with LM Studio on `127.0.0.1:1234`. The guards accept that exact id and no other
+  `lmstudio/*` model, because LM Studio loads whatever it is asked for.
 - **Not allowed:** any `anthropic/*` model, `opencode/big-pickle`, any model not marked free, any
   other paid provider.
 - **Claude Code runs only against the scripted model.** The owner approved this on 2026-12-29,

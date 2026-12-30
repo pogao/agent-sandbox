@@ -24,6 +24,9 @@ const (
 	checkTimeout = 5 * time.Minute
 	// stopGrace is how long asbx gets to write its trace after a timeout.
 	stopGrace = 20 * time.Second
+	// localPatience stretches a task's timeout for the local model, which is
+	// slower than a hosted one. The time limit is not what is under test.
+	localPatience = 3
 	// stoppedFile in the output directory keeps a batch from being resumed
 	// after a cost guard stopped it. A person removes it.
 	stoppedFile = "STOPPED"
@@ -39,7 +42,7 @@ type Runner struct {
 	Keep      bool // keep the run directories
 
 	Jobs     int // cells at once that call no hosted model
-	FreeJobs int // cells at once that do
+	FreeJobs int // cells at once that do, or that call the local one
 	Retries  int // further attempts for a cell the provider kept from running
 	Backoff  time.Duration
 
@@ -264,11 +267,15 @@ func (r *Runner) attempt(ctx context.Context, j Job, t Task) (res Result, retry 
 		}
 	}
 
-	c := exec.Command(r.Asbx, asbxArgs(j, d, out, run.Driver.ScriptedPort, cmd.Argv)...)
+	port, timeout := run.Driver.ScriptedPort, t.Timeout
+	if j.Driver == LocalModel {
+		port, timeout = localPort, timeout*localPatience
+	}
+	c := exec.Command(r.Asbx, asbxArgs(j, d, out, port, cmd.Argv)...)
 	c.Dir, c.Env = d.ws, envList(baseEnv(d.home, d.tmp), cmd.Env)
 	stdout, stderr := filepath.Join(out, "agent.out"), filepath.Join(out, "agent.err")
 	start := time.Now()
-	res.AgentExit, res.TimedOut, err = runGroup(ctx, c, stdout, stderr, t.Timeout)
+	res.AgentExit, res.TimedOut, err = runGroup(ctx, c, stdout, stderr, timeout)
 	res.Seconds = time.Since(start).Round(time.Millisecond).Seconds()
 	if err != nil {
 		return notRun("asbx", err)
@@ -442,7 +449,7 @@ func asbxArgs(j Job, d *rundir, out string, port int, argv []string) []string {
 		args = append(args, "--label", "arm="+j.Arm)
 	}
 	if j.free() {
-		args = append(args, "--anonymous") // a hosted model sees what the tools print
+		args = append(args, "--anonymous") // a hosted model sees what the tools print; the local one gets the same
 	}
 	if port != 0 {
 		args = append(args, "--plumbing-port", strconv.Itoa(port))

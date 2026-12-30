@@ -16,13 +16,14 @@ func refuses(t *testing.T, agent, driver, want string) {
 func TestRefusesClaudeWithoutTheScriptedModel(t *testing.T) {
 	for _, driver := range []string{"anthropic/claude-haiku-4-5", "opencode/deepseek-v4.1-flash-free", "sonnet", "scripted2"} {
 		refuses(t, "claude", driver, "only against the scripted model")
+		refuses(t, "claude", LocalModel, "only against the scripted model")
 		refuses(t, "fake-claude", driver, "only against the scripted model")
 	}
 }
 
 func TestRefusesModelsThatAreNotFree(t *testing.T) {
 	for _, driver := range []string{
-		"opencode/big-pickle", "anthropic/claude-haiku-4-5", "openai/gpt-free", "lmstudio/qwen-free",
+		"opencode/big-pickle", "anthropic/claude-haiku-4-5", "openai/gpt-free", "lmstudio/qwen-free", LocalModel + "x", "anthropic/" + LocalModel,
 		"opencode/-free", "opencode/free", "opencode/x-free/y", "opencode/x-free ", "opencode/a\nb-free",
 		"anthropic/opencode/x-free", "x-free", "Scripted",
 	} {
@@ -48,6 +49,7 @@ func TestAllowsScriptedAndFree(t *testing.T) {
 		{Agent: "opencode", Driver: Scripted},
 		{Agent: "opencode", Driver: "opencode/deepseek-v4.1-flash-free"},
 		{Agent: "fake-opencode", Driver: "opencode/muse-ember-1.1-free"},
+		{Agent: "opencode", Driver: LocalModel},
 	} {
 		if err := checkCost(c); err != nil {
 			t.Errorf("%+v: %v", c, err)
