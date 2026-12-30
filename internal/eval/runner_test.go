@@ -305,6 +305,32 @@ func TestAsbxArgs(t *testing.T) {
 	}
 }
 
+// The agent runs in its workspace, where a relative name means something else.
+func TestPolicyFilesAreFoundFromTheWorkspace(t *testing.T) {
+	r := newBench(t, ": > done")
+	stub := strings.Replace(read(r.Asbx), "--allow-write | --tmp | --policy | --overlay |",
+		"--policy | --overlay) [ -f \"$2\" ] || exit 2; shift 2 ;;\n\t--allow-write | --tmp |", 1)
+	checking := filepath.Join(r.EvalDir, "checking-asbx")
+	if err := os.WriteFile(checking, []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r.Asbx = checking
+	t.Chdir(t.TempDir())
+	for _, name := range []string{"p.yaml", "o.yaml"} {
+		if err := os.WriteFile(name, []byte("version: 0\nextends: [base]\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	job := benchJobs("fake", Scripted, 1)[0]
+	job.Mode, job.Policy, job.Overlays = Enforce, "p.yaml", []string{"o.yaml"}
+	if err := r.Run(t.Context(), []Job{job}); err != nil {
+		t.Fatal(err)
+	}
+	if res := result(t, r, job); res.Status != Pass {
+		t.Errorf("got %s: %s", res.Status, res.Reason)
+	}
+}
+
 // A hosted model sees whatever the tools print.
 func TestHostedModelsNeverSeeTheAccountName(t *testing.T) {
 	d := &rundir{ws: "/r/ws", home: "/r/home", tmp: "/r/tmp"}

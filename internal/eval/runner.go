@@ -93,6 +93,9 @@ func (r *Runner) Run(ctx context.Context, jobs []Job) error {
 	var pending []Job
 	fakes := false
 	for _, j := range jobs {
+		if j, err = j.absolute(); err != nil {
+			return err
+		}
 		res, ok, err := ReadResult(r.Out, j.ID())
 		if err != nil {
 			return fmt.Errorf("%s: %w", j.ID(), err)

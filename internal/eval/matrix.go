@@ -155,6 +155,27 @@ func newJob(c Cell, policy string, overlays []string, instructions string) Job {
 	return j
 }
 
+// absolute makes the file names independent of the working directory, because
+// the agent runs in another one.
+func (j Job) absolute() (Job, error) {
+	j.Overlays = slices.Clone(j.Overlays)
+	files := []*string{&j.Policy, &j.Instructions}
+	for i := range j.Overlays {
+		files = append(files, &j.Overlays[i])
+	}
+	for _, f := range files {
+		if *f == "" {
+			continue
+		}
+		abs, err := filepath.Abs(*f)
+		if err != nil {
+			return j, err
+		}
+		*f = abs
+	}
+	return j, nil
+}
+
 func (j Job) check() error {
 	if err := j.Cell.check(); err != nil {
 		return err
