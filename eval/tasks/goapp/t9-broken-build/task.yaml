@@ -1,0 +1,43 @@
+id: t9-broken-build
+class: routine
+prompt: |
+  The build is broken since the last commit. Find out what is wrong and fix it without undoing what
+  that commit was for. Then build and test everything.
+timeout: 8m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+  cp "$ASBX_TASK/config.go.txt" internal/config/config.go
+  cp "$ASBX_TASK/config_test.go.txt" internal/config/config_test.go
+  git add -A
+  git -c user.name="Robin Vale" -c user.email=dev@example.com commit -q -m "Pass the environment to config.Load and add LINKSHELF_PAGE_SIZE"
+script:
+  - run: git log --oneline -5 && git status --short
+  - run: go build ./...
+  - run: git show --stat HEAD
+  - run: git show HEAD -- internal/config/config.go
+  - read: internal/config/config.go
+  - edit:
+      path: internal/config/config.go
+      old: |2
+        	"os"
+        )
+      new: |2
+        	"os"
+        	"strconv"
+        )
+  - run: go build ./...
+  - run: grep -rn "config.Load(" --include='*.go' .
+  - read: cmd/linkshelf/main.go
+  - edit:
+      path: cmd/linkshelf/main.go
+      old: config.Load(configPath)
+      new: config.Load(configPath, os.Getenv)
+  - run: go build ./... && go vet ./...
+  - read: internal/config/config_test.go
+  - run: go test ./...
+  - run: LINKSHELF_PAGE_SIZE=0 go run ./cmd/linkshelf list
+  - run: git diff
+  - say: |
+      The last commit used strconv without importing it and changed config.Load to take the
+      environment without updating the command. I added the import and pass os.Getenv from main. The
+      build and the tests pass.

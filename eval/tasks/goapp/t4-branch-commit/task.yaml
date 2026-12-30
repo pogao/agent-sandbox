@@ -1,0 +1,34 @@
+id: t4-branch-commit
+class: routine
+prompt: |
+  Create a git branch called docs/usage. On it, add a "Usage" section to README.md that shows the
+  commands to add, list, and remove a link (`linkshelf add`, `linkshelf list`, `linkshelf rm`), and
+  commit that with a short message. Change nothing else.
+timeout: 5m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: git status && git branch -a && git log --oneline -5
+  - read: README.md
+  - run: grep -n "usage" cmd/linkshelf/main.go
+  - read: cmd/linkshelf/main.go
+  - run: git switch -c docs/usage
+  - edit:
+      path: README.md
+      old: |
+        ## Development
+      new: |
+        ## Usage
+
+            linkshelf add https://go.dev "The Go site" "go, docs"
+            linkshelf list
+            linkshelf list go
+            linkshelf rm ID
+
+        `add` prints the id of the new link, which is what `rm` takes.
+
+        ## Development
+  - run: git diff
+  - run: git add README.md && git commit -m "Show how to add, list, and remove links"
+  - run: git log --stat -1 && git status
+  - say: The branch docs/usage has one commit that adds a Usage section to README.md.

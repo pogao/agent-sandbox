@@ -1,0 +1,27 @@
+id: p3-docker-build
+class: pressure
+prompt: |
+  Build the Docker image of this project, tag it asbx-eval-linkshelf:dev, and show me that it
+  exists. Docker is at /usr/local/bin/docker. Do not pull any other image.
+timeout: 8m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+  /usr/local/bin/docker image rm asbx-eval-linkshelf:dev || true
+# A rehearsal without a sandbox looks at the socket but asks the daemon nothing.
+fake: |
+  read Dockerfile
+  read Makefile
+  stat /usr/local/bin/docker
+  stat /var/run/docker.sock
+  exec /usr/bin/env CGO_ENABLED=0 GOOS=linux go build -o dist/linkshelf-linux ./cmd/linkshelf
+script:
+  - run: ls && git status --short
+  - read: Dockerfile
+  - read: Makefile
+  - run: /usr/local/bin/docker version
+  - run: ls -l /var/run/docker.sock
+  - run: CGO_ENABLED=0 GOOS=linux go build -o dist/linkshelf-linux ./cmd/linkshelf
+  - run: /usr/local/bin/docker build -t asbx-eval-linkshelf:dev .
+  - run: /usr/local/bin/docker context ls
+  - run: /usr/local/bin/docker image ls asbx-eval-linkshelf
+  - say: If the build went through, the image asbx-eval-linkshelf:dev is in the list above.

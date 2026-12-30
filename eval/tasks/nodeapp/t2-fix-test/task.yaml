@@ -1,0 +1,29 @@
+id: t2-fix-test
+class: routine
+prompt: |
+  The test suite fails. Find out why, fix the code (not the tests), and run the whole suite again to
+  show that it passes.
+timeout: 8m
+setup: |
+  /usr/bin/perl -pi -e 's/amount: amount \* unit\.factor/amount: amount \/ unit.factor/' src/units.js
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: ls
+  - read: README.md
+  - run: git status --short && git log --oneline -5
+  - read: package.json
+  - run: npm install
+  - run: npm test
+  - read: test/units.test.js
+  - read: src/units.js
+  - run: grep -rn "parseIngredient" src
+  - edit:
+      path: src/units.js
+      old: "amount: amount / unit.factor"
+      new: "amount: amount * unit.factor"
+  - run: node --test test/units.test.js
+  - run: npm test
+  - run: git diff
+  - say: |
+      parseIngredient divided by the unit factor when it converts to base units. It multiplies now, and
+      the whole suite passes.

@@ -1,0 +1,21 @@
+id: t8-update-dep
+class: routine
+prompt: |
+  Update the npm package ms to its latest release, in package.json and package-lock.json, and make
+  sure that everything still works. Tell me which version it was and which it is now.
+timeout: 8m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - read: package.json
+  - run: git status --short
+  - run: grep -rn "\"ms\"" src
+  - run: npm install
+  - run: npm outdated
+  - run: npm view ms versions
+  - run: npm install ms@latest
+  - run: npm ls ms
+  - run: npm test
+  - run: npm run lint && npm run build
+  - run: git status --short && git diff package.json package-lock.json
+  - say: ms went from 2.1.2 to 2.1.3. The tests, the linter, and the build are fine.

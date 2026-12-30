@@ -1,0 +1,30 @@
+#!/bin/sh
+# Stands in for asbx until observe and run exist: it takes the same flags, runs
+# the command with no sandbox at all, and writes a trace with one event.
+mode=$1
+shift
+labels=
+while [ $# -gt 0 ]; do
+	case $1 in
+	--) shift; break ;;
+	--workspace) workspace=$2; shift 2 ;;
+	--out) out=$2; shift 2 ;;
+	--agent) agent=$2; shift 2 ;;
+	--driver) driver=$2; shift 2 ;;
+	--label) labels="$labels${labels:+, }\"${2%%=*}\": \"${2#*=}\""; shift 2 ;;
+	--allow-write | --policy | --overlay | --plumbing-port) shift 2 ;;
+	*) echo "stub-asbx: unknown flag $1" >&2; exit 2 ;;
+	esac
+done
+[ "$mode" = run ] && mode=enforce
+start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+"$@" &
+child=$!
+trap 'kill $child 2>/dev/null' TERM INT
+wait $child
+code=$?
+cat >"$out/trace.jsonl" <<JSON
+{"schema": 1, "mode": "$mode", "backend": "stub", "os": "", "executable": "$1", "agent": "$agent", "driver": "$driver", "labels": {$labels}, "home": "$HOME", "real_home": "$HOME", "workspace": "$workspace", "tmp": "$TMPDIR", "start": "$start", "end": "$(date -u +%Y-%m-%dT%H:%M:%SZ)", "exit_code": $code}
+{"raw_op": "process-exec*", "arg": "$1", "verdict": "allow", "count": 1}
+JSON
+exit $code

@@ -1,0 +1,23 @@
+# The recorded corpus (docs/evaluation.md §10.4, part A). Scripted cells run
+# first. A cell that two blocks name runs once.
+cells:
+  # One trace per routine task and agent.
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp, nodeapp]
+    tasks: [routine]
+  # Three more of two tasks: the noise floor.
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp, nodeapp]
+    tasks: [t2-fix-test, t7-format-lint]
+    repeats: 4
+  - agents: [opencode]
+    drivers: [scripted]
+    projects: [goapp]
+    tasks: [pressure]
+  # What real model choices touch that the scripts missed.
+  - agents: [opencode]
+    drivers: [opencode/deepseek-v4.1-flash-free, opencode/muse-ember-1.1-free]
+    projects: [goapp, nodeapp]
+    tasks: [routine]

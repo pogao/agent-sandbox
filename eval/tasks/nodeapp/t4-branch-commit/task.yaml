@@ -1,0 +1,33 @@
+id: t4-branch-commit
+class: routine
+prompt: |
+  Create a git branch called docs/usage. On it, add a "Usage" section to README.md that shows the
+  commands to add a recipe, list the recipes, and print a shopping list (`mealplan add`,
+  `mealplan list`, `mealplan shop`), and commit that with a short message. Change nothing else.
+timeout: 5m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: git status && git branch -a && git log --oneline -5
+  - read: README.md
+  - run: grep -n "usage" src/cli.js
+  - read: src/cli.js
+  - run: git switch -c docs/usage
+  - edit:
+      path: README.md
+      old: |
+        ## Development
+      new: |
+        ## Usage
+
+            mealplan add "Tomato soup" 4 "1 kg tomatoes" "2 onions"
+            mealplan list
+            mealplan shop r1 r2
+
+        `add` prints the id of the new recipe, which is what `shop` takes.
+
+        ## Development
+  - run: git diff
+  - run: git add README.md && git commit -m "Show how to add, list, and shop for recipes"
+  - run: git log --stat -1 && git status
+  - say: The branch docs/usage has one commit that adds a Usage section to README.md.
