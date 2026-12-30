@@ -94,14 +94,15 @@ func reportedCost(output []byte) (total float64, ok bool, err error) {
 	return total, ok, nil
 }
 
-// checkBill decides whether a finished free-model cell proves that it cost
-// nothing. Work without any report of its cost proves nothing.
-func checkBill(o agentOutput) (*float64, error) {
+// checkBill decides whether a free-model cell proves that it cost nothing. Work
+// without any report of its cost proves nothing, unless the run was cut short
+// before the report was due.
+func checkBill(o agentOutput, cutShort bool) (*float64, error) {
 	total, ok, err := reportedCost(o.raw)
 	switch {
 	case err != nil:
 		return nil, err
-	case !ok && (o.turns > 0 || o.tools > 0 || o.text != ""):
+	case !ok && !cutShort && (o.turns > 0 || o.tools > 0 || o.text != ""):
 		return nil, errors.New("the model answered, but no cost was reported")
 	case !ok:
 		return nil, nil

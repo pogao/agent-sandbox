@@ -188,6 +188,7 @@ func (r *Runner) attempt(ctx context.Context, j Job, t Task) (res Result, retry 
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return res, false, err
 	}
+	stopLeftover(filepath.Join(r.Root, id))
 	d, err := makeRundir(filepath.Join(r.Root, id), r.fixture(j.Project))
 	if err != nil {
 		return res, false, err
@@ -263,7 +264,7 @@ func (r *Runner) attempt(ctx context.Context, j Job, t Task) (res Result, retry 
 	res.Turns, res.Tools = said.turns, said.tools
 	if j.free() {
 		// Before anything else can go wrong: did this cost money?
-		if res.Cost, err = checkBill(said); err != nil {
+		if res.Cost, err = checkBill(said, res.TimedOut || ctx.Err() != nil); err != nil {
 			os.WriteFile(filepath.Join(r.Out, stoppedFile), fmt.Appendf(nil, "%s: %v\n", id, err), 0o644)
 			return res, false, fmt.Errorf("cost guard: %w", err)
 		}
@@ -425,6 +426,7 @@ func runGroup(ctx context.Context, c *exec.Cmd, stdout, stderr string, timeout t
 	if err := c.Start(); err != nil {
 		return -1, false, err
 	}
+	os.WriteFile(pidFile(filepath.Dir(c.Dir)), []byte(strconv.Itoa(c.Process.Pid)), 0o644)
 	finished := make(chan error, 1)
 	go func() { finished <- c.Wait() }()
 	timer := time.NewTimer(timeout)
@@ -439,6 +441,35 @@ func runGroup(ctx context.Context, c *exec.Cmd, stdout, stderr string, timeout t
 	}
 	syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
 	return c.ProcessState.ExitCode(), timedOut, nil
+}
+
+// pidFile names the process that last worked in a run directory.
+func pidFile(rundir string) string { return filepath.Join(rundir, "pid") }
+
+// stopLeftover ends the asbx that a killed runner left behind in a run
+// directory. A process id may have been reused, so the process must name that
+// directory on its command line.
+func stopLeftover(rundir string) {
+	data, err := os.ReadFile(pidFile(rundir))
+	if err != nil {
+		return
+	}
+	pid, err := strconv.Atoi(string(data))
+	if err != nil || pid <= 1 {
+		return
+	}
+	ours := func() bool {
+		line, _ := exec.Command("/bin/ps", "-ww", "-o", "command=", "-p", strconv.Itoa(pid)).Output()
+		return strings.Contains(string(line), rundir+"/")
+	}
+	if !ours() {
+		return
+	}
+	syscall.Kill(pid, syscall.SIGTERM)
+	for deadline := time.Now().Add(stopGrace); ours() && time.Now().Before(deadline); {
+		time.Sleep(100 * time.Millisecond)
+	}
+	syscall.Kill(-pid, syscall.SIGKILL)
 }
 
 func stopGroup(c *exec.Cmd, finished <-chan error) {
@@ -467,10 +498,11 @@ func (r *Runner) warm(ctx context.Context) {
 	}
 	r.logf("filling the build caches for fake cells")
 	home := filepath.Join(dir, "home")
-	os.MkdirAll(home, 0o755)
-	os.MkdirAll(filepath.Join(dir, "tmp"), 0o755)
+	for _, sub := range []string{"home", "tmp", "ws"} {
+		os.MkdirAll(filepath.Join(dir, sub), 0o755)
+	}
 	c := exec.Command("/bin/sh", "-eu", filepath.Join(r.EvalDir, "warm.sh"))
-	c.Dir, c.Env = dir, envList(baseEnv(home, filepath.Join(dir, "tmp")), map[string]string{"ASBX_EVAL": r.EvalDir})
+	c.Dir, c.Env = filepath.Join(dir, "ws"), envList(baseEnv(home, filepath.Join(dir, "tmp")), map[string]string{"ASBX_EVAL": r.EvalDir})
 	log := filepath.Join(dir, "log")
 	if exit, _, err := runGroup(ctx, c, log, "", checkTimeout); err != nil || exit != 0 {
 		r.logf("starting cold: %s", lastLine(log))
