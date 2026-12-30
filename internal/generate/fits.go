@@ -49,7 +49,7 @@ func Fits(runs []Judged, denied bool) (fits []Fit, undecided int) {
 		for name := range r.Presets {
 			names[name] = true
 		}
-		search := SearchOf(r.Trace, r.Policy)
+		search := SearchOf(r.Trace)
 		for _, e := range r.Trace.Events() {
 			if e.Verdict == event.Deny && !denied {
 				continue

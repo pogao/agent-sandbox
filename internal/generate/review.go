@@ -46,7 +46,7 @@ var topics = []struct {
 	{socket, "Unix sockets",
 		"A socket gives the agent whatever the program behind it can do. If the task needs one, add unix:PATH under network.allow for that socket alone."},
 	{searched, "A search of the disk",
-		"A program such as find or grep -r looked into many places that have nothing to do with each other. A search skips what it may not see, so nothing is proposed. If the task needs one of these places, add that one under filesystem.read."},
+		"A program such as find or grep -r looked into many places that have nothing to do with each other. A search skips what it may not see, so nothing is proposed. If the task needs some of these places, add those, or the directory that holds them, under filesystem.read."},
 	{platformOp, "System operations the policy language cannot express",
 		"The backend's fixed baseline does not cover these. Most programs do without them, so try the draft first. If the run fails for lack of a Mach service, platform.macos.mach_lookup can name it; every use of that is worth a finding."},
 	{unresolved, "Events no rule can cover",
@@ -129,7 +129,7 @@ func (n *notebook) finish() []Note {
 			case platformOp:
 				line += arguments(from)
 			case searched:
-				line += examples(from)
+				line += areas(from)
 			}
 			note.Items = append(note.Items, line+"  ["+Proposal{from: from}.Evidence().text(len(n.study.runs))+"]")
 		}
@@ -138,14 +138,19 @@ func (n *notebook) finish() []Note {
 	return append(out, n.notes...)
 }
 
-// examples names a few of the places that a search looked into.
-func examples(from []*access) string {
+// areas names the places that a search looked into.
+func areas(from []*access) string {
+	const most = 12
 	names := map[string]bool{}
 	for _, a := range from {
-		names[a.at.String()] = true
+		names[a.at.area()] = true
 	}
-	list := sortedKeys(names)
-	return fmt.Sprintf(" read %s, such as %s", plural(len(list), "place"), strings.Join(list[:min(3, len(list))], ", "))
+	list := homeFirst(names)
+	s := " in " + plural(len(list), "place") + ": " + strings.Join(list[:min(most, len(list))], ", ")
+	if len(list) > most {
+		s += fmt.Sprintf(", and %d more", len(list)-most)
+	}
+	return s
 }
 
 // arguments lists what a platform operation was applied to.

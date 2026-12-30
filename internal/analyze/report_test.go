@@ -2,9 +2,11 @@ package analyze
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/pogao/agent-sandbox/internal/eval"
@@ -58,5 +60,24 @@ func TestReport(t *testing.T) {
 	}
 	if !reflect.DeepEqual(b, want) {
 		t.Errorf("got  %+v\nwant %+v", b, want)
+	}
+}
+
+func TestRefusalsReadTheWordsOfEachClient(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "agent.out")
+	var out strings.Builder
+	refused := []string{
+		"ls: ../other: Operation not permitted",
+		"permission denied while trying to connect to the docker API",
+		"No user exists for uid 501",
+		"Transport error (GET https://go.dev/dl/)",
+		"HTTP/1.1 403 Forbidden",
+	}
+	for i, text := range append(refused, "no such file or directory", "404 Not Found") {
+		fmt.Fprintf(&out, "{\"type\":\"tool_use\",\"part\":{\"state\":{\"input\":{\"n\":%d},\"output\":%q}}}\n", i, text)
+	}
+	os.WriteFile(file, []byte(out.String()), 0o644)
+	if got, _, err := refusals(file); err != nil || got != len(refused) {
+		t.Errorf("%d refusals, %v, want %d", got, err, len(refused))
 	}
 }

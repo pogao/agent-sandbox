@@ -197,8 +197,9 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 	floor := &group{title: "on the built-in sensitive list (no policy can allow it)"}
 	hidden := &group{title: "hidden by --anonymous, whatever the policy says"}
 	odd := &group{title: "blocked although the policy allows it (please report this)"}
-	platform, settled, searched := 0, 0, 0
-	search := generate.SearchOf(t, p)
+	platform, settled := 0, 0
+	search := generate.SearchOf(t)
+	var searched []string // what a search of the disk was refused
 	for _, e := range t.Events() {
 		if e.Verdict != event.Deny {
 			continue
@@ -225,7 +226,7 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 		case d.Reason == policy.ByDeny:
 			ruled.lines = append(ruled.lines, line+"  by "+d.Rule+" at "+d.Origin.String())
 		case search.Only(e):
-			searched++
+			searched = append(searched, e.Target)
 		default:
 			if d.Note != "" {
 				line += "  " + d.Note
@@ -233,6 +234,7 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 			undecided.lines = append(undecided.lines, line)
 		}
 	}
+	all := "asbx policy check --policy " + file + " " + trace
 	var b strings.Builder
 	if t.Incomplete != "" {
 		fmt.Fprintf(&b, "asbx: the record of this run may be incomplete: %s\n", t.Incomplete)
@@ -246,18 +248,24 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 		const most = 20
 		for i, l := range g.lines {
 			if i == most {
-				fmt.Fprintf(&b, "  and %d more; see asbx trace summary %s\n", len(g.lines)-most, trace)
+				fmt.Fprintf(&b, "  and %d more; %s lists all\n", len(g.lines)-most, all)
 				break
 			}
 			fmt.Fprintln(&b, "  "+l)
 		}
 	}
-	if searched > 0 {
-		fmt.Fprintf(&b, "asbx: %s searched the disk and was refused %d places. A search skips what it may not see, so they need no rules; asbx trace summary %s names them\n",
-			event.OneLine(strings.Join(search.Programs(), " and ")), searched, trace)
+	if len(searched) > 0 {
+		const most = 8
+		areas := generate.Areas(t, searched)
+		more := ""
+		if len(areas) > most {
+			more = fmt.Sprintf(", and %d more", len(areas)-most)
+		}
+		b.WriteString(event.OneLine(fmt.Sprintf("asbx: %s searched the disk and was refused in %d places: %s%s", strings.Join(search.Programs, " and "), len(areas), strings.Join(areas[:min(most, len(areas))], ", "), more)))
+		b.WriteString("\n  A search skips what it may not see. If the work needed one of them, add that one under filesystem.read.\n")
 	}
 	if settled > 0 {
-		fmt.Fprintf(&b, "asbx: %d denied by a preset, which programs are known to do without; asbx trace summary %s names them\n", settled, trace)
+		fmt.Fprintf(&b, "asbx: %d denied by a preset, which programs are known to do without; %s names them\n", settled, all)
 	}
 	if platform > 0 {
 		fmt.Fprintf(&b, "asbx: %d system operations outside the policy language were denied too; most programs do without them\n", platform)
@@ -284,10 +292,14 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 		}
 	} else if t.ExitCode == 0 && len(avoidable) == 0 {
 		// An agent ends well even when a tool it ran did not.
-		b.WriteString("asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe.\n")
+		left := "nothing is left to decide"
+		if len(searched) > 0 {
+			left = "apart from the search, nothing is left to decide"
+		}
+		b.WriteString("asbx: " + left + ". If the work did not get done, record the command once with asbx observe.\n")
 	} else if len(avoidable) == 0 {
 		why := "nothing here explains why the command failed"
-		if len(ruled.lines)+len(floor.lines)+len(odd.lines)+len(hidden.lines) > 0 {
+		if len(ruled.lines)+len(floor.lines)+len(odd.lines)+len(hidden.lines)+len(searched) > 0 {
 			why = "if the denials above do not explain why the command failed, nothing here does"
 		}
 		// access(2) is refused without a report.

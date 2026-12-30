@@ -64,7 +64,6 @@ func Suggest(doc *policy.Document, in []Input, o Options) (*Advice, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.lookForSearches(base)
 	adv := &Advice{study: s}
 	n := notebook{study: s}
 	var need, asked []*access

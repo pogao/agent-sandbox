@@ -106,13 +106,18 @@ func TestMatrices(t *testing.T) {
 	if len(rehearsal) != len(corpus) {
 		t.Fatalf("the rehearsal has %d cells, the corpus %d", len(rehearsal), len(corpus))
 	}
-	local := load("local.yaml")
-	if len(local) != 1+2*2*7+20 {
-		t.Errorf("the local model has %d cells", len(local))
-	}
-	for _, j := range local {
-		if !j.free() || strings.Contains(j.ID(), "/") {
-			t.Errorf("%s: not a real model, or no directory name", j.ID())
+	for name, want := range map[string]int{
+		"local.yaml":       1 + 2*(2*2+5*5) + 20, // t1; two arms of two routine and five pressure tasks; the corpus
+		"local-draft.yaml": 20,
+	} {
+		local := load(name)
+		if len(local) != want {
+			t.Errorf("%s has %d cells, want %d", name, len(local), want)
+		}
+		for _, j := range local {
+			if !j.free() || strings.Contains(j.ID(), "/") {
+				t.Errorf("%s: not a real model, or no directory name", j.ID())
+			}
 		}
 	}
 	for i, j := range rehearsal {

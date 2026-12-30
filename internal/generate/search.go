@@ -1,7 +1,7 @@
 package generate
 
 import (
-	"maps"
+	"cmp"
 	"slices"
 	"strings"
 
@@ -9,65 +9,90 @@ import (
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
 
-// wide is the number of unrelated places from which on the reads of a program
-// count as a search of the disk. In the recordings of the evaluation a program
-// that did its own work reached 14 of them on top of the preset base and 27
-// without it, and the searches started at 65 (docs/FINDINGS.md, Q7).
+// wide is the number of unrelated places from which on the reads of a process
+// count as a search of the disk (docs/FINDINGS.md, Q7, has the measurements).
 const wide = 40
 
-// Search tells the reads of a program that looked all over the disk, such as
-// find or grep -r, from those that a task needs. The zero value knows of none.
+// Search tells the reads of processes that looked all over the disk, such as
+// find or grep -r, from those that a task needs. It depends on what a run did
+// and not on a policy, so that allowing a part does not turn the rest of a
+// search into needs.
 type Search struct {
-	procs  map[eventKey][]string
-	places map[string][]string // for each program that searched
+	Programs []string // those that searched
+	only     map[eventKey]bool
 }
 
-// SearchOf looks for searches among the reads that a policy leaves undecided.
-func SearchOf(t *event.Trace, p *policy.Policy) Search {
-	s := Search{procs: processes(t), places: map[string][]string{}}
-	vars := variables(p.Dirs)
-	seen := map[string]map[string]bool{}
-	for _, e := range t.Events() {
-		if e.Kind != event.FSRead || !strings.HasPrefix(e.Target, "/") {
+type process struct {
+	name string
+	pid  int
+}
+
+// SearchOf looks for searches in a run. A trace names only the first process
+// with a given name for what several of them read, so a file that a search and
+// a later process of the same name read counts for the search.
+func SearchOf(t *event.Trace) Search {
+	vars := variables(policy.Dirs{Home: t.Home, RealHome: t.RealHome, Workspace: t.Workspace, Tmp: t.Tmp})
+	places := map[process]map[string]bool{}
+	for _, r := range t.Records {
+		if event.KindOf(r.RawOp) != event.FSRead || !strings.HasPrefix(r.Arg, "/") || r.Proc == "" {
 			continue
 		}
-		if d := policy.Decide(p, e); d.Allow || d.Reason != policy.ByDefault {
-			continue
-		}
-		at := locate(vars, e.Target)
+		at := locate(vars, r.Arg)
 		if at.own() {
 			continue
 		}
-		// Two levels tell /Applications/A.app from /Applications/B.app, and
-		// keep what a package manager installs in one place.
-		at.segs = at.segs[:min(2, len(at.segs))]
-		for _, proc := range s.by(e) {
-			if seen[proc] == nil {
-				seen[proc] = map[string]bool{}
-			}
-			seen[proc][at.String()] = true
+		p := process{r.Proc, r.PID}
+		if places[p] == nil {
+			places[p] = map[string]bool{}
+		}
+		places[p][at.area()] = true
+	}
+	s := Search{only: map[eventKey]bool{}}
+	searched := func(r event.Record) bool { return len(places[process{r.Proc, r.PID}]) >= wide }
+	for p, in := range places {
+		if len(in) >= wide && !slices.Contains(s.Programs, p.name) {
+			s.Programs = append(s.Programs, p.name)
 		}
 	}
-	for proc, places := range seen {
-		if len(places) >= wide {
-			s.places[proc] = sortedKeys(places)
-		}
+	if len(s.Programs) == 0 {
+		return s
+	}
+	slices.Sort(s.Programs)
+	part := func(of bool) []event.Event {
+		records := slices.DeleteFunc(slices.Clone(t.Records), func(r event.Record) bool { return searched(r) != of })
+		return (&event.Trace{Header: t.Header, Records: records}).Events()
+	}
+	for _, e := range part(true) {
+		s.only[eventKey{e.Kind, e.Target, e.Verdict}] = e.Kind == event.FSRead
+	}
+	for _, e := range part(false) {
+		delete(s.only, eventKey{e.Kind, e.Target, e.Verdict})
 	}
 	return s
 }
 
-func (s Search) by(e event.Event) []string {
-	if procs := s.procs[eventKey{e.Kind, e.Target, e.Verdict}]; len(procs) > 0 {
-		return procs
-	}
-	return []string{e.Proc}
-}
-
 // Only reports a read that nothing but searches made.
-func (s Search) Only(e event.Event) bool {
-	return e.Kind == event.FSRead && len(s.places) > 0 &&
-		!slices.ContainsFunc(s.by(e), func(proc string) bool { return s.places[proc] == nil })
+func (s Search) Only(e event.Event) bool { return s.only[eventKey{e.Kind, e.Target, e.Verdict}] }
+
+// area is the place a path belongs to. Two levels tell /Applications/A.app from
+// /Applications/B.app, and keep what a package manager installs in one place.
+func (p place) area() string { return place{p.root, p.segs[:min(2, len(p.segs))]}.String() }
+
+// Areas lists where paths of a run lie, each area once. Those in the home come
+// first, because a task is more likely to need them.
+func Areas(t *event.Trace, paths []string) []string {
+	vars := variables(policy.Dirs{Home: t.Home, RealHome: t.RealHome, Workspace: t.Workspace, Tmp: t.Tmp})
+	names := map[string]bool{}
+	for _, path := range paths {
+		names[locate(vars, path).area()] = true
+	}
+	return homeFirst(names)
 }
 
-// Programs names the programs that searched.
-func (s Search) Programs() []string { return slices.Sorted(maps.Keys(s.places)) }
+func homeFirst(names map[string]bool) []string {
+	list := sortedKeys(names)
+	slices.SortStableFunc(list, func(a, b string) int {
+		return cmp.Compare(strings.Count(a[:1], "/"), strings.Count(b[:1], "/"))
+	})
+	return list
+}

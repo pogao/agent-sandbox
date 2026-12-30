@@ -133,7 +133,10 @@ func (b *Batch) trace(out string, j eval.Job, res eval.Result, load func(eval.Jo
 	return nil
 }
 
-var blocked = regexp.MustCompile(`(?i)operation not permitted|\bEPERM\b|blocked by the sandbox|proxy.{0,40}\b403\b|\b403\b.{0,40}proxy`)
+// blocked matches how a refusal reads in the output of a tool. Each client has its
+// own words for it: Docker says "permission denied", ssh cannot look up the
+// user, and opencode's webfetch speaks of a transport error.
+var blocked = regexp.MustCompile(`(?i)operation not permitted|\bEPERM\b|blocked by the sandbox|permission denied|No user exists for uid|Transport error|\b403 Forbidden\b|proxy.{0,40}\b403\b|\b403\b.{0,40}proxy`)
 
 // refusals counts the tool calls of an opencode run whose output shows that
 // the sandbox stopped something, and how many of them repeat an earlier one.

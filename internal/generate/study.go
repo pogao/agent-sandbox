@@ -91,7 +91,7 @@ func newStudy(in []Input, o Options) *study {
 	s := &study{Options: o, ceilings: map[string]bool{}, unstable: map[string]bool{}}
 	for _, t := range in {
 		d := policy.Dirs{Home: t.Home, RealHome: t.RealHome, Workspace: t.Workspace, Tmp: t.Tmp}
-		r := run{Input: t, dirs: d, vars: variables(d), listened: map[string]bool{}}
+		r := run{Input: t, dirs: d, vars: variables(d), listened: map[string]bool{}, search: SearchOf(t.Trace)}
 		for _, e := range t.Events() {
 			if e.Kind == event.NetListen {
 				r.listened[e.Target] = true
@@ -259,13 +259,6 @@ const (
 	platformOp
 	unresolved
 )
-
-// lookForSearches has to run before sort, with the same policies.
-func (s *study) lookForSearches(base []*policy.Policy) {
-	for i := range s.runs {
-		s.runs[i].search = SearchOf(s.runs[i].Trace, base[i])
-	}
-}
 
 // sort puts an event under a topic, given the policy so far. Detail explains
 // the decision.

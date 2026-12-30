@@ -43,9 +43,8 @@ func Generate(presets *policy.Document, extends []string, in []Input, o Options)
 	if err != nil {
 		return nil, err
 	}
-	s.lookForSearches(base)
 	d := &Draft{Extends: extends, study: s}
-	var need, asked []*access
+	var need, asked, looked []*access
 	n := notebook{study: s}
 	avoid := remedied{}
 	for _, a := range s.accesses() {
@@ -62,6 +61,8 @@ func Generate(presets *policy.Document, extends []string, in []Input, o Options)
 			if a.Verdict == event.Deny {
 				n.add(refusedButCovered, a, "")
 			}
+		case t == searched:
+			looked = append(looked, a)
 		case t != grantable:
 			n.add(t, a, detail)
 		case a.Verdict == event.Allow:
@@ -80,6 +81,13 @@ func Generate(presets *policy.Document, extends []string, in []Input, o Options)
 			d.stats.rules++
 		} else {
 			n.add(unresolved, a, "")
+		}
+	}
+	for _, a := range looked {
+		if policy.Decide(final[a.run], a.Event).Allow {
+			d.stats.rules++
+		} else {
+			n.add(searched, a, "")
 		}
 	}
 	asked = slices.DeleteFunc(asked, func(a *access) bool {

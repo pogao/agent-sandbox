@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pogao/agent-sandbox/internal/event"
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
 
@@ -18,30 +19,47 @@ func apps(n int, rest string) string {
 	return b.String()
 }
 
+// byProcess gives the records of a program after the first n another process.
+func byProcess(t *event.Trace, program string, n int) *event.Trace {
+	for i := range t.Records {
+		if r := &t.Records[i]; r.Proc == program {
+			if n--; n < 0 {
+				r.PID = 2
+			}
+		}
+	}
+	return t
+}
+
 func TestSearchOfTheDiskIsNoReasonForARule(t *testing.T) {
 	needed := "read ~/code/other/README.md | cat\nread /Applications/App3.app/Contents | agent\n"
-	d := draft(t, Options{}, observed(apps(wide, "find")+needed))
+	d := draft(t, Options{}, observed(apps(wide, "find")+"read ~/.toolrc | find\n"+needed))
 	want := []string{"read ~/code/other/README.md", "read /Applications/App3.app/Contents"}
 	if got := rulesOf(d.Rules); !slices.Equal(got, want) {
 		t.Errorf("the draft has %q, want what other programs read: %q", got, want)
 	}
 	notes := strings.Join(noteItems(d.Notes, "A search of the disk"), "\n")
-	if !strings.Contains(notes, fmt.Sprintf("find read %d places, such as /Applications/App0.app/Contents", wide-1)) {
+	if !strings.HasPrefix(notes, fmt.Sprintf("find in %d places: ~/.toolrc, /Applications/App0.app, ", wide)) {
 		t.Errorf("the review notes say %q", notes)
 	}
 }
 
 func TestSearchThatWasRefusedGetsNoSuggestion(t *testing.T) {
 	trace := enforced(apps(wide, "grep | denied") + "read ~/code/other/README.md | cat | denied\n")
-	adv, err := Suggest(document(t, "version: 0\nexec: {default: allow}"), inputs(trace), Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := rulesOf(adv.Rules(false)); !slices.Equal(got, []string{"read ~/code/other/README.md"}) {
-		t.Errorf("suggested %q", got)
-	}
-	if len(noteItems(adv.Notes, "A search of the disk")) != 1 {
-		t.Errorf("no note on the search: %v", adv.Notes)
+	for name, policy := range map[string]string{
+		"nothing allowed":              "version: 0\nexec: {default: allow}",
+		"a part of the search allowed": "version: 0\nexec: {default: allow}\nfilesystem: {read: [/Applications/App1*/**]}",
+	} {
+		adv, err := Suggest(document(t, policy), inputs(trace), Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := rulesOf(adv.Rules(false)); !slices.Equal(got, []string{"read ~/code/other/README.md"}) {
+			t.Errorf("%s: suggested %q", name, got)
+		}
+		if len(noteItems(adv.Notes, "A search of the disk")) != 1 {
+			t.Errorf("%s: no note on the search: %v", name, adv.Notes)
+		}
 	}
 }
 
@@ -59,20 +77,21 @@ func TestWhatIsNotASearch(t *testing.T) {
 	for i := range 2 * wide {
 		fmt.Fprintf(&libraries, "read /opt/homebrew/Cellar/lib%d/1.0/lib/lib%d.dylib | node\n", i, i)
 	}
-	for name, lines := range map[string]string{
-		"a program that loads many packages of one package manager": libraries.String(),
-		"a program that looks into a few places":                    apps(wide-1, "agent"),
-		"several programs that look into a few places each":         apps(wide-1, "cc") + "read /Library/A/b | ld\nread /Library/B/b | ld",
+	for name, trace := range map[string]*event.Trace{
+		"many packages of one package manager": observed(libraries.String()),
+		"a few places":                         observed(apps(wide-1, "agent")),
+		"a few places each by two programs":    observed(apps(wide-1, "cc") + "read /Library/A/b | ld\nread /Library/B/b | ld"),
+		"a few places each by two processes":   byProcess(observed(apps(wide+10, "python3")), "python3", wide/2),
 	} {
-		trace := observed(lines)
-		s := SearchOf(trace, resolved(t, "version: 0\nexec: {default: allow}", trace))
-		if got := s.Programs(); len(got) != 0 {
+		if got := SearchOf(trace).Programs; len(got) != 0 {
 			t.Errorf("%s: %v count as a search", name, got)
 		}
 	}
-	// What a policy settles says nothing about the program.
-	trace := observed(apps(2*wide, "find"))
-	if got := SearchOf(trace, resolved(t, "version: 0\nexec: {default: allow}\nfilesystem: {read: [/Applications/**]}", trace)).Programs(); len(got) != 0 {
-		t.Errorf("%v searched although the policy allows all of it", got)
+}
+
+func TestSearchDoesNotSpeakForOtherProcesses(t *testing.T) {
+	trace := byProcess(observed(apps(wide, "python3")+"read ~/data/model.bin | python3"), "python3", wide)
+	if got := rulesOf(draft(t, Options{}, trace).Rules); !slices.Equal(got, []string{"read ~/data/model.bin"}) {
+		t.Errorf("the draft has %q, want what the second process read", got)
 	}
 }
