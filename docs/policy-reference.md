@@ -77,7 +77,7 @@ version: 0
 
 ### `description`
 
-Free text for the reader. The last file that sets it wins.
+Free text for the reader. The last file that sets it wins. Put it in quotes if it holds a colon.
 
 ```yaml
 description: Read-only review of a pull request.
@@ -101,7 +101,7 @@ such as `PATH` and `HOME`. Leave it out only if you know why.
 | Preset | For |
 |--------|-----|
 | `agent/claude`, `agent/opencode` | What the agent itself needs. Add the host of your model provider |
-| `toolchain/homebrew` | Programs that Homebrew installed. Both agents and most tools |
+| `toolchain/homebrew` | Programs that Homebrew installed. Add it if the agent, git, Go, or Node lives below `/opt/homebrew`. The presets for these tools do not include it |
 | `toolchain/git`, `toolchain/go`, `toolchain/node` | These tools, with their caches and registries |
 | `toolchain/apple` | `/usr/bin/git`, `make`, `cc`, and `python3` |
 

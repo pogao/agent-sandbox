@@ -57,6 +57,7 @@ eval/repeat-runs.sh >"$out/repeat-runs.md"
 python3 eval/blocked.py >"$out/blocked.md"
 [ -d runs/free ] && eval/held-out.sh >"$out/held-out.md"
 [ -d runs/local ] && eval/held-out.sh runs/local >"$out/held-out-local.md"
+[ -d runs/w4/fixed ] && eval/w4.sh report >"$out/w4.md"
 [ -z "$all" ] && exit
 $ev parta >"$out/parta-base.md"
 $ev parta -orders 50 -extends 'base,toolchain/homebrew,toolchain/apple,toolchain/git,toolchain/{toolchain},agent/{agent}' >"$out/parta-presets.md"

@@ -129,6 +129,7 @@ A round is one failed run and one edit.
 | A recording of t1, presets picked by `generate`, then all ten tasks | the presets that `suggest` names, then rules | 1, 1, 1, and 2 for all ten tasks together |
 | A recording of the same task, `base` alone (W2, W3) | suggestions | 0 for 36 of 40, 1 for the other 4 |
 | A recording of the first task, `base` alone, then nine other tasks | suggestions | 1 to 5 for all ten tasks together |
+| A draft that a local model wrote from the reference and one recording's summary (W4), all ten tasks | the presets that `suggest` names | 1, 1, 2, and 2 for all ten tasks together |
 | A blank policy, all ten tasks | **the presets that `suggest` names, then rules** | 4 or 5 for all ten tasks together, every task passes |
 | A blank policy, all ten Go tasks | single rules only, hasty author | Claude Code 6. opencode 21, and two tasks never pass |
 | | single rules only, careful author | Claude Code 7, opencode 10, with up to 30 runs to find the rules for one task |
@@ -154,6 +155,16 @@ What made the loop worse than it had to be, and is fixed:
   run that succeeded it now says first that nothing needed them, and with nothing undecided it is one
   line.
 
+**A model can write the draft, and `generate` writes a better one.** A local model, Gemma 4 26B, got the
+policy reference and the summary of one t2 recording, and wrote a policy twice for each project. Two of
+the four drafts were not valid YAML, because of a colon in the description; the linter points at it.
+With that repaired, 18 of 40 runs passed at once, against 20 of 20 under the drafts of `generate`
+from the same two recordings. Every failure came from a preset the model had left out: `base` once,
+`toolchain/homebrew` three times, the Go and git presets once each. Adding the presets that the reports
+name cured all of them. The model also opened more than was needed, such as all of `~/Library/Caches`, which gave 4
+and 5 lint warnings on Go and none on Node. No invariant broke. The reference now says when
+the Homebrew preset is needed and that a text with a colon wants quotes. That was not tested again.
+
 **The hand-written number is flattering.** The author was a model that knows where Homebrew, Go, and
 the agents keep their files. Both authors also copied `com.apple.trustd.agent` from an example in our
 own reference, the one service that goes around the proxy. An example is a recommendation. It is gone,
@@ -162,7 +173,7 @@ lint warns, and the report names the setting that replaces it.
 **A refused host can look like a slow one.** npm retried the refused registry for 70 seconds, twice in
 one run.
 
-*`authors.md`, `w3.md`; W1 is `eval/w1-round.sh AGENT TASK`, with its rounds in `runs/w1`*
+*`authors.md`, `w3.md`, `w4.md`; W1 is `eval/w1-round.sh AGENT TASK`, with its rounds in `runs/w1`*
 
 ### Q4. Does a policy from one run hold for the next?
 
@@ -508,7 +519,6 @@ same kinds.
   can never be found.
 - **Interactive sessions.** The terminal works (Part 1). No session with a person was recorded.
 - **People.** Nothing here says what authors choose.
-- **W4, a policy drafted by a model.** It was optional and was left out.
 - **Large projects, other languages, other agents, other machines, Linux.**
 
 ## Recommendation

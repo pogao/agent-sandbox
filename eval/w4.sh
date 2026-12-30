@@ -3,6 +3,8 @@
 # summary of one recording, and sees nothing else of asbx.
 # usage: eval/w4.sh draft      asks the model
 #        eval/w4.sh enforce    lints the drafts and runs all ten tasks under them
+#        eval/w4.sh fix        adds the presets that the reports name until they pass
+#        eval/w4.sh report     prints Markdown
 set -eu
 model=lmstudio/google/gemma-4-26b-a4b-qat
 dir=$PWD/runs/w4 repeats=2
@@ -63,6 +65,12 @@ enforce() {
 			mkdir -p "$(dirname "$policy")"
 			cp "$log" "$policy"
 			echo "== $p, draft $r"
+			# A colon in an unquoted description makes a draft invalid. A person
+			# would quote it, because the error points at it.
+			if bin/asbx policy lint "$policy" 2>&1 | grep 'invalid YAML'; then
+				perl -pi -e 's/^description: ([^"].*)$/description: "$1"/' "$policy"
+				echo "repaired: the description is quoted now"
+			fi
 			bin/asbx policy lint "$policy" || true
 			cat >"$dir/enforce-$p-r$r.yaml" <<YAML
 cells:
@@ -79,9 +87,33 @@ YAML
 	done
 }
 
+fix() {
+	mkdir -p "$dir/fixed"
+	for policy in "$dir"/policies/*/policy.yaml; do
+		n=$(basename "$(dirname "$policy")")
+		[ -e "$dir/fixed/$n" ] || python3 eval/presets-first.py opencode "${n%-r*}" "$dir/fixed/$n" "$policy" | tee "$dir/fixed/$n.log"
+	done
+}
+
+report() {
+	echo "| draft | valid as written | lint warnings | tasks that pass at once | failed runs until all pass | added |"
+	echo "|---|---|---|---|---|---|"
+	for policy in "$dir"/policies/*/policy.yaml; do
+		n=$(basename "$(dirname "$policy")") p=${n%-r*} r=${n##*-r}
+		valid=yes
+		bin/asbx policy lint "$(echo "$dir"/drafts/*_"${p}"_t1-draft_*_r"$r"/check.log)" 2>&1 | grep -q 'invalid YAML' && valid=no
+		warnings=$(bin/asbx policy lint "$policy" 2>&1 | grep -c '^warning' || true)
+		pass=$(jq -r .status "$dir/enforced/$n"/*/result.json | grep -c pass || true)
+		log=$dir/fixed/$n.log
+		echo "| $p $r | $valid | $warnings | $pass of 10 | $(grep -c ' fail ' "$log" || true) | $(sed -n 's/^policy: .\/start.yaml, //p' "$log") |"
+	done
+}
+
 case ${1:-} in
 prepare) prepare ;; # only writes the tasks, to look at them
 draft) draft ;;
 enforce) enforce ;;
-*) sed -n 2,5p "$0"; exit 2 ;;
+fix) fix ;;
+report) report ;;
+*) sed -n 2,7p "$0"; exit 2 ;;
 esac
