@@ -23,6 +23,9 @@ type Fit struct {
 func Fits(p *policy.Policy, t *event.Trace, presets map[string]*policy.Policy) (fits []Fit, undecided int) {
 	var open []event.Event
 	for _, e := range t.Events() {
+		if t.Mode != "enforce" && e.Verdict == event.Deny {
+			continue // a request that recording refused; only the author can grant it
+		}
 		if d := policy.Decide(p, e); !d.Allow && d.Reason == policy.ByDefault && e.RawOp != event.OpProxyPaid {
 			open = append(open, e)
 		}

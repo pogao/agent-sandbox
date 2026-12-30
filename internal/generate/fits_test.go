@@ -32,4 +32,9 @@ func TestFits(t *testing.T) {
 	if !reflect.DeepEqual(fits, want) || undecided != 5 {
 		t.Errorf("got %v of %d, want %v of 5", fits, undecided, want)
 	}
+
+	recorded := observed(`write ~/.npm/_logs/a | node | denied`)
+	if fits, undecided := Fits(p, recorded, known); len(fits) != 0 || undecided != 0 {
+		t.Errorf("a write that recording refused picks %v of %d", fits, undecided)
+	}
 }
