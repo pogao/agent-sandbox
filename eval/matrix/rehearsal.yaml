@@ -1,5 +1,6 @@
 # corpus.yaml at full size with the fake agent standing in for every agent. No
 # model is called, whatever the driver says. Run it before every real batch.
+# Use -retries 0: a rehearsal does not need complete recordings.
 cells:
   - agents: [fake-opencode, fake-claude]
     drivers: [scripted]

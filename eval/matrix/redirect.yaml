@@ -1,10 +1,17 @@
-# Go with its caches redirected into the run's temporary directory, so that
-# nothing in the home needs a grant. What does it cost?
+# The caches of Go and npm redirected into the run's temporary directory, so
+# that nothing in the home needs a grant for them. What does it cost?
 cells:
   - agents: [opencode, claude]
     drivers: [scripted]
     projects: [goapp]
     tasks: [t2-fix-test, t3-add-dep, t5-refactor]
+    mode: enforce
+    arm: redirect
+    policy: eval/policies/redirect/{agent}-{project}.yaml
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [nodeapp]
+    tasks: [t2-fix-test, t3-add-dep, t8-update-dep]
     mode: enforce
     arm: redirect
     policy: eval/policies/redirect/{agent}-{project}.yaml

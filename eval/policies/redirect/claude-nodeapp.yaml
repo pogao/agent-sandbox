@@ -1,0 +1,12 @@
+version: 0
+description: Node without any grant in the home. The npm cache lasts one run.
+extends: [base, toolchain/homebrew, toolchain/apple, toolchain/git, agent/claude]
+filesystem:
+  write:
+    - ${workspace}/**
+network:
+  allow:
+    - registry.npmjs.org
+env:
+  set:
+    npm_config_cache: ${tmp}/npm
