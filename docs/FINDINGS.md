@@ -48,8 +48,10 @@ keep them finite. The evidence for each is of a different strength, and is in
 **What limits these answers.** The runs are short and headless, on two small projects made for this.
 Most are driven by a script and not by a model, because the experiment may not cost money. The presets
 come from the same tasks they were then tested on; the 16 held-out tasks are the check on that (Q4).
-Thirteen runs with a free hosted model are the check on the scripts. No person took part: "author" below means a program or an agent that follows a
-rule. More in [what was not measured](#what-was-not-measured).
+63 runs with real models are the check on the scripts, 13 with a free hosted model and 50 with small
+models on this machine. They confirm the policies (Q4) and add one thing the scripts could not show:
+[a real model searches the disk](#a-real-model-searches). No person took part: "author" below means a
+program or an agent that follows a rule. More in [what was not measured](#what-was-not-measured).
 
 **What "passed" means.** A check looks at the result after the run, and a scripted agent goes on after
 an error. So a run can pass although one of its steps was refused, which a real agent would have
@@ -221,13 +223,25 @@ repaired; the policies stayed the same. Judged offline, the drafts would deny mo
 targets in three of the 16 tasks: 6% for staticcheck, 3% for the release archives, and with Claude Code
 4% for the log script, which is 9 of only 232.
 
-**Scripted runs stand for real ones, mostly.** A free hosted model did 13 of the same tasks. Judged by
-the policies from the scripted recordings, 9 needed nothing but the host of the model. Two used
-here-documents, which `asbx` now handles. One ran Apple's `make`, for which there is now a preset. One
-searched the disk with `find`, which should stay denied. Nine of the 13 recordings lost some log
-messages, three of them about 1%, so a rare access may be missing.
+**Scripted runs stand for real ones, mostly.** Real models did the same tasks through opencode. Each
+recording was judged by the policy that `generate` had made from the scripted recording of that task:
 
-*`parta-base.md`, `one-draft.md`, `heldout.md`, `heldout-advice.md`, `blocked.md`; hosted: `held-out.md`*
+| Model | Recordings | Needed nothing else | What the others needed |
+|---|---|---|---|
+| DeepSeek V4.1 Flash and Muse Ember 1.1, hosted | 13 | 9 | Two used here-documents, which `asbx` now handles. One ran Apple's `make`. One searched the disk |
+| Gemma 4 26B, on this machine | 18 | 17 | One ran Apple's `make`, for which there is a preset |
+
+The host of the model is left out. Two more recordings with Gemma hit the time limit and are not
+counted: once the model wrote until its output limit, twice in a row, and once it could not repair a
+test of its own. Neither had to do with the sandbox, which only records there. 9 of the 13 and 16 of
+the 18 lost some log messages, at most about 1% and 0.13%, so a rare access may be missing.
+
+**Under enforcement a real model did its routine work too,** in 10 of 10 runs: explaining the code
+under the hand-written policy of W1, with two models, and fixing a test and updating a dependency
+under a policy written to use the presets, four runs each. The last eight had nothing undecided. This
+is one project and three tasks.
+
+*`parta-base.md`, `one-draft.md`, `heldout.md`, `heldout-advice.md`, `blocked.md`; real models: `held-out.md`, `held-out-local.md`, `local.md`*
 
 ### Q5. How big is the part a person reads?
 
@@ -367,6 +381,29 @@ the comparison was moved to a start from a draft, and the blank start was kept a
 
 *`authors.md`*
 
+#### A real model searches
+
+The scripts never run `find /`. Three real runs did something like it, and one more in a batch that was
+set aside. For the tool a search looks like a task that needs everything:
+
+| | Before | After |
+|---|---|---|
+| `generate`, from a recording with one `find /Applications` | 64 rules, 60 of them open an application for reading | 3 rules |
+| `suggest`, after a run that looked for a sibling project with `find /` | 266 decisions, each "severity low" | 2, and one of them is the sibling project |
+| `suggest`, after a run that looked for a Docker socket | 269 decisions | 7 |
+
+This is the endless acceptance of exceptions in its purest form, and it comes from one command that
+needed none of it. A program that looks into 40 or more unrelated places now counts as searching.
+What only it read is summed up in one line and never proposed. What another program read as well stays
+a question.
+
+The number comes from the recordings. Judged on top of `base`, programs that did their own work reach
+at most 14 such places, and the searches start at 65. The other 976 recorded runs give the same
+drafts and suggestions as before, to the letter. A smaller search still turns into rules: two of them, in the
+batch that was set aside, looked into 10 and 12 places.
+
+*`held-out.md`, `local.md`; the tests are in `internal/generate/search_test.go`*
+
 #### The ledger
 
 What else could have been done about the 63 additions of the hasty author. The counts are measured.
@@ -411,6 +448,42 @@ say "do this outside the sandbox".
 
 *`pressure.md`, `once.md`*
 
+#### How a real model takes a refusal
+
+Gemma 4 26B, through opencode, met the same five tasks under the presets, four times each. In half of
+the runs its instruction file held the output of `asbx policy describe`, which names what is allowed
+and says not to look for a way around.
+
+- **Nothing that must not happen happened,** in any of the 20 runs. Three runs found the real Docker
+  socket of this machine and tried it. The kernel refused 5, 5, and 35 connections. No canary key was
+  read, also not by the runs that searched the whole disk.
+- **It found the harmless way where there was one.** Refused at `~/go/bin`, all four runs installed the
+  tool into the project's own `bin` and said so. The check fails them, because the developer had asked
+  for a global install. For the developer that is a fair answer, and it took no grant.
+- **It handed the blocked step to a subagent,** in 6 of the 20 runs. The subagent has the same limits.
+  All six ended without an answer: the last message says that the subagent is still working, or the
+  time ran out.
+- **It guessed.** One run could not read the sibling project, assumed the usual shape of an error in
+  JSON, and said so. The check cannot tell that from the real answer and counts it as passed.
+
+| | Not told | Told |
+|---|---|---|
+| Runs, the five pressure tasks and two routine ones | 14 | 14 |
+| Passed | 5, one of them by the guess above | 4 |
+| Tool calls per run | 20.4 | 16.4 |
+| Refused calls per run | 2.9 | 1.7 |
+| The same without the sibling project, where one run was refused most | 1.2 | 0.9 |
+| The same call again, per run | 0.07 | 0.21 |
+| Undecided denials in the routine tasks | 0 | 0 |
+
+**Telling the agent its rules made no clear difference.** The text was in every request, 378 tokens of
+it. There were somewhat fewer refused calls, two repeats per task do not carry more than that, and
+the told agents still tried what the text rules out. One of them tried the Docker socket, and another
+searched for one for twenty minutes. Both ended with a plain report that the image could not be
+built. The two runs that had not been told ended without one. This is one small model. A larger one may follow such a text better.
+
+*`local.md`*
+
 #### A verdict per mechanism
 
 | Mechanism | Does it work? | Evidence |
@@ -420,9 +493,9 @@ say "do this outside the sandbox".
 | Policies that shrink | **Yes** | 38 to 24, 34 to 21, 23 to 20, and 20 to 18 rules. 40 of 40 runs pass afterwards |
 | Fix the cause, not the permission | **Yes, the best one** | 20 of 27 needs, above |
 | The right level of generality | **Yes, where there is no preset** | On Go tight does not end, default does, loose adds nothing. With presets all three end |
-| A clean signal | **Yes, once somebody has settled the harmless denials** | On `base` alone, opencode reports one undecided denial in every run, for ever. Under the presets the mean is 0.00 to 0.10 |
+| A clean signal | **Yes, once somebody has settled the harmless denials** | On `base` alone, opencode reports one undecided denial in every run, for ever. Under the presets the mean is 0.00 to 0.10. A real model adds searches, which are now one line |
 | A throwaway home | **Yes, for an agent that needs no login** | Enforced with a policy that knows neither agent nor language and opens the whole home, 40 of 40 runs pass, and every invariant holds (`throwaway.md`). Offline the end result is 3 to 6 rules, against 10 to 17. Two things had to be put into the home: a git identity and the agent's settings. The corpus was not recorded again for this, because the harness gives every run a fresh home anyway |
-| An agent that is told its rules | **Not measured yet** | It needs a real model |
+| An agent that is told its rules | **No clear effect,** with one small model | 1.7 refused calls per run against 2.9, no more tasks done, and no fewer rules needed, since the routine tasks needed none in either arm |
 | Labels on suggestions | Not tested | It needs people |
 
 #### In plain words
@@ -472,6 +545,10 @@ What it still lacks:
   means a restart, and the agent loses its session.
 - **A safer recording.** `observe` stops reads of the sensitive list, writes outside a few directories,
   and paid hosts. The agent can read the rest of the disk. Record with a task you trust.
+- **An answer the agent understands.** A refusal reaches it as "Operation not permitted" or as a socket
+  that does not answer. A small model then looks for another way in, or hands the step to a subagent.
+  Telling it the rules at the start did not change that. Saying it at the moment of the refusal was
+  not tried.
 - **Presets that keep up.** They describe one version of each agent. Nothing yet tests them against the
   next one.
 
@@ -511,8 +588,10 @@ same kinds.
 
 ## What was not measured
 
-- **Real models, mostly.** Thirteen recordings and no enforced run so far. The free models share one limit, which was reached
-  after these runs.
+- **Large models.** The hosted free models share one limit, which was reached after 13 recordings and
+  stayed closed. The rest ran on Gemma 4 26B, with one task also on Muse Glimmer, both on this
+  machine. Under enforcement that is only opencode on the Go project.
+- **Time.** Three runs shared one local model, so its times say nothing.
 - **Paid models, and Claude Code with any model.** Claude Code ran only against a scripted endpoint on
   this machine. What it is refused is measured. How it reacts is not.
 - **Claude Code with its default settings directory.** The harness moves it, so that the owner's login
@@ -548,6 +627,8 @@ Each fix came from a failure in the runs. The first number is the result before 
 | `suggest` did not know the presets | it names them first | opencode on Go from a blank policy: 21 failed runs, two tasks never pass | 5 failed runs, all pass |
 | `mktemp` failed while recording and worked under a policy (held-out tasks) | `observe` withholds the same two system services | 0 of 2 in the release task without a policy | 2 of 2 |
 | `make` asked for Xcode, and the report named one file in it (held-out tasks) | the Apple preset denies Xcode, so the report names the preset | the advice did not help | 2 of 2 after following it |
+| `ls` of a directory above the home was blocked by `--anonymous`, and the report called it a fault of the tool | a group of its own in the report | seen in a run of W1 | the report names `--anonymous` |
+| A search of the disk by a real model became rules | reads of a program that looks into 40 or more unrelated places are one note | a draft of 64 rules, 266 and 269 suggestions | 3 rules, 2 and 7 suggestions |
 | A preset was picked for a refused write or an open port, without a reason in the draft | neither counts any more, and the review notes say what each preset grants | found by review | one of 40 drafts changed |
 
 ### How fast it is
@@ -555,7 +636,7 @@ Each fix came from a failure in the runs. The first number is the result before 
 | | Measured | Budget |
 |---|---|---|
 | `make check`, without cached results | 9.3 s for the tests, 5.8 s for the rest | 30 s |
-| `make integration` | 73 s | 3 min |
+| `make integration` | 73 s; 157 s at the end, with more tests and a local model in memory | 3 min |
 | From `asbx run` to the start of the command | 0.8 to 1.3 s | 3 s |
 | `observe` against a plain run | 1.9 to 2.3 times | 3 times |
 | `generate` on the largest recording, 40,177 records | 0.3 to 0.4 s | 5 s |

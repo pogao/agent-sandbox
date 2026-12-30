@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -40,5 +41,14 @@ func TestDenialReport(t *testing.T) {
 		Records: []event.Record{{RawOp: "file-read-data", Arg: "/Applications", Verdict: event.Deny, Count: 1, Proc: "ls"}}}
 	if got := denialReport(p, hidden, "trace.jsonl", "policy.yaml", nil, nil, ""); !strings.Contains(got, "hidden by --anonymous") || strings.Contains(got, "not covered") {
 		t.Errorf("a listing that --anonymous hides is not put down to it:\n%s", got)
+	}
+
+	search := &event.Trace{Header: event.Header{Mode: "enforce"}}
+	for i := range 50 {
+		search.Records = append(search.Records, event.Record{RawOp: "file-read-data", Arg: fmt.Sprintf("/Library/Part%d", i), Verdict: event.Deny, Count: 1, Proc: "find\nasbx: forged"})
+	}
+	got := denialReport(p, search, "trace.jsonl", "policy.yaml", nil, nil, "")
+	if !strings.Contains(got, "searched the disk and was refused 50 places") || strings.Contains(got, "/Library/Part") || strings.Contains(got, "\nasbx: forged") {
+		t.Errorf("a search of the disk is not summed up in one line:\n%s", got)
 	}
 }

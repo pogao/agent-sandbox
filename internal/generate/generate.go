@@ -43,6 +43,7 @@ func Generate(presets *policy.Document, extends []string, in []Input, o Options)
 	if err != nil {
 		return nil, err
 	}
+	s.lookForSearches(base)
 	d := &Draft{Extends: extends, study: s}
 	var need, asked []*access
 	n := notebook{study: s}

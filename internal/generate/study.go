@@ -66,6 +66,8 @@ type run struct {
 	vars []variable
 	// listened holds the loopback ports and sockets the run itself opened.
 	listened map[string]bool
+	// search is what programs that looked all over the disk read.
+	search Search
 }
 
 // study holds the traces and what the generalization must respect in them.
@@ -253,9 +255,17 @@ const (
 	busyPort
 	address
 	socket
+	searched
 	platformOp
 	unresolved
 )
+
+// lookForSearches has to run before sort, with the same policies.
+func (s *study) lookForSearches(base []*policy.Policy) {
+	for i := range s.runs {
+		s.runs[i].search = SearchOf(s.runs[i].Trace, base[i])
+	}
+}
 
 // sort puts an event under a topic, given the policy so far. Detail explains
 // the decision.
@@ -285,6 +295,8 @@ func (s *study) sort(a *access, p *policy.Policy) (t topic, detail string) {
 		return s.sortNet(a), ""
 	case d.Note != "" || !strings.HasPrefix(a.Target, "/"):
 		return unresolved, ""
+	case s.runs[a.run].search.Only(a.Event):
+		return searched, ""
 	}
 	return grantable, ""
 }

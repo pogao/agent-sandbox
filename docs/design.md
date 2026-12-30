@@ -322,6 +322,9 @@ Three details exist to resist exception creep (§1.3), and each is part of what 
   at least one decision for that trace. Rules needed by no trace are candidates for removal; rules
   needed by exactly one are candidates for an overlay. `usage` reports; it never edits.
 
+A program that looks into many unrelated places is searching (`internal/generate/search.go`). What
+only it read goes to the review notes, picks no preset, and is one line in the report of a run.
+
 ### 7.4 The sensitive list
 
 One built-in list of path patterns, used in four places: denied in observe mode, denied in

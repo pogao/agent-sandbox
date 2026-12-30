@@ -37,6 +37,8 @@ type openEvent struct {
 // loads its files one after the other, so a denied run shows the first missing
 // one only. A preset holds the rest.
 //
+// What a search of the disk came across counts for no preset.
+//
 // With denied, what was refused counts too. Leave it out when nobody will look
 // at the choice before it is used: a refusal is a question for the author.
 func Fits(runs []Judged, denied bool) (fits []Fit, undecided int) {
@@ -47,11 +49,12 @@ func Fits(runs []Judged, denied bool) (fits []Fit, undecided int) {
 		for name := range r.Presets {
 			names[name] = true
 		}
+		search := SearchOf(r.Trace, r.Policy)
 		for _, e := range r.Trace.Events() {
 			if e.Verdict == event.Deny && !denied {
 				continue
 			}
-			if d := policy.Decide(r.Policy, e); d.Allow || d.Reason != policy.ByDefault || e.RawOp == event.OpProxyPaid {
+			if d := policy.Decide(r.Policy, e); d.Allow || d.Reason != policy.ByDefault || e.RawOp == event.OpProxyPaid || search.Only(e) {
 				continue
 			}
 			undecided++

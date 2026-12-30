@@ -45,6 +45,8 @@ var topics = []struct {
 		"An address says nothing about who is behind it, and it may belong to somebody else tomorrow. Options: find the host name and use that, list the literal address if it is yours, or leave it blocked."},
 	{socket, "Unix sockets",
 		"A socket gives the agent whatever the program behind it can do. If the task needs one, add unix:PATH under network.allow for that socket alone."},
+	{searched, "A search of the disk",
+		"A program such as find or grep -r looked into many places that have nothing to do with each other. A search skips what it may not see, so nothing is proposed. If the task needs one of these places, add that one under filesystem.read."},
 	{platformOp, "System operations the policy language cannot express",
 		"The backend's fixed baseline does not cover these. Most programs do without them, so try the draft first. If the run fails for lack of a Mach service, platform.macos.mach_lookup can name it; every use of that is worth a finding."},
 	{unresolved, "Events no rule can cover",
@@ -71,6 +73,8 @@ func (n *notebook) add(t topic, a *access, detail string) {
 		detail = socketKind(a.Target)
 	case platformOp:
 		line = a.RawOp // one line for each operation
+	case searched:
+		line = strings.Join(a.procs, ", ")
 	}
 	if detail != "" {
 		line += ": " + detail
@@ -121,14 +125,27 @@ func (n *notebook) finish() []Note {
 		note := Note{Title: t.title, Advice: t.advice}
 		for _, line := range slices.Sorted(maps.Keys(lines)) {
 			from := lines[line]
-			if t.topic == platformOp {
+			switch t.topic {
+			case platformOp:
 				line += arguments(from)
+			case searched:
+				line += examples(from)
 			}
 			note.Items = append(note.Items, line+"  ["+Proposal{from: from}.Evidence().text(len(n.study.runs))+"]")
 		}
 		out = append(out, note)
 	}
 	return append(out, n.notes...)
+}
+
+// examples names a few of the places that a search looked into.
+func examples(from []*access) string {
+	names := map[string]bool{}
+	for _, a := range from {
+		names[a.at.String()] = true
+	}
+	list := sortedKeys(names)
+	return fmt.Sprintf(" read %s, such as %s", plural(len(list), "place"), strings.Join(list[:min(3, len(list))], ", "))
 }
 
 // arguments lists what a platform operation was applied to.

@@ -31,7 +31,9 @@ network:
    asbx observe --out rec -- opencode run "fix the failing test"
    ```
 2. Draft the policy. `generate` picks the presets that fit and lists only what they do not cover.
-   Read the draft and `review.md`.
+   Read the draft and `review.md`. If a program such as `find` or `grep -r` searched the disk, which
+   means 40 or more places that have nothing to do with each other, its reads are one line in the
+   review and no rules. A search skips what it may not see.
 
    ```
    asbx policy generate --out draft rec/*.jsonl

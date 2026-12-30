@@ -197,7 +197,8 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 	floor := &group{title: "on the built-in sensitive list (no policy can allow it)"}
 	hidden := &group{title: "hidden by --anonymous, whatever the policy says"}
 	odd := &group{title: "blocked although the policy allows it (please report this)"}
-	platform, settled := 0, 0
+	platform, settled, searched := 0, 0, 0
+	search := generate.SearchOf(t, p)
 	for _, e := range t.Events() {
 		if e.Verdict != event.Deny {
 			continue
@@ -223,6 +224,8 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 			settled++
 		case d.Reason == policy.ByDeny:
 			ruled.lines = append(ruled.lines, line+"  by "+d.Rule+" at "+d.Origin.String())
+		case search.Only(e):
+			searched++
 		default:
 			if d.Note != "" {
 				line += "  " + d.Note
@@ -248,6 +251,10 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 			}
 			fmt.Fprintln(&b, "  "+l)
 		}
+	}
+	if searched > 0 {
+		fmt.Fprintf(&b, "asbx: %s searched the disk and was refused %d places. A search skips what it may not see, so they need no rules; asbx trace summary %s names them\n",
+			event.OneLine(strings.Join(search.Programs(), " and ")), searched, trace)
 	}
 	if settled > 0 {
 		fmt.Fprintf(&b, "asbx: %d denied by a preset, which programs are known to do without; asbx trace summary %s names them\n", settled, trace)

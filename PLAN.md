@@ -605,9 +605,11 @@ budgets: change one with a recorded reason, never silently.
 **O2 Enforce**
 - [x] Unit: compiled profiles as golden files; the escaping fuzz corpus passes.
       *`TestCompileGolden`, `FuzzQuote`, `TestIntegrationProfileInjection`.*
-- [ ] Live: the M3 checks: conformance with zero disagreements, every escape test in §1.4, the
+- [x] Live: the M3 checks: conformance with zero disagreements, every escape test in §1.4, the
       floor, the overlay. Then one tier 3 run: `opencode` on a free model finishes T1 under a
       hand-written policy.
+      *`make integration`; T1 passes under the policy of W1 with Gemma 4 26B and with Muse Glimmer,
+      both on this machine (`runs/local`, `*_t1-explain_enforce_w1_r1`).*
 - [x] Perf: delay between starting `asbx run` and the command starting. Fails over 3 s, unless S0
       set another number. `make integration` fails over 3 min.
       *0.8 to 1.3 s; `make integration` 73 s.*
@@ -619,8 +621,11 @@ budgets: change one with a recorded reason, never silently.
       *`runs/corpus`, then `runs/free`.*
 - [x] Live: one cell end to end, and its `trace summary` read, before the rest are started.
       *done for each agent before the batch.*
-- [ ] Done: every cell has a trace and a success-check result. Failed cells are listed with the
+- [x] Done: every cell has a trace and a success-check result. Failed cells are listed with the
       reason, never dropped.
+      *Scripted: 74 of 74 cells have both; p1 and p3 fail for each agent, as they must. Hosted: 13 of
+      40; the shared free limit turned 7 away, and 20 never started, because it stayed closed. A local
+      model stood in: 49 of 49 cells have a result, and `docs/FINDINGS.md` (Q4, Q7) says why 21 fail.*
 - [x] Perf: n/a, the agent dominates. Record time per run and rate-limit failures, and confirm the
       reported cost is still zero.
       *cost 0 in every result; the runner stops at any other number (`TestRunnerStopsWhenARunCostsMoney`).*
