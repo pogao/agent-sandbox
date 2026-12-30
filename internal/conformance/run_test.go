@@ -297,6 +297,9 @@ func TestIntegrationRun(t *testing.T) {
 		if slices.Contains(tr.EnvNames, "SECRET_TOKEN") {
 			t.Error("the trace lists a variable the command did not have")
 		}
+		if !slices.Contains(tr.EnvWithheld, "SECRET_TOKEN") || slices.Contains(tr.EnvWithheld, "HOME") {
+			t.Errorf("variables kept from the command: %v", tr.EnvWithheld)
+		}
 	})
 
 	t.Run("throwaway home", func(t *testing.T) {

@@ -39,6 +39,8 @@ type Header struct {
 	PolicyHash string `json:"policy_hash,omitempty"`
 	// EnvNames lists the variables that were present. Names only, never values.
 	EnvNames []string `json:"env_names,omitempty"`
+	// EnvWithheld lists those that the policy kept from the command.
+	EnvWithheld []string `json:"env_withheld,omitempty"`
 
 	// PlumbingPorts are loopback ports of the run's own proxy and scripted
 	// model. BusyPorts were already in use when the run started.

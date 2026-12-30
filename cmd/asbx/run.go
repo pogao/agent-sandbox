@@ -63,6 +63,8 @@ func run(args []string) error {
 		pointAtHome(env, s.dirs.Home)
 	}
 
+	s.withheld = withheld(env)
+
 	allow := func(target string) bool {
 		return policy.Decide(p, event.ProxyEvent(target, s.busy)).Allow
 	}
@@ -79,8 +81,8 @@ func run(args []string) error {
 	reportPaid(proxy)
 	fmt.Fprint(os.Stderr, denialReport(p, t, s.tracePath(), *file, overlays))
 	if t.ExitCode != 0 {
-		if names := withheld(env); len(names) > 0 {
-			fmt.Fprintf(os.Stderr, "asbx: the command failed, and these variables were kept from it: %s\n", strings.Join(names, ", "))
+		if len(s.withheld) > 0 {
+			fmt.Fprintf(os.Stderr, "asbx: the command failed. %d environment variables were kept from it; asbx trace summary %s names them\n", len(s.withheld), s.tracePath())
 		}
 		return exitCode(t.ExitCode)
 	}

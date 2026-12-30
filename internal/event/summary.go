@@ -27,6 +27,9 @@ func Summary(t *Trace) string {
 		p("INCOMPLETE: %s", t.Incomplete)
 	}
 	p("~ = %s, ${workspace} = %s, ${tmp} = %s", t.Home, t.Workspace, t.Tmp)
+	if len(t.EnvWithheld) > 0 {
+		p("variables kept from the command: %s", strings.Join(t.EnvWithheld, ", "))
+	}
 
 	counts := map[Kind][2]int{}
 	for _, e := range events {

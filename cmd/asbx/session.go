@@ -33,6 +33,7 @@ type session struct {
 	agent, agentVersion, driver  string
 	allowWrite, labels, plumbing list
 	anonymous                    bool
+	withheld                     []string // variables the policy keeps from the command
 
 	dirs   policy.Dirs
 	argv   []string
@@ -229,7 +230,7 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 			Mode: string(mode), Backend: be.Name(), OS: osVersion(), Commit: commit(),
 			Executable: s.argv[0], Agent: s.agent, AgentVersion: s.agentVersion, Driver: s.driver, Labels: s.labelM,
 			Home: s.dirs.Home, RealHome: s.dirs.RealHome, Workspace: s.dirs.Workspace, Tmp: s.dirs.Tmp,
-			PolicyHash: policyHash, EnvNames: names, PlumbingPorts: ports, BusyPorts: s.busy,
+			PolicyHash: policyHash, EnvNames: names, EnvWithheld: s.withheld, PlumbingPorts: ports, BusyPorts: s.busy,
 			Start: res.Start, End: res.End, ExitCode: res.ExitCode,
 			Heartbeats: res.Heartbeats, HeartbeatsLost: res.HeartbeatsLost, Incomplete: res.Incomplete,
 		},
