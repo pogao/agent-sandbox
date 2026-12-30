@@ -39,6 +39,7 @@
 (allow file-read-data file-read-xattr file-map-executable file-write* (literal "/dev/ptmx"))
 (allow file-read-data file-read-xattr file-map-executable file-write* (literal "/dev/dtracehelper"))
 (allow file-read-data file-read-xattr file-map-executable file-write* (subpath "/private/tmp/run"))
+(allow file-read-data file-read-xattr file-map-executable file-write* (regex "^/private/tmp/diff\\.[^/]*$"))
 (allow file-read-data file-read-xattr file-map-executable file-write* (subpath "/work/my \"app\""))
 
 ; the directories that lead there

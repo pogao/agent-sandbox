@@ -157,6 +157,7 @@ func runtimeEnv(base map[string]string, dirs policy.Dirs, proxyPort int) map[str
 	base["NO_PROXY"], base["no_proxy"] = "localhost,127.0.0.1,::1", "localhost,127.0.0.1,::1"
 	base["NODE_USE_ENV_PROXY"] = "1" // Node's own fetch ignores the proxy without it
 	base["TMPDIR"] = dirs.Tmp
+	base["TMPPREFIX"] = dirs.Tmp + "/zsh" // zsh keeps here-documents in /tmp without it
 	return base
 }
 

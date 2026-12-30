@@ -12,7 +12,7 @@ No policy can allow these, so nothing is proposed for them. If the task cannot b
 
 Somebody decided this already, so nothing is proposed. To change the decision, edit the rule that is named.
 
-- read ~/.CFUserTextEncoding: filesystem.deny ${realhome}/.CFUserTextEncoding (preset:base:30:7)  [2 events in 2 of 2 traces by opencode]
+- read ~/.CFUserTextEncoding: filesystem.deny ${realhome}/.CFUserTextEncoding (preset:base:32:7)  [2 events in 2 of 2 traces by opencode]
 
 ## System operations the policy language cannot express
 

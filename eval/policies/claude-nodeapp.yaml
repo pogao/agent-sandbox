@@ -1,6 +1,6 @@
 version: 0
 description: claude on nodeapp, with everything reusable in presets.
-extends: [base, toolchain/homebrew, toolchain/git, toolchain/node, agent/claude]
+extends: [base, toolchain/homebrew, toolchain/apple, toolchain/git, toolchain/node, agent/claude]
 filesystem:
   write:
     - ${workspace}/**

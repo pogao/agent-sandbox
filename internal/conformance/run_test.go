@@ -382,6 +382,29 @@ func TestIntegrationRun(t *testing.T) {
 	})
 }
 
+// What people and agents type all day. Each line failed under the presets once.
+func TestIntegrationEverydayShell(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	pf := w.policyFile(group{Policy: "version: 0\nextends: [base, toolchain/apple]\nfilesystem: {write: [\"${workspace}/**\"]}\n"})
+	tests := map[string]string{
+		"here-document":        "cat <<EOF\nfine\nEOF",
+		"here-string":          "cat <<< fine",
+		"process substitution": "diff <(echo a) <(echo a) && echo fine",
+	}
+	if _, err := os.Stat("/Library/Developer/CommandLineTools"); err == nil {
+		tests["make"] = "printf 'all:\\n\\t@echo fine\\n' > Makefile; /usr/bin/make"
+		tests["cc"] = "echo 'int main(void){return 0;}' > a.c; /usr/bin/cc a.c -o a.out && ./a.out && echo fine"
+		tests["python"] = "/usr/bin/python3 -c 'print(\"fine\")'"
+		tests["git"] = "/usr/bin/git --version >/dev/null && echo fine"
+	}
+	for name, script := range tests {
+		if out, errOut, _ := w.run(asbx, "run", []string{"--policy", pf}, "/bin/zsh", "-c", script); strings.TrimSpace(out) != "fine" {
+			t.Errorf("%s: got %q\n%s", name, out, errOut)
+		}
+	}
+}
+
 func TestIntegrationAnonymous(t *testing.T) {
 	asbx, fake := binaries(t)
 	u, err := user.Current()

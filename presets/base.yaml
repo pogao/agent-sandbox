@@ -24,6 +24,8 @@ filesystem:
     - /dev/ptmx
     - /dev/dtracehelper
     - ${tmp}/**
+    # Apple's diff copies a pipe to this name, whatever TMPDIR says.
+    - /private/tmp/diff.*
   # The same frameworks ask for the user's global settings, which hold text
   # shortcuts and recent places. Programs run without them, so this is settled.
   deny:

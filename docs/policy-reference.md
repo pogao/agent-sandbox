@@ -128,7 +128,8 @@ env:
     npm_config_cache: ${workspace}/.cache/npm
 ```
 
-`asbx` adds the proxy variables, `NODE_USE_ENV_PROXY`, and `TMPDIR` by itself.
+`asbx` adds the proxy variables, `NODE_USE_ENV_PROXY`, `TMPDIR`, and `TMPPREFIX` by itself. The last one
+is where zsh keeps here-documents.
 
 ### `home.mode`, `home.copy_in`
 

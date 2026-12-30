@@ -13,7 +13,7 @@ No policy can allow these, so nothing is proposed for them. If the task cannot b
 
 Somebody decided this already, so nothing is proposed. To change the decision, edit the rule that is named.
 
-- read ~/.CFUserTextEncoding (denied): filesystem.deny ${realhome}/.CFUserTextEncoding (preset:base:30:7)  [1 event by claude]
+- read ~/.CFUserTextEncoding (denied): filesystem.deny ${realhome}/.CFUserTextEncoding (preset:base:32:7)  [1 event by claude]
 
 ## Direct connections
 

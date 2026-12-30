@@ -19,7 +19,7 @@ var safeEnv = strings.Fields(`
 
 // sandboxEnv are set by asbx itself or by the shell for its own use.
 var sandboxEnv = strings.Fields(`
-	ALL_PROXY HTTPS_PROXY HTTP_PROXY NODE_USE_ENV_PROXY NO_PROXY all_proxy http_proxy https_proxy no_proxy TMPDIR
+	ALL_PROXY HTTPS_PROXY HTTP_PROXY NODE_USE_ENV_PROXY NO_PROXY all_proxy http_proxy https_proxy no_proxy TMPDIR TMPPREFIX
 	_ OLDPWD PWD SHLVL __CF_USER_TEXT_ENCODING`)
 
 var secretWords = strings.Fields(`AUTH COOKIE CREDENTIAL CREDENTIALS DSN KEY PASS PASSPHRASE PASSWD PASSWORD PAT PWD SECRET TOKEN WEBHOOK`)

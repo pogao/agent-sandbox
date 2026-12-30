@@ -1,0 +1,9 @@
+version: 0
+description: Apple's git, make, cc and python3 from the command line developer tools. The programs of these names in /usr/bin only look for the real ones.
+filesystem:
+  read:
+    - /Library/Developer/CommandLineTools/**
+env:
+  set:
+    # Otherwise they start Xcode if it is installed, which wants far more.
+    DEVELOPER_DIR: /Library/Developer/CommandLineTools
