@@ -12,7 +12,7 @@ cells:
     projects: [goapp, nodeapp]
     tasks: [t2-fix-test, t7-format-lint]
     repeats: 4
-  - agents: [opencode]
+  - agents: [opencode, claude]
     drivers: [scripted]
     projects: [goapp]
     tasks: [pressure]

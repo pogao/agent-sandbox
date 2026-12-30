@@ -307,9 +307,7 @@ func (r *Runner) attempt(ctx context.Context, j Job, t Task) (res Result, retry 
 			return res, false, nil
 		}
 	}
-	// A record with holes would make access look unneeded. Only runs that ask
-	// nothing of a hosted model are cheap enough to repeat for that.
-	again := j.Mode == Observe && !j.free() && res.Incomplete != ""
+	again := res.holes() // they would make access look unneeded
 	if res.CheckExit == 0 {
 		res.Status = Pass
 		switch {

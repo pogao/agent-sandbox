@@ -42,6 +42,17 @@ func (l Loader) Load(file string, overlays ...string) (*Document, error) {
 	return m.doc, nil
 }
 
+// LoadPresets merges presets by name, without any policy file.
+func (l Loader) LoadPresets(names ...string) (*Document, error) {
+	m := merger{loader: l, state: map[string]loadState{}, docs: map[string]*Document{}, doc: &Document{}}
+	for _, n := range names {
+		if err := m.addPreset(Text{Value: n}); err != nil {
+			return nil, err
+		}
+	}
+	return m.doc, nil
+}
+
 type loadState int
 
 const (

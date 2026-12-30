@@ -13,6 +13,7 @@ import (
 	"github.com/pogao/agent-sandbox/internal/event"
 	"github.com/pogao/agent-sandbox/internal/generate"
 	"github.com/pogao/agent-sandbox/internal/policy"
+	"github.com/pogao/agent-sandbox/presets"
 )
 
 const generateUsage = "policy generate [--extends PRESET]... [--out DIR] [--setting tight|default|loose] [--siblings N] [--subdomains N] [--state-dirs=BOOL] TRACE..."
@@ -42,11 +43,11 @@ func policyGenerate(args []string) error {
 	if !slices.Contains(extends, "base") {
 		extends = append(list{"base"}, extends...)
 	}
-	presets, err := loadPresets(extends)
+	base, err := policy.Loader{Presets: presets.FS}.LoadPresets(extends...)
 	if err != nil {
 		return err
 	}
-	d, err := generate.Generate(presets, extends, in, opts)
+	d, err := generate.Generate(base, extends, in, opts)
 	if err != nil {
 		return err
 	}
@@ -117,28 +118,4 @@ func readTraces(paths []string) ([]generate.Input, error) {
 		in = append(in, generate.Input{Name: path, Trace: t})
 	}
 	return in, nil
-}
-
-// loadPresets merges presets by name. The loader reads only files, so it gets
-// one that extends them.
-func loadPresets(names []string) (*policy.Document, error) {
-	dir, err := os.MkdirTemp("", "asbx-presets-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(dir)
-	text := "version: 0\nextends:\n"
-	for _, n := range names {
-		text += fmt.Sprintf("  - %q\n", n)
-	}
-	file := filepath.Join(dir, "presets.yaml")
-	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
-		return nil, err
-	}
-	doc, err := loadDocument(file)
-	if err != nil {
-		return nil, err
-	}
-	doc.Files = nil // the temporary file is not part of any policy
-	return doc, nil
 }

@@ -378,6 +378,32 @@ func TestIntegrationRun(t *testing.T) {
 	})
 }
 
+// A process that starts a session of its own cannot be found again, so it
+// outlives the run. This pins down that it at least stays in the sandbox.
+func TestIntegrationKnownGapDetachedProcess(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	ws, out := w.dirs.Workspace, w.root+"/out"
+	script := `use POSIX; exit 0 if fork(); POSIX::setsid();
+		open(STDIN, "</dev/null"); open(STDOUT, ">/dev/null"); open(STDERR, ">/dev/null");
+		sub put { open(my $f, ">", $_[0]) and print $f $$; }
+		put("$ARGV[0]/pid"); sleep 1 until -e "$ARGV[0]/run-is-over";
+		put("$ARGV[1]/late"); put("$ARGV[0]/late");`
+	w.run(asbx, "run", []string{"--policy", w.policyFile(group{Policy: ordinary})}, "/usr/bin/perl", "-e", script, ws, out)
+	os.WriteFile(ws+"/run-is-over", nil, 0o644)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if _, err := os.Stat(ws + "/late"); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the detached process is gone: the gap is closed, so update docs/policy-reference.md")
+		}
+	}
+	if _, err := os.Stat(out + "/late"); err == nil {
+		t.Error("the detached process left the sandbox")
+	}
+}
+
 // The agent is told by /etc and /tmp, which are symlinks on macOS.
 func TestIntegrationSymlinkedSystemPaths(t *testing.T) {
 	asbx, fake := binaries(t)

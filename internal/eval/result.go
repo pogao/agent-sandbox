@@ -39,8 +39,12 @@ type Result struct {
 }
 
 // Finished says whether the cell is never run again. A cell that could not run
-// is tried again by the next batch.
-func (r Result) Finished() bool { return r.Status == Pass || r.Status == Fail }
+// is tried again by the next batch, and so is one with holes in its record.
+func (r Result) Finished() bool { return (r.Status == Pass || r.Status == Fail) && !r.holes() }
+
+// holes says that access may be missing from the record of a run that is cheap
+// to repeat, because it asks nothing of a hosted model.
+func (r Result) holes() bool { return r.Incomplete != "" && r.Mode == Observe && !r.free() }
 
 // ReadResult loads one cell's result. ok is false if there is none.
 func ReadResult(out, id string) (res Result, ok bool, err error) {
