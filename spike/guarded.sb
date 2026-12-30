@@ -1,0 +1,13 @@
+; Spike's guarded observe profile: allow and report everything, except network
+; goes only to the proxy, and writes stay in the workspace, tmp, and state dir.
+(version 1)
+(allow default (with report) (with message "@TAG@"))
+(deny file-write* (with message "@TAG@"))
+(allow file-write* (with report) (with message "@TAG@") (subpath "@RUN@") (subpath "/dev"))
+(deny file-read-data (with message "@TAG@") (subpath "/Users/dev/.ssh") (subpath "/Users/dev/.aws") (subpath "/Users/dev/.local/share/opencode") (subpath "/Users/dev/.config/opencode") (subpath "/Users/dev/.claude"))
+(deny network* (with message "@TAG@"))
+(allow network-outbound (with report) (with message "@TAG@") (remote ip "localhost:@PROXY@"))
+(allow network-outbound (with report) (with message "@TAG@") (literal "/private/var/run/syslog"))
+(allow network-bind (with report) (with message "@TAG@") (local ip "localhost:*"))
+(allow network-inbound (with report) (with message "@TAG@") (local ip "localhost:*"))
+(allow network-outbound (with report) (with message "@TAG@") (remote ip "localhost:47113"))

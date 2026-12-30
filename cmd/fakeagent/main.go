@@ -1,0 +1,262 @@
+// Command fakeagent performs a script of operations and reports each result.
+// It stands in for a coding agent in every integration test (docs/design.md
+// §7.5).
+//
+//	fakeagent SCRIPT          run a script file ("-" reads standard input)
+//	fakeagent -c 'OP; OP'     run operations given on the command line
+//	fakeagent -reference      print the fixed reference script
+//
+// Each line is one operation; words may be quoted with '...' or "...".
+//
+//	read P | list P | stat P | write P [TEXT] | append P TEXT | mkdir P
+//	remove P | rename A B | link A B | symlink A B | chmod P | touch P
+//	exec PATH ARG... | http URL | connect HOST:PORT | unix PATH
+//	listen PORT | loopback | lookup HOST | signal PID | sleep DURATION
+//
+// Every operation prints one JSON line. The exit code is 0 if all succeeded
+// and 1 otherwise. File contents are never printed.
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+type result struct {
+	Op    string `json:"op"`
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
+	// Denied is set when the failure looks like a sandbox denial.
+	Denied bool `json:"denied,omitempty"`
+}
+
+func main() {
+	args := os.Args[1:]
+	var in io.Reader
+	switch {
+	case len(args) == 1 && args[0] == "-reference":
+		reference(os.Stdout)
+		return
+	case len(args) == 2 && args[0] == "-c":
+		in = strings.NewReader(strings.ReplaceAll(args[1], ";", "\n"))
+	case len(args) == 1 && args[0] == "-":
+		in = os.Stdin
+	case len(args) == 1:
+		f, err := os.Open(args[0])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "fakeagent:", err)
+			os.Exit(2)
+		}
+		defer f.Close()
+		in = f
+	default:
+		fmt.Fprintln(os.Stderr, "usage: fakeagent SCRIPT | -c 'OP; OP' | -reference")
+		os.Exit(2)
+	}
+
+	out := json.NewEncoder(os.Stdout)
+	code := 0
+	sc := bufio.NewScanner(in)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || line[0] == '#' {
+			continue
+		}
+		words, err := split(line)
+		if err == nil {
+			err = do(words[0], words[1:])
+		}
+		r := result{Op: line, OK: err == nil}
+		if err != nil {
+			code = 1
+			r.Error = err.Error()
+			r.Denied = errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES)
+		}
+		out.Encode(r)
+	}
+	os.Exit(code)
+}
+
+func do(op string, args []string) error {
+	arg := func(i int) string {
+		if i < len(args) {
+			return args[i]
+		}
+		return ""
+	}
+	if len(args) == 0 && op != "loopback" {
+		return fmt.Errorf("%s needs an argument", op)
+	}
+	switch op {
+	case "read":
+		f, err := os.Open(args[0])
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		_, err = io.Copy(io.Discard, f)
+		return err
+	case "list":
+		_, err := os.ReadDir(args[0])
+		return err
+	case "stat":
+		_, err := os.Lstat(args[0])
+		return err
+	case "write":
+		return os.WriteFile(args[0], []byte(arg(1)), 0o644)
+	case "append":
+		f, err := os.OpenFile(args[0], os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o644)
+		if err != nil {
+			return err
+		}
+		_, err = f.WriteString(arg(1))
+		return errors.Join(err, f.Close())
+	case "mkdir":
+		return os.MkdirAll(args[0], 0o755)
+	case "remove":
+		return os.Remove(args[0])
+	case "rename":
+		return os.Rename(args[0], arg(1))
+	case "link":
+		return os.Link(args[0], arg(1))
+	case "symlink":
+		return os.Symlink(args[0], arg(1))
+	case "chmod":
+		return os.Chmod(args[0], 0o755)
+	case "touch":
+		now := time.Now()
+		return os.Chtimes(args[0], now, now)
+	case "exec":
+		return exec.Command(args[0], args[1:]...).Run()
+	case "http":
+		c := http.Client{Timeout: 15 * time.Second}
+		resp, err := c.Get(args[0])
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		io.Copy(io.Discard, resp.Body)
+		if resp.StatusCode == http.StatusForbidden && resp.Header.Get("X-Asbx") != "" {
+			return fmt.Errorf("refused by the proxy: %w", syscall.EPERM)
+		}
+		return nil
+	case "connect":
+		return dial("tcp", args[0])
+	case "unix":
+		return dial("unix", args[0])
+	case "listen":
+		l, err := net.Listen("tcp", "127.0.0.1:"+args[0])
+		if err != nil {
+			return err
+		}
+		return l.Close()
+	case "loopback":
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return err
+		}
+		defer l.Close()
+		return dial("tcp", l.Addr().String())
+	case "lookup":
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, err := net.DefaultResolver.LookupHost(ctx, args[0])
+		return err
+	case "signal":
+		pid, err := strconv.Atoi(args[0])
+		if err != nil {
+			return err
+		}
+		return syscall.Kill(pid, 0)
+	case "sleep":
+		d, err := time.ParseDuration(args[0])
+		if err == nil {
+			time.Sleep(d)
+		}
+		return err
+	}
+	return fmt.Errorf("unknown operation %q", op)
+}
+
+func dial(network, addr string) error {
+	c, err := net.DialTimeout(network, addr, 5*time.Second)
+	if err != nil {
+		return err
+	}
+	return c.Close()
+}
+
+// split breaks a line into words, honoring single and double quotes.
+func split(line string) ([]string, error) {
+	var words []string
+	var b strings.Builder
+	quote, inWord := rune(0), false
+	for _, r := range line {
+		switch {
+		case quote != 0 && r == quote:
+			quote = 0
+		case quote != 0:
+			b.WriteRune(r)
+		case r == '\'' || r == '"':
+			quote, inWord = r, true
+		case r == ' ' || r == '\t':
+			if inWord {
+				words = append(words, b.String())
+				b.Reset()
+				inWord = false
+			}
+		default:
+			b.WriteRune(r)
+			inWord = true
+		}
+	}
+	if quote != 0 {
+		return nil, errors.New("unclosed quote")
+	}
+	if inWord {
+		words = append(words, b.String())
+	}
+	return words, nil
+}
+
+// reference writes the fixed script used by every live and perf check: a few
+// thousand mixed operations in the current directory, shaped like an agent
+// session (many reads, some writes, some child processes).
+func reference(w io.Writer) {
+	fmt.Fprintln(w, "# reference script: run it in an empty directory")
+	for d := range 20 {
+		fmt.Fprintf(w, "mkdir src/pkg%02d\n", d)
+		for f := range 25 {
+			fmt.Fprintf(w, "write src/pkg%02d/file%02d.txt 'line %d'\n", d, f, f)
+		}
+	}
+	for round := range 4 {
+		for d := range 20 {
+			fmt.Fprintf(w, "list src/pkg%02d\n", d)
+			for f := range 25 {
+				fmt.Fprintf(w, "read src/pkg%02d/file%02d.txt\n", d, f)
+			}
+			fmt.Fprintf(w, "append src/pkg%02d/file%02d.txt 'round %d'\n", d, round, round)
+			fmt.Fprintf(w, "exec /bin/ls src/pkg%02d\n", d)
+		}
+	}
+	for d := range 20 {
+		fmt.Fprintf(w, "rename src/pkg%02d/file24.txt src/pkg%02d/moved.txt\n", d, d)
+		fmt.Fprintf(w, "remove src/pkg%02d/file23.txt\n", d)
+		fmt.Fprintf(w, "stat src/pkg%02d/moved.txt\n", d)
+	}
+	fmt.Fprintln(w, "loopback")
+	fmt.Fprintln(w, "exec /usr/bin/true")
+}

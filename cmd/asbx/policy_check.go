@@ -1,0 +1,106 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/policy"
+)
+
+const checkUsage = "policy check --policy FILE [--invariants FILE] TRACE..."
+
+// policyCheck applies a policy to recorded traces and lists what it would have
+// denied. It exits 1 if there is anything to list.
+func policyCheck(args []string) error {
+	fs := newFlags(checkUsage)
+	file := fs.String("policy", "", "")
+	invariants := fs.String("invariants", "", "")
+	traces, err := parse(fs, checkUsage, args)
+	if err != nil {
+		return err
+	}
+	if len(traces) == 0 && *invariants == "" {
+		return usageError(checkUsage)
+	}
+	doc, err := loadDocument(*file)
+	if err != nil {
+		return err
+	}
+	bad := false
+	if *invariants != "" {
+		if err := checkInvariants(doc, *invariants); err != nil {
+			if _, ok := err.(exitCode); !ok {
+				return err
+			}
+			bad = true
+		}
+	}
+	for _, path := range traces {
+		t, err := event.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		p, err := resolve(doc, traceDirs(t))
+		if err != nil {
+			return err
+		}
+		if printWouldDeny(path, p, t.Events()) {
+			bad = true
+		}
+	}
+	if bad {
+		return exitCode(1)
+	}
+	return nil
+}
+
+func printWouldDeny(path string, p *policy.Policy, events []event.Event) bool {
+	type denied struct {
+		e event.Event
+		d policy.Decision
+	}
+	groups := map[policy.Reason][]denied{}
+	decided, platform := 0, 0
+	for _, e := range events {
+		d := policy.Decide(p, e)
+		if d.Reason == policy.NoVocabulary {
+			platform++
+			continue
+		}
+		decided++
+		if !d.Allow {
+			groups[d.Reason] = append(groups[d.Reason], denied{e, d})
+		}
+	}
+	n := len(groups[policy.ByDefault]) + len(groups[policy.ByDeny]) + len(groups[policy.ByFloor])
+	fmt.Printf("%s: %d of %d distinct events would be denied\n", path, n, decided)
+	for _, g := range []struct {
+		reason policy.Reason
+		title  string
+	}{
+		{policy.ByDefault, "not covered by any rule"},
+		{policy.ByDeny, "denied by a rule"},
+		{policy.ByFloor, "on the built-in sensitive list"},
+	} {
+		if len(groups[g.reason]) == 0 {
+			continue
+		}
+		fmt.Printf("  %s:\n", g.title)
+		for _, x := range groups[g.reason] {
+			note := x.d.Note
+			if g.reason != policy.ByDefault {
+				note = strings.TrimSpace(x.d.Rule + "  " + note)
+			}
+			line := fmt.Sprintf("    %-11s %s  (%s)", x.e.Kind, x.e.Target, x.e.Proc)
+			if note != "" {
+				line += "  " + note
+			}
+			fmt.Println(line)
+		}
+	}
+	if platform > 0 {
+		fmt.Printf("  not judged: %d platform events the policy language cannot express\n", platform)
+	}
+	return n > 0
+}

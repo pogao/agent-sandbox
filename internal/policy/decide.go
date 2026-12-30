@@ -1,0 +1,173 @@
+package policy
+
+import (
+	"strings"
+
+	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/policy/glob"
+)
+
+// Reason says what kind of thing decided.
+type Reason string
+
+const (
+	// ByAllow and ByDeny are rules somebody wrote.
+	ByAllow Reason = "allow rule"
+	ByDeny  Reason = "deny rule"
+	// ByFloor is the built-in sensitive list, which no rule can override.
+	ByFloor Reason = "floor"
+	// ByDefault means no rule covers the event: nobody has decided yet.
+	ByDefault Reason = "no rule"
+	// Uncontrolled events are always allowed: file metadata, and traffic to
+	// the sandbox's own proxy.
+	Uncontrolled Reason = "not controlled"
+	// NoVocabulary marks platform events, which the policy language cannot
+	// express. The backend's fixed baseline decides them.
+	NoVocabulary Reason = "no vocabulary"
+)
+
+// Decision is the verdict on one event and what caused it.
+type Decision struct {
+	Allow  bool
+	Reason Reason
+	// Rule and Origin name the deciding rule, when there is one.
+	Rule   string
+	Origin Origin
+	// Note explains a decision that the rule's text alone does not.
+	Note string
+}
+
+// Decide is the definition of what a policy means. Deny beats allow, the floor
+// beats both, and what no rule covers is denied.
+func Decide(p *Policy, e event.Event) Decision {
+	switch e.Kind {
+	case event.FSMeta, event.Plumbing:
+		return Decision{Allow: true, Reason: Uncontrolled}
+	case event.FSRead, event.FSWrite:
+		return p.decideFile(e)
+	case event.ProcExec:
+		return p.decideExec(e)
+	case event.NetConnect, event.NetListen:
+		return p.decideNet(e)
+	}
+	if name, ok := strings.CutPrefix(e.Target, "mach-lookup "); ok {
+		for _, r := range p.MachLookup {
+			if r.Text == name {
+				return by(ByAllow, r)
+			}
+		}
+	}
+	return Decision{Reason: NoVocabulary}
+}
+
+func by(reason Reason, r Rule) Decision {
+	return Decision{Allow: reason == ByAllow, Reason: reason, Rule: r.String(), Origin: r.Origin}
+}
+
+func firstPath(rules []Rule, folded string) (Rule, bool) {
+	for _, r := range rules {
+		if r.Path.MatchFolded(folded) {
+			return r, true
+		}
+	}
+	return Rule{}, false
+}
+
+func (p *Policy) decideFile(e event.Event) Decision {
+	path := glob.Fold(e.Target)
+	write := e.Kind == event.FSWrite
+	for _, f := range p.Floor {
+		if (write || !f.WriteOnly) && f.Path.MatchFolded(path) {
+			return by(ByFloor, f.Rule)
+		}
+	}
+	if r, ok := firstPath(p.Deny, path); ok {
+		return by(ByDeny, r)
+	}
+	if write {
+		if r, ok := firstPath(p.Protected, path); ok {
+			d := by(ByDeny, r)
+			d.Note = "a run cannot change its own policy"
+			return d
+		}
+		// Only removing or renaming a parent matters; creating or changing
+		// one does not move what is below it.
+		if e.RawOp == "file-write-unlink" {
+			if r, ok := firstPath(p.Pinned, path); ok {
+				d := by(ByDeny, r)
+				d.Note = "renaming or deleting this directory would move a denied path"
+				return d
+			}
+		}
+	}
+	if r, ok := firstPath(p.Write, path); ok {
+		return by(ByAllow, r)
+	}
+	if !write {
+		if r, ok := firstPath(p.Read, path); ok {
+			return by(ByAllow, r)
+		}
+	}
+	return Decision{Reason: ByDefault}
+}
+
+func (p *Policy) decideExec(e event.Event) Decision {
+	path := glob.Fold(e.Target)
+	if r, ok := firstPath(p.ExecDeny, path); ok {
+		return by(ByDeny, r)
+	}
+	if r, ok := firstPath(p.ExecAllow, path); ok {
+		return by(ByAllow, r)
+	}
+	if p.ExecDefaultAllow {
+		return Decision{Allow: true, Reason: ByAllow, Rule: "exec.default allow"}
+	}
+	return Decision{Reason: ByDefault}
+}
+
+func (p *Policy) decideNet(e event.Event) Decision {
+	for _, r := range p.NetDeny {
+		if r.Host.Match(e.Target, e.Busy) {
+			return by(ByDeny, r)
+		}
+	}
+	for _, r := range p.NetAllow {
+		if r.Host.Match(e.Target, e.Busy) {
+			return by(ByAllow, r)
+		}
+	}
+	d := Decision{Reason: ByDefault}
+	switch {
+	case strings.HasPrefix(e.Target, "direct:"):
+		d.Note = "a direct connection; only the proxy can reach other machines, so this client ignores the proxy settings"
+	case e.Busy:
+		d.Note = "another program was already using this port when the run started, so localhost:* does not cover it"
+	}
+	return d
+}
+
+// AllowRules lists the rules that grant something, in file order.
+func (p *Policy) AllowRules() []Rule {
+	var out []Rule
+	for _, l := range [][]Rule{p.Read, p.Write, p.NetAllow, p.ExecAllow, p.MachLookup} {
+		out = append(out, l...)
+	}
+	return out
+}
+
+// Grants reports whether an allow rule covers the event, ignoring denies.
+func (r Rule) Grants(e event.Event) bool {
+	switch r.Section {
+	case "filesystem.read":
+		return e.Kind == event.FSRead && r.Path.Match(e.Target)
+	case "filesystem.write":
+		return (e.Kind == event.FSRead || e.Kind == event.FSWrite) && r.Path.Match(e.Target)
+	case "exec.allow":
+		return e.Kind == event.ProcExec && r.Path.Match(e.Target)
+	case "network.allow":
+		return (e.Kind == event.NetConnect || e.Kind == event.NetListen) && r.Host.Match(e.Target, e.Busy)
+	case "platform.macos.mach_lookup":
+		return e.Kind == event.Platform && e.Target == "mach-lookup "+r.Text
+	}
+	return false
+}

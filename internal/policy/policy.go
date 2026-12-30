@@ -1,0 +1,323 @@
+// Package policy loads policy files and defines what they mean. Decide is the
+// single definition: the Seatbelt compiler is tested against it, and every
+// offline command is built on it.
+package policy
+
+import (
+	"errors"
+	"fmt"
+	"path"
+	"strings"
+
+	"github.com/pogao/agent-sandbox/internal/policy/glob"
+)
+
+// Dirs gives the policy variables their values for one run. All paths are
+// absolute and symlink-resolved.
+type Dirs struct {
+	// Home is what "~" means. RealHome is the account's home directory,
+	// ${realhome}. They differ when the run uses a throwaway home.
+	Home      string
+	RealHome  string
+	Workspace string
+	Tmp       string
+}
+
+// Rule is one entry of a policy list, resolved for a run.
+type Rule struct {
+	Section string // "filesystem.read", "network.allow", ...
+	Text    string // as written
+	Origin  Origin
+	Path    glob.Pattern // for filesystem and exec rules
+	Host    HostPattern  // for network rules
+}
+
+func (r Rule) String() string { return r.Section + " " + r.Text }
+
+// FloorRule is an entry of the built-in sensitive list.
+type FloorRule struct {
+	Rule
+	// WriteOnly entries may be read; the rest are denied entirely.
+	WriteOnly bool
+}
+
+// Policy is a fully resolved policy: what Decide and the backends consume.
+type Policy struct {
+	Description string
+	Dirs        Dirs
+
+	Read, Write, Deny []Rule
+	// Protected paths are the policy files in use. They cannot be written.
+	Protected []Rule
+	Floor     []FloorRule
+	// Pinned paths are directories above a denied path. Renaming or deleting
+	// one would move the denied path out from under its rule.
+	Pinned []Rule
+
+	NetAllow, NetDeny []Rule
+
+	ExecDefaultAllow    bool
+	ExecAllow, ExecDeny []Rule
+
+	EnvPass []string // names; a trailing "*" matches any suffix
+	EnvSet  []EnvVar
+
+	ThrowawayHome bool
+	CopyIn        []string // absolute source paths in the real home
+
+	MachLookup []Rule
+	RawSBPL    []Text
+}
+
+// EnvVar is a variable the policy sets.
+type EnvVar struct{ Name, Value string }
+
+// Resolver holds what is needed to turn a document into a policy.
+type Resolver struct {
+	Dirs Dirs
+	// Canon resolves symlinks in the longest existing prefix of a path. Nil
+	// leaves paths alone, which is right for traces from another machine.
+	Canon func(string) string
+}
+
+// Resolve expands variables, parses every pattern, and adds the floor. It
+// reports all problems at once.
+func (rv Resolver) Resolve(d *Document) (*Policy, error) {
+	if rv.Canon == nil {
+		rv.Canon = func(p string) string { return p }
+	}
+	if err := checkWorkspace(rv.Dirs); err != nil {
+		return nil, err
+	}
+	r := resolver{Resolver: rv}
+	p := &Policy{
+		Description: d.Description, Dirs: rv.Dirs,
+		Read:             r.paths("filesystem.read", d.Read, false),
+		Write:            r.paths("filesystem.write", d.Write, false),
+		Deny:             r.paths("filesystem.deny", d.Deny, true),
+		NetAllow:         r.hosts("network.allow", d.NetAllow),
+		NetDeny:          r.hosts("network.deny", d.NetDeny),
+		ExecDefaultAllow: d.ExecDefault.Value == "allow",
+		ExecAllow:        r.paths("exec.allow", d.ExecAllow, false),
+		ExecDeny:         r.paths("exec.deny", d.ExecDeny, true),
+		ThrowawayHome:    d.HomeMode.Value == "throwaway",
+		RawSBPL:          d.RawSBPL,
+	}
+	for _, m := range d.MachLookup {
+		p.MachLookup = append(p.MachLookup, Rule{Section: "platform.macos.mach_lookup", Text: m.Value, Origin: m.Origin})
+	}
+	for _, e := range d.EnvPass {
+		if !validEnvName(strings.TrimSuffix(e.Value, "*")) {
+			r.fail(e.Origin, "%q is not a variable name (a trailing * is allowed, as in LC_*)", e.Value)
+		}
+		p.EnvPass = append(p.EnvPass, e.Value)
+	}
+	for _, s := range d.EnvSet {
+		if !validEnvName(s.Name.Value) {
+			r.fail(s.Name.Origin, "%q is not a variable name", s.Name.Value)
+		}
+		p.EnvSet = append(p.EnvSet, EnvVar{s.Name.Value, r.value(s.Value)})
+	}
+	for _, c := range d.CopyIn {
+		p.CopyIn = append(p.CopyIn, r.copyIn(c))
+	}
+	for _, f := range d.Files {
+		pat, err := glob.Under(rv.Canon(f), "")
+		if err != nil {
+			return nil, fmt.Errorf("policy file %s: %w", f, err)
+		}
+		p.Protected = append(p.Protected, Rule{Section: "policy file", Text: f, Origin: Origin{File: f}, Path: pat})
+	}
+	p.Floor = Floor(rv.Dirs, rv.Canon)
+	for _, rule := range p.Deny {
+		p.Pinned = append(p.Pinned, pin(rule)...)
+	}
+	for _, f := range p.Floor {
+		p.Pinned = append(p.Pinned, pin(f.Rule)...)
+	}
+	for _, rule := range p.Protected {
+		p.Pinned = append(p.Pinned, pin(rule)...)
+	}
+	p.Pinned = dedupe(p.Pinned)
+	return p, errors.Join(r.errs...)
+}
+
+// checkWorkspace refuses a workspace that is a home directory or contains one.
+func checkWorkspace(d Dirs) error {
+	for _, home := range []string{d.Home, d.RealHome} {
+		if d.Workspace != "" && home != "" && within(home, d.Workspace) {
+			return fmt.Errorf("workspace %s contains the home directory %s; run from a project directory instead", d.Workspace, home)
+		}
+	}
+	return nil
+}
+
+// within reports whether path is dir or lies below it.
+func within(path, dir string) bool {
+	path, dir = glob.Fold(path), strings.TrimSuffix(glob.Fold(dir), "/")
+	return path == dir || strings.HasPrefix(path, dir+"/")
+}
+
+func pin(rule Rule) []Rule {
+	var out []Rule
+	for _, a := range rule.Path.Ancestors() {
+		out = append(out, Rule{Section: rule.Section, Text: rule.Text, Origin: rule.Origin, Path: a})
+	}
+	return out
+}
+
+func dedupe(rules []Rule) []Rule {
+	seen := map[string]bool{}
+	var out []Rule
+	for _, r := range rules {
+		if k := glob.Fold(r.Path.String()); !seen[k] {
+			seen[k] = true
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+type resolver struct {
+	Resolver
+	errs []error
+}
+
+func (r *resolver) fail(o Origin, format string, args ...any) {
+	r.errs = append(r.errs, &Error{o, fmt.Sprintf(format, args...)})
+}
+
+// split expands the variable a path starts with. The base is literal, the rest
+// may hold wildcards.
+func (r *resolver) split(t Text) (base, rest string, ok bool) {
+	s := t.Value
+	vars := map[string]string{"workspace": r.Dirs.Workspace, "tmp": r.Dirs.Tmp, "realhome": r.Dirs.RealHome}
+	switch {
+	case s == "~" || strings.HasPrefix(s, "~/"):
+		base, rest = r.Dirs.Home, s[1:]
+	case strings.HasPrefix(s, "~"):
+		r.fail(t.Origin, "%q: only ~ itself is understood, not another user's home", s)
+		return "", "", false
+	case strings.HasPrefix(s, "${"):
+		name, after, closed := strings.Cut(s[2:], "}")
+		val, known := vars[name]
+		if !closed || !known {
+			r.fail(t.Origin, "%q uses an unknown variable; use ~, ${workspace}, ${tmp}, or ${realhome}", s)
+			return "", "", false
+		}
+		if after != "" && !strings.HasPrefix(after, "/") {
+			r.fail(t.Origin, `%q needs a "/" after ${%s}`, s, name)
+			return "", "", false
+		}
+		base, rest = val, after
+	case strings.HasPrefix(s, "/"):
+		base, rest = "/", s
+	default:
+		r.fail(t.Origin, `%q is a relative path; start it with "/", "~/", or ${workspace}/`, s)
+		return "", "", false
+	}
+	if strings.Contains(rest, "${") {
+		r.fail(t.Origin, "%q: a variable can appear only at the start", s)
+		return "", "", false
+	}
+	if base == "" {
+		r.fail(t.Origin, "%q: this run has no value for that variable", s)
+		return "", "", false
+	}
+	return base, rest, true
+}
+
+func (r *resolver) paths(section string, list []Text, deny bool) []Rule {
+	var out []Rule
+	for _, t := range list {
+		base, rest, ok := r.split(t)
+		if !ok {
+			continue
+		}
+		pat, err := glob.Under(base, rest)
+		if err != nil {
+			r.fail(t.Origin, "%q: %v", t.Value, err)
+			continue
+		}
+		for _, c := range canonPattern(pat, r.Canon, deny) {
+			out = append(out, Rule{Section: section, Text: t.Value, Origin: t.Origin, Path: c})
+		}
+	}
+	return out
+}
+
+// canonPattern resolves symlinks in the literal part of a pattern. A denied
+// path that is itself a symlink yields two patterns: the target, and the link,
+// which could otherwise be replaced.
+func canonPattern(p glob.Pattern, canon func(string) string, deny bool) []glob.Pattern {
+	dir := p.Dir()
+	real := canon(dir)
+	out := []glob.Pattern{p}
+	if real != dir {
+		if q, err := p.Rebase(real); err == nil {
+			out = []glob.Pattern{q}
+		}
+	}
+	if link := path.Join(canon(path.Dir(dir)), path.Base(dir)); deny && dir != "/" && link != real {
+		if q, err := p.Rebase(link); err == nil {
+			out = append(out, q)
+		}
+	}
+	return out
+}
+
+func (r *resolver) hosts(section string, list []Text) []Rule {
+	var out []Rule
+	for _, t := range list {
+		if rest, ok := strings.CutPrefix(t.Value, "unix:"); ok {
+			for _, p := range r.paths(section, []Text{{rest, t.Origin}}, section == "network.deny") {
+				p.Text, p.Host = t.Value, HostPattern{unix: p.Path, isUnix: true}
+				p.Path = glob.Pattern{}
+				out = append(out, p)
+			}
+			continue
+		}
+		h, err := ParseHost(t.Value)
+		if err != nil {
+			r.fail(t.Origin, "%q: %v", t.Value, err)
+			continue
+		}
+		out = append(out, Rule{Section: section, Text: t.Value, Origin: t.Origin, Host: h})
+	}
+	return out
+}
+
+// value expands variables inside an env.set value, where they may appear
+// anywhere.
+func (r *resolver) value(t Text) string {
+	v := strings.NewReplacer("${workspace}", r.Dirs.Workspace, "${tmp}", r.Dirs.Tmp, "${realhome}", r.Dirs.RealHome).Replace(t.Value)
+	if v == "~" || strings.HasPrefix(v, "~/") {
+		v = r.Dirs.Home + v[1:]
+	}
+	if strings.Contains(v, "${") {
+		r.fail(t.Origin, "%q uses an unknown variable; use ~, ${workspace}, ${tmp}, or ${realhome}", t.Value)
+	}
+	return v
+}
+
+// copyIn resolves a home.copy_in entry to a path in the real home.
+func (r *resolver) copyIn(t Text) string {
+	rest, ok := strings.CutPrefix(t.Value, "~/")
+	if !ok || strings.ContainsAny(rest, "*") || strings.Contains(rest, "..") {
+		r.fail(t.Origin, "%q: copy_in entries name one file or directory in the home, as in ~/.gitconfig", t.Value)
+		return ""
+	}
+	return path.Join(r.Dirs.RealHome, rest)
+}
+
+func validEnvName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i, c := range s {
+		if c != '_' && !(c >= 'A' && c <= 'Z') && !(c >= 'a' && c <= 'z') && !(i > 0 && c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	return true
+}

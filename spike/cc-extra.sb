@@ -1,0 +1,3 @@
+(allow network-outbound (with report) (with message "@TAG@") (remote ip "localhost:@STUB@"))
+(deny file-read-data (with message "@TAG@") (subpath "/Users/dev/Library/Keychains"))
+(deny mach-lookup (with message "@TAG@") (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc"))

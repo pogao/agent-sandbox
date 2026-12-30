@@ -1,0 +1,15 @@
+(version 1)
+(deny default (with message "@TAG@"))
+; --- baseline: things the policy vocabulary cannot say ---
+(allow process-fork)
+(allow process-exec*)
+(allow signal (target same-sandbox))
+(allow process-info* (target same-sandbox))
+(allow file-read-metadata)
+(allow sysctl-read)
+; --- base preset: file reads every process needs ---
+(allow file-read-data
+  (literal "/")
+  (subpath "/bin") (subpath "/sbin") (subpath "/usr") (subpath "/System") (subpath "/Library/Apple")
+  (subpath "/private/etc") (subpath "/dev"))
+(allow file-write-data (literal "/dev/null") (literal "/dev/dtracehelper") (literal "/dev/tty"))

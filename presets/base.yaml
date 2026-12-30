@@ -1,0 +1,27 @@
+version: 0
+description: What every process on macOS needs to start. Holds only things the policy language can say; the rest is the backend's fixed baseline (docs/policy-reference.md).
+
+filesystem:
+  read:
+    - /
+    - /bin/**
+    - /sbin/**
+    - /usr/**
+    - /System/**
+    - /Library/Apple/**
+    - /private/etc/**
+    - /private/var/db/timezone/**
+    - /dev/**
+  write:
+    - /dev/null
+    - /dev/tty
+    - /dev/ttys*
+    - /dev/ptmx
+    - /dev/dtracehelper
+    - ${tmp}/**
+
+exec:
+  default: allow
+
+env:
+  pass: [PATH, HOME, USER, LOGNAME, SHELL, TERM, COLORTERM, LANG, LC_*, TZ, TMPDIR]

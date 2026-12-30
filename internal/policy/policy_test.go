@@ -1,0 +1,379 @@
+package policy
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/pogao/agent-sandbox/internal/event"
+)
+
+var testDirs = Dirs{Home: "/Users/dev", RealHome: "/Users/dev", Workspace: "/Users/dev/proj", Tmp: "/private/tmp/run"}
+
+var testPresets = fstest.MapFS{
+	"base.yaml":         {Data: []byte("version: 0\nexec: {default: allow}\nfilesystem:\n  read: [/usr/**]\n")},
+	"toolchain/go.yaml": {Data: []byte("version: 0\nextends: [base]\nfilesystem:\n  read: [~/go/**]\n  deny: [~/go/secret/**]\n")},
+}
+
+func write(t *testing.T, name, text string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func load(t *testing.T, text string, overlays ...string) *Policy {
+	t.Helper()
+	p, err := tryLoad(t, text, overlays...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func tryLoad(t *testing.T, text string, overlays ...string) (*Policy, error) {
+	t.Helper()
+	var files []string
+	for _, o := range overlays {
+		files = append(files, write(t, "overlay.yaml", o))
+	}
+	doc, err := Loader{Presets: testPresets}.Load(write(t, "policy.yaml", text), files...)
+	if err != nil {
+		return nil, err
+	}
+	return Resolver{Dirs: testDirs}.Resolve(doc)
+}
+
+type want struct {
+	kind   event.Kind
+	target string
+	allow  bool
+	reason Reason
+}
+
+func check(t *testing.T, p *Policy, wants []want) {
+	t.Helper()
+	for _, w := range wants {
+		d := Decide(p, event.Event{Kind: w.kind, Target: w.target})
+		if d.Allow != w.allow || d.Reason != w.reason {
+			t.Errorf("%s %s: allow=%v by %q (%s), want allow=%v by %q", w.kind, w.target, d.Allow, d.Reason, d.Rule, w.allow, w.reason)
+		}
+	}
+}
+
+const sample = `version: 0
+extends: [base]
+filesystem:
+  read:
+    - ~/.gitconfig
+    - ~/.ssh/**
+  write:
+    - ${workspace}/**
+    - ${tmp}/**
+  deny:
+    - ${workspace}/secrets/**
+network:
+  allow:
+    - api.example.com
+    - "*.cdn.example.com"
+    - plain.example.com:80
+    - 192.0.2.7
+    - localhost:8080
+    - unix:/var/run/thing.sock
+  deny:
+    - bad.cdn.example.com
+exec:
+  deny: [/usr/bin/osascript]
+`
+
+func TestDecide(t *testing.T) {
+	p := load(t, sample)
+	check(t, p, []want{
+		// Deny by default (rule 1), and write implies read (rule 3).
+		{event.FSRead, "/Users/dev/other", false, ByDefault},
+		{event.FSRead, "/Users/dev/.gitconfig", true, ByAllow},
+		{event.FSWrite, "/Users/dev/.gitconfig", false, ByDefault},
+		{event.FSWrite, "/Users/dev/proj/a.go", true, ByAllow},
+		{event.FSRead, "/Users/dev/proj/a.go", true, ByAllow},
+		{event.FSRead, "/Users/dev/proj", true, ByAllow},
+		{event.FSRead, "/Users/dev/project2/a", false, ByDefault},
+		// Deny beats allow (rule 2), in any letter case.
+		{event.FSRead, "/Users/dev/proj/secrets/k", false, ByDeny},
+		{event.FSRead, "/Users/dev/proj/SECRETS/k", false, ByDeny},
+		{event.FSWrite, "/Users/dev/proj/secrets", false, ByDeny},
+		// The floor beats an explicit allow (rule 11).
+		{event.FSRead, "/Users/dev/.ssh/id_ed25519", false, ByFloor},
+		{event.FSRead, "/Users/dev/proj/.env", false, ByFloor},
+		{event.FSWrite, "/Users/dev/proj/.git/hooks/pre-commit", false, ByFloor},
+		{event.FSRead, "/Users/dev/proj/.git/hooks/pre-commit", true, ByAllow},
+		{event.FSWrite, "/Users/dev/proj/.git/config.lock", false, ByFloor},
+		{event.FSWrite, "/Users/dev/proj/.git/index", true, ByAllow},
+		// Metadata is not controlled (rule 6).
+		{event.FSMeta, "/Users/dev/.ssh", true, Uncontrolled},
+		// Network (rule 7).
+		{event.NetConnect, "api.example.com:443", true, ByAllow},
+		{event.NetConnect, "API.Example.com.:443", true, ByAllow},
+		{event.NetConnect, "api.example.com:80", false, ByDefault},
+		{event.NetConnect, "x.api.example.com:443", false, ByDefault},
+		{event.NetConnect, "a.cdn.example.com:443", true, ByAllow},
+		{event.NetConnect, "a.b.cdn.example.com:443", true, ByAllow},
+		{event.NetConnect, "cdn.example.com:443", false, ByDefault},
+		{event.NetConnect, "evilcdn.example.com:443", false, ByDefault},
+		{event.NetConnect, "bad.cdn.example.com:443", false, ByDeny},
+		{event.NetConnect, "plain.example.com:80", true, ByAllow},
+		{event.NetConnect, "192.0.2.7:443", true, ByAllow},
+		{event.NetConnect, "192.0.2.8:443", false, ByDefault},
+		{event.NetConnect, "localhost:8080", true, ByAllow},
+		{event.NetConnect, "127.0.0.1:8080", true, ByAllow},
+		{event.NetListen, "localhost:8080", true, ByAllow},
+		{event.NetConnect, "localhost:8081", false, ByDefault},
+		{event.NetConnect, "direct:8080", false, ByDefault},
+		{event.NetConnect, "unix:/var/run/thing.sock", true, ByAllow},
+		{event.NetConnect, "unix:/var/run/docker.sock", false, ByDefault},
+		// Exec.
+		{event.ProcExec, "/bin/ls", true, ByAllow},
+		{event.ProcExec, "/usr/bin/osascript", false, ByDeny},
+		{event.Platform, "mach-lookup com.apple.logd", false, NoVocabulary},
+	})
+}
+
+func TestStarNeverCoversLiteralsOrLoopback(t *testing.T) {
+	p := load(t, "version: 0\nextends: [base]\nnetwork: {allow: ['*']}\n")
+	check(t, p, []want{
+		{event.NetConnect, "anything.example.org:443", true, ByAllow},
+		{event.NetConnect, "10.0.0.1:443", false, ByDefault},
+		{event.NetConnect, "[2001:db8::1]:443", false, ByDefault},
+		{event.NetConnect, "localhost:443", false, ByDefault},
+	})
+}
+
+func TestLoopbackWildcardSkipsBusyPorts(t *testing.T) {
+	p := load(t, "version: 0\nextends: [base]\nnetwork: {allow: ['localhost:*']}\n")
+	if !Decide(p, event.Event{Kind: event.NetConnect, Target: "localhost:51250"}).Allow {
+		t.Error("a port this run opened should be allowed")
+	}
+	if d := Decide(p, event.Event{Kind: event.NetConnect, Target: "localhost:1234", Busy: true}); d.Allow || d.Note == "" {
+		t.Errorf("a port in use before the run: %+v, want denied with a note", d)
+	}
+}
+
+func TestDecisionNamesRuleAndOrigin(t *testing.T) {
+	p := load(t, sample)
+	d := Decide(p, event.Event{Kind: event.FSRead, Target: "/Users/dev/.gitconfig"})
+	if d.Rule != "filesystem.read ~/.gitconfig" || d.Origin.Line != 5 || filepath.Base(d.Origin.File) != "policy.yaml" {
+		t.Errorf("got rule %q at %s, want filesystem.read ~/.gitconfig at policy.yaml line 5", d.Rule, d.Origin)
+	}
+	d = Decide(p, event.Event{Kind: event.FSRead, Target: "/usr/lib/x"})
+	if d.Origin.File != "preset:base" {
+		t.Errorf("origin = %s, want preset:base", d.Origin)
+	}
+}
+
+func TestPresetDenyCannotBeWeakened(t *testing.T) {
+	p := load(t, "version: 0\nextends: [toolchain/go]\nfilesystem: {write: [~/go/**]}\n")
+	check(t, p, []want{
+		{event.FSWrite, "/Users/dev/go/pkg/x", true, ByAllow},
+		{event.FSRead, "/Users/dev/go/secret/x", false, ByDeny},
+	})
+}
+
+func TestOverlayAddsButNeverWeakens(t *testing.T) {
+	overlay := "version: 0\nfilesystem: {read: [/opt/tool/**, '~/.aws/**', '${workspace}/secrets/**']}\n"
+	p := load(t, sample, overlay)
+	check(t, p, []want{
+		{event.FSRead, "/opt/tool/x", true, ByAllow},
+		{event.FSRead, "/Users/dev/.aws/credentials", false, ByFloor},
+		{event.FSRead, "/Users/dev/proj/secrets/k", false, ByDeny},
+	})
+}
+
+func TestPolicyFilesProtectThemselves(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	common := filepath.Join(dir, "common.yaml")
+	main := filepath.Join(dir, "main.yaml")
+	os.WriteFile(common, []byte("version: 0\nextends: [base]\n"), 0o644)
+	os.WriteFile(main, []byte("version: 0\nextends: [./common.yaml]\nfilesystem: {write: ['${workspace}/**']}\n"), 0o644)
+	doc, err := Loader{Presets: testPresets}.Load(main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Resolver{Dirs: Dirs{Home: "/Users/dev", RealHome: "/Users/dev", Workspace: dir, Tmp: "/tmp/x"}}.Resolve(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{main, common} {
+		if Decide(p, event.Event{Kind: event.FSWrite, Target: f}).Allow {
+			t.Errorf("the agent may write the policy file %s", f)
+		}
+		if !Decide(p, event.Event{Kind: event.FSRead, Target: f}).Allow {
+			t.Errorf("reading %s should still be allowed", f)
+		}
+	}
+	if !Decide(p, event.Event{Kind: event.FSWrite, Target: filepath.Join(dir, "other")}).Allow {
+		t.Error("other files in the workspace should be writable")
+	}
+}
+
+func TestParentsOfDeniedPathsCannotBeMoved(t *testing.T) {
+	p := load(t, "version: 0\nextends: [base]\nfilesystem: {write: ['${workspace}/**'], deny: ['${workspace}/a/b/key']}\n")
+	unlink := func(path string) bool {
+		return Decide(p, event.Event{Kind: event.FSWrite, RawOp: "file-write-unlink", Target: path}).Allow
+	}
+	for path, want := range map[string]bool{
+		"/Users/dev/proj/a": false, "/Users/dev/proj/a/b": false, "/Users/dev/proj/a/c": true,
+		"/Users/dev/proj/.git": false,
+	} {
+		if unlink(path) != want {
+			t.Errorf("unlink %s allowed = %v, want %v", path, !want, want)
+		}
+	}
+	if !Decide(p, event.Event{Kind: event.FSWrite, RawOp: "file-write-mode", Target: "/Users/dev/proj/a"}).Allow {
+		t.Error("changing the mode of a parent does not move the denied path and should be allowed")
+	}
+}
+
+func TestDenySymlinkCoversLinkAndTarget(t *testing.T) {
+	canon := func(p string) string {
+		if rest, ok := strings.CutPrefix(p, "/Users/dev/link"); ok {
+			return "/Volumes/real" + rest
+		}
+		return p
+	}
+	doc := &Document{ExecDefault: Text{Value: "allow"}, Write: []Text{{Value: "/**"}}, Deny: []Text{{Value: "~/link/**"}}}
+	p, err := Resolver{Dirs: testDirs, Canon: canon}.Resolve(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, p, []want{
+		{event.FSRead, "/Volumes/real/x", false, ByDeny},
+		{event.FSWrite, "/Users/dev/link", false, ByDeny},
+	})
+}
+
+func TestVariablesAreLiteral(t *testing.T) {
+	doc := &Document{ExecDefault: Text{Value: "allow"}, Write: []Text{{Value: "${workspace}/**"}}}
+	d := testDirs
+	d.Workspace = "/Users/dev/a*b"
+	p, err := Resolver{Dirs: d}.Resolve(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, p, []want{
+		{event.FSWrite, "/Users/dev/a*b/x", true, ByAllow},
+		{event.FSWrite, "/Users/dev/aXb/x", false, ByDefault},
+	})
+}
+
+func TestWorkspaceMustNotContainHome(t *testing.T) {
+	for _, ws := range []string{"/", "/Users", "/Users/dev", "/users/DEV"} {
+		d := testDirs
+		d.Workspace = ws
+		if _, err := (Resolver{Dirs: d}).Resolve(&Document{}); err == nil {
+			t.Errorf("workspace %s was accepted", ws)
+		}
+	}
+}
+
+func TestErrorsPointAtTheProblem(t *testing.T) {
+	tests := []struct {
+		name, text string
+		line       int
+		msg        string
+	}{
+		{"unknown key", "version: 0\nfilesystem:\n  reed: [/a]\n", 3, `unknown key "reed" in filesystem; allowed keys are deny, read, write`},
+		{"unknown top key", "version: 0\nfiles: {}\n", 2, "unknown key"},
+		{"wrong type", "version: 0\nfilesystem:\n  read: /a\n", 3, "must be a list"},
+		{"number in list", "version: 0\nnetwork:\n  allow:\n    - 443\n", 4, "must be a string"},
+		{"bare tilde", "version: 0\nfilesystem:\n  read:\n    - ~\n", 4, "bare ~"},
+		{"unquoted star", "version: 0\nnetwork:\n  allow:\n    - *.example.com\n", 4, "quotes"},
+		{"no version", "filesystem: {}\n", 1, "version"},
+		{"future version", "version: 1\n", 1, "must be 0"},
+		{"bad choice", "version: 0\nexec: {default: maybe}\n", 2, "one of allow, deny"},
+		{"duplicate key", "version: 0\nexec: {default: allow}\nexec: {default: deny}\n", 3, ""},
+		{"no exec default", "version: 0\n", 0, "exec.default"},
+		{"unknown preset", "version: 0\nextends: [nope]\n", 2, "the presets are base, toolchain/go"},
+		{"relative path", "version: 0\nextends: [base]\nfilesystem: {read: [src]}\n", 3, "relative path"},
+		{"unknown variable", "version: 0\nextends: [base]\nfilesystem:\n  read:\n    - ${wrkspace}/x\n", 5, "unknown variable"},
+		{"variable in the middle", "version: 0\nextends: [base]\nfilesystem:\n  read:\n    - /a/${tmp}\n", 5, "only at the start"},
+		{"other user", "version: 0\nextends: [base]\nfilesystem: {read: [~bob/x]}\n", 3, "another user"},
+		{"trailing slash", "version: 0\nextends: [base]\nfilesystem: {read: [/a/]}\n", 3, "trailing"},
+		{"url host", "version: 0\nextends: [base]\nnetwork: {allow: ['https://example.com']}\n", 3, "without a scheme"},
+		{"loopback port", "version: 0\nextends: [base]\nnetwork: {allow: [localhost]}\n", 3, "needs a port"},
+		{"inner wildcard host", "version: 0\nextends: [base]\nnetwork: {allow: ['api.*.com']}\n", 3, "first label"},
+		{"env name", "version: 0\nextends: [base]\nenv: {pass: ['A B']}\n", 3, "variable name"},
+		{"tab", "version: 0\nfilesystem:\n\tread: []\n", 3, "tabs"},
+	}
+	for _, tt := range tests {
+		_, err := tryLoad(t, tt.text)
+		if err == nil {
+			t.Errorf("%s: accepted", tt.name)
+			continue
+		}
+		if !strings.Contains(err.Error(), tt.msg) {
+			t.Errorf("%s: error %q does not mention %q", tt.name, err, tt.msg)
+		}
+		var pe *Error
+		if tt.line > 0 && (!errors.As(err, &pe) || pe.Origin.Line != tt.line || pe.Origin.Col < 1) {
+			t.Errorf("%s: error %q should point at line %d", tt.name, err, tt.line)
+		}
+	}
+}
+
+func TestExtendsLoop(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "a.yaml"), []byte("version: 0\nextends: [./b.yaml]\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "b.yaml"), []byte("version: 0\nextends: [./a.yaml]\n"), 0o644)
+	if _, err := (Loader{}).Load(filepath.Join(dir, "a.yaml")); err == nil || !strings.Contains(err.Error(), "loop") {
+		t.Fatalf("error = %v, want a loop error", err)
+	}
+}
+
+func TestEnvSetExpandsVariables(t *testing.T) {
+	p := load(t, "version: 0\nextends: [base]\nenv:\n  set:\n    GOFLAGS: -mod=mod\n    CACHE: ${tmp}/cache\n    N: 3\n")
+	want := []EnvVar{{"GOFLAGS", "-mod=mod"}, {"CACHE", "/private/tmp/run/cache"}, {"N", "3"}}
+	if !slices.Equal(p.EnvSet, want) {
+		t.Fatalf("got %v, want %v", p.EnvSet, want)
+	}
+}
+
+func TestUsage(t *testing.T) {
+	p := load(t, `version: 0
+extends: [base]
+filesystem:
+  read: [/a/**, /a/b/**, /never/**, /once/**]
+`)
+	read := func(paths ...string) (out []event.Event) {
+		for _, x := range paths {
+			out = append(out, event.Event{Kind: event.FSRead, Target: x})
+		}
+		return out
+	}
+	type use struct{ needed, matched []bool }
+	got := map[string]use{}
+	for _, events := range [][]event.Event{read("/a/x", "/a/b/y"), read("/a/x", "/once/z")} {
+		n := NeedOf(p, events)
+		for i, r := range p.AllowRules() {
+			u := got[r.Text]
+			got[r.Text] = use{append(u.needed, n.Needed[i]), append(u.matched, n.Matched[i])}
+		}
+	}
+	for text, want := range map[string]use{
+		"/a/**":     {[]bool{true, true}, []bool{true, true}},
+		"/a/b/**":   {[]bool{false, false}, []bool{true, false}}, // /a/** covers it
+		"/never/**": {[]bool{false, false}, []bool{false, false}},
+		"/once/**":  {[]bool{false, true}, []bool{false, true}},
+	} {
+		if g := got[text]; !slices.Equal(g.needed, want.needed) || !slices.Equal(g.matched, want.matched) {
+			t.Errorf("%s: needed %v matched %v, want %v %v", text, g.needed, g.matched, want.needed, want.matched)
+		}
+	}
+}

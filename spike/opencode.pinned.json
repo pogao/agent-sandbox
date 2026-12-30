@@ -1,0 +1,25 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "@MODEL@",
+  "small_model": "@MODEL@",
+  "update": "disable",
+  "share": "disabled",
+  "automations": false,
+  "warming": false,
+  "policies": [
+    {
+      "action": "provider.use",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "provider.use",
+      "resource": "opencode",
+      "effect": "allow"
+    }
+  ],
+  "server": {
+    "port": 47113,
+    "hostname": "127.0.0.1"
+  }
+}

@@ -1,0 +1,8 @@
+ts	phase	decision	why	evidence	result
+2026-12-30T04:33:00Z	kickoff	owner settled the kickoff list: local mvp branch without push, thresholds frozen as written, run on through the Part A checkpoint, no LM Studio	the plan asks for these once before work starts	PLAN.md section 9.7	settled
+2026-12-30T04:33:10Z	kickoff	module path github.com/pogao/agent-sandbox, binary asbx, no third agent	a GitHub remote with that name already exists	git remote -v	settled
+2026-12-30T04:33:20Z	S0	sent one free-model prompt with empty state and no credentials	nothing else may run before zero cost is shown	spike/ocrun.sh, opencode stats --cost	cost 0, no login needed
+2026-12-30T04:34:00Z	S0	build the Seatbelt backend instead of reusing Fence or greywall	their generators take ready-made path lists with their own glob code, and we need one glob tree behind both Decide and the profile	fencesandbox/fence internal/sandbox/macos.go	borrow only the idea of blocking renames of parent directories
+2026-12-30T04:38:00Z	S0	the compiler must use the same operation names in allows and denies	a later (deny file-read*) left an earlier (allow file-read-data) working in a direct test	docs/FINDINGS.md S0	design rule added
+2026-12-30T04:39:00Z	S0	Decide ignores case and accent encoding when matching paths	Seatbelt does so for literal, subpath and regex rules on this volume	docs/FINDINGS.md S0	design rule added
+2026-12-30T04:41:00Z	S0	agents must switch off their own sandbox	of ten outer profiles only the two that deny nothing let a nested sandbox start	docs/FINDINGS.md S0	recorded as a finding
