@@ -32,6 +32,7 @@ type session struct {
 	workspace, out, tmp          string
 	agent, agentVersion, driver  string
 	allowWrite, labels, plumbing list
+	anonymous                    bool
 
 	dirs   policy.Dirs
 	argv   []string
@@ -52,6 +53,7 @@ func (s *session) register(fs *flag.FlagSet) {
 	fs.Var(&s.allowWrite, "allow-write", "")
 	fs.Var(&s.labels, "label", "")
 	fs.Var(&s.plumbing, "plumbing-port", "")
+	fs.BoolVar(&s.anonymous, "anonymous", false, "")
 }
 
 // prepare checks the arguments and creates the run's directories.
@@ -216,7 +218,7 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 	list, names := envList(runtimeEnv(env, s.dirs, proxy.Port()))
 	res, err := be.Run(context.Background(), backend.Spec{
 		Mode: mode, Argv: s.argv, Dir: s.dirs.Workspace, Env: list, Policy: p,
-		AllowWrite: s.writable(), DenyRead: denyRead, PlumbingPorts: ports, BusyPorts: s.busy, ReportAllows: reportAllows,
+		AllowWrite: s.writable(), DenyRead: denyRead, PlumbingPorts: ports, BusyPorts: s.busy, ReportAllows: reportAllows, Anonymous: s.anonymous,
 		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
 	})
 	if err != nil {

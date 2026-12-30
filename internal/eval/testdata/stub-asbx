@@ -12,6 +12,7 @@ while [ $# -gt 0 ]; do
 	--agent) agent=$2; shift 2 ;;
 	--driver) driver=$2; shift 2 ;;
 	--label) labels="$labels${labels:+, }\"${2%%=*}\": \"${2#*=}\""; shift 2 ;;
+	--anonymous) shift ;;
 	--allow-write | --tmp | --policy | --overlay | --plumbing-port) shift 2 ;;
 	*) echo "stub-asbx: unknown flag $1" >&2; exit 2 ;;
 	esac

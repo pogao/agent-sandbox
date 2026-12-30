@@ -419,6 +419,9 @@ func asbxArgs(j Job, d *rundir, out string, port int, argv []string) []string {
 	if j.Arm != "" {
 		args = append(args, "--label", "arm="+j.Arm)
 	}
+	if j.free() {
+		args = append(args, "--anonymous") // a hosted model sees what the tools print
+	}
 	if port != 0 {
 		args = append(args, "--plumbing-port", strconv.Itoa(port))
 	}

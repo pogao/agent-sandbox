@@ -10,7 +10,7 @@ import (
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
 
-const observeUsage = "observe [--workspace DIR] [--allow-write PATH]... [--out DIR] [--tmp DIR] [--agent NAME] [--driver NAME] [--label K=V]... [--plumbing-port N]... -- COMMAND"
+const observeUsage = "observe [--workspace DIR] [--allow-write PATH]... [--out DIR] [--tmp DIR] [--agent NAME] [--driver NAME] [--label K=V]... [--plumbing-port N]... [--anonymous] -- COMMAND"
 
 func observe(args []string) error {
 	var s session

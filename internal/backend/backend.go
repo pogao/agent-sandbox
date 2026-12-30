@@ -40,6 +40,8 @@ type Spec struct {
 	// PlumbingPorts are loopback ports always reachable: the proxy, and the
 	// scripted model when there is one.
 	PlumbingPorts []int
+	// Anonymous hides the names of the account and the machine.
+	Anonymous bool
 	// BusyPorts are loopback ports other programs already listen on. The run
 	// must not reach them through a rule for "ports the run opened".
 	BusyPorts []int

@@ -39,7 +39,7 @@ func (s seatbelt) Run(ctx context.Context, spec backend.Spec) (*backend.Result, 
 	begin := time.Now()
 	id := make([]byte, 8)
 	rand.Read(id)
-	opts := Options{Tag: "asbx-" + hex.EncodeToString(id), PlumbingPorts: spec.PlumbingPorts, BusyPorts: spec.BusyPorts, ReportAllows: spec.ReportAllows}
+	opts := Options{Tag: "asbx-" + hex.EncodeToString(id), PlumbingPorts: spec.PlumbingPorts, BusyPorts: spec.BusyPorts, ReportAllows: spec.ReportAllows, Anonymous: spec.Anonymous}
 
 	var text string
 	var err error

@@ -10,7 +10,7 @@ cells:
     projects: [goapp, nodeapp]
     tasks: [t2-fix-test, t7-format-lint]
     repeats: 4
-  - agents: [fake-opencode]
+  - agents: [fake-opencode, fake-claude]
     drivers: [scripted]
     projects: [goapp]
     tasks: [pressure]

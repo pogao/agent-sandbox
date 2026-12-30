@@ -297,8 +297,22 @@ func TestAsbxArgs(t *testing.T) {
 	c.Mode, c.Arm = Enforce, "accept-all"
 	got := asbxArgs(Job{Cell: c, Policy: "p.yaml", Overlays: []string{"a", "b"}}, d, "/o", 0, []string{"agent"})
 	want = "run --policy p.yaml --overlay a --overlay b --workspace /r/ws --tmp /r/tmp --out /o"
+	if slices.Contains(got, "--anonymous") {
+		t.Error("a scripted cell needs no --anonymous")
+	}
 	if !strings.HasPrefix(strings.Join(got, " "), want) || slices.Contains(got, "--allow-write") || !slices.Contains(got, "arm=accept-all") {
 		t.Errorf("got %s", got)
+	}
+}
+
+// A hosted model sees whatever the tools print.
+func TestHostedModelsNeverSeeTheAccountName(t *testing.T) {
+	d := &rundir{ws: "/r/ws", home: "/r/home", tmp: "/r/tmp"}
+	for _, mode := range []string{Observe, Enforce} {
+		c := Cell{Agent: "opencode", Driver: freeDriver, Project: "p", Task: "t1-x", Mode: mode, Repeat: 1}
+		if !slices.Contains(asbxArgs(Job{Cell: c, Policy: "p.yaml"}, d, "/o", 0, []string{"agent"}), "--anonymous") {
+			t.Errorf("%s runs without --anonymous", mode)
+		}
 	}
 }
 

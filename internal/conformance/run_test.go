@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -376,6 +377,37 @@ func TestIntegrationRun(t *testing.T) {
 			t.Errorf("process %s outlived the run", pid)
 		}
 	})
+}
+
+func TestIntegrationAnonymous(t *testing.T) {
+	asbx, fake := binaries(t)
+	u, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, _, _ = strings.Cut(host, ".")
+	for _, mode := range []string{"observe", "run"} {
+		w := newWorld(t, fake)
+		pf := w.policyFile(group{Policy: ordinary})
+		for _, anonymous := range []bool{false, true} {
+			var flags []string
+			if mode == "run" {
+				flags = []string{"--policy", pf}
+			}
+			if anonymous {
+				flags = append(flags, "--anonymous")
+			}
+			out, errOut, _ := w.run(asbx, mode, flags, "/bin/sh", "-c", "id; ls -la; whoami; hostname; uname -n; exit 0")
+			out = strings.ReplaceAll(out+errOut, u.HomeDir, "")
+			if got := strings.Contains(out, u.Username) || strings.Contains(out, host); got == anonymous {
+				t.Errorf("%s, anonymous %v: names visible = %v", mode, anonymous, got)
+			}
+		}
+	}
 }
 
 // A process that starts a session of its own cannot be found again, so it

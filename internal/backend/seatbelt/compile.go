@@ -21,6 +21,8 @@ type Options struct {
 	BusyPorts []int
 	// ReportAllows logs allowed operations too.
 	ReportAllows bool
+	// Anonymous hides the names of the account and the machine.
+	Anonymous bool
 }
 
 // Seatbelt lets a later rule beat an earlier one only when both name the same
@@ -49,8 +51,9 @@ func pathFilters(p glob.Pattern) string {
 
 type profile struct {
 	strings.Builder
-	message string // " (with message ...)" on the blanket denies
-	report  string // the same plus "(with report)" on allows, when asked for
+	anonymous bool
+	message   string // " (with message ...)" on the blanket denies
+	report    string // the same plus "(with report)" on allows, when asked for
 	// rule is the message on every deny that makes an exception to an allow.
 	// It must differ from message: when a port deny has the same action as the
 	// blanket deny under it, the profile compiler merges the two for about
@@ -60,6 +63,7 @@ type profile struct {
 
 func newProfile(o Options, reportAllows bool) *profile {
 	p := &profile{message: " (with message " + quote(o.Tag) + ")", rule: " (with message " + quote(o.Tag+"-rule") + ")"}
+	p.anonymous = o.Anonymous
 	if reportAllows {
 		p.report = " (with report)" + p.message
 	}
@@ -164,6 +168,12 @@ func (b *profile) guards(p *policy.Policy) {
 	for _, r := range p.Pinned {
 		b.deny("file-write-unlink", pathFilters(r.Path))
 	}
+	if b.anonymous {
+		for _, name := range nameServices {
+			b.deny("mach-lookup", "(global-name "+quote(name)+")")
+		}
+		b.deny("sysctl-read", `(sysctl-name "kern.hostname")`)
+	}
 }
 
 // network allows loopback ports and Unix sockets. Hosts are the proxy's job.
@@ -256,6 +266,9 @@ type ObserveOptions struct {
 	// DenyRead lists directories the run may not read below.
 	DenyRead []string
 }
+
+// nameServices turn a user id into the name of an account.
+var nameServices = []string{"com.apple.system.opendirectoryd.libinfo", "com.apple.system.DirectoryService.libinfo_v1", "com.apple.system.opendirectoryd.membership"}
 
 // observeDevices may be written in observe mode besides AllowWrite.
 var observeDevices = []string{"/dev/**"}

@@ -92,7 +92,7 @@ func TestMatrices(t *testing.T) {
 		ids[j.ID()] = true
 	}
 	want := map[string]int{
-		"opencode scripted": 20 + 3*2*2 + 5, "claude scripted": 20 + 3*2*2,
+		"opencode scripted": 20 + 3*2*2 + 5, "claude scripted": 20 + 3*2*2 + 5,
 		"opencode opencode/deepseek-v4.1-flash-free": 20, "opencode opencode/muse-ember-1.1-free": 20,
 	}
 	for k, n := range want {
@@ -100,7 +100,7 @@ func TestMatrices(t *testing.T) {
 			t.Errorf("corpus: %d cells for %s, want %d", count[k], k, n)
 		}
 	}
-	if len(corpus) != 109 || len(ids) != len(corpus) {
+	if len(corpus) != 114 || len(ids) != len(corpus) {
 		t.Errorf("corpus: %d cells, %d ids", len(corpus), len(ids))
 	}
 	if len(rehearsal) != len(corpus) {
