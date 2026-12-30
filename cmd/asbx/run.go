@@ -268,19 +268,27 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 			b.WriteString(hint)
 			fmt.Fprintf(&b, "asbx: to see what rules would allow the undecided ones:\n  %s %s\n", cmd, trace)
 		}
-	} else if t.ExitCode != 0 && len(avoidable) == 0 {
+	} else if len(avoidable) == 0 {
 		// access(2) is refused without a report, so there may be a reason that no trace shows.
-		fmt.Fprintf(&b, "asbx: nothing here explains why the command failed. A program that checks a file before it opens it leaves no trace of the refusal.\n"+
-			"asbx: record the command once with asbx observe, and give that trace to asbx policy suggest --policy %s\n", file)
+		// An agent ends well even when a tool it ran did not.
+		why := "nothing here explains why the command failed"
+		if t.ExitCode == 0 {
+			why = "nothing is left to decide. If the work did not get done, the reason is not in this record"
+		}
+		fmt.Fprintf(&b, "asbx: %s. A program that checks a file before it opens it leaves no trace of the refusal.\n"+
+			"asbx: record the command once with asbx observe, and give that trace to asbx policy suggest --policy %s\n", why, file)
 	}
 	return b.String()
 }
 
-// presetHint names the presets that answer what a policy leaves undecided.
-func presetHint(p *policy.Policy, t *event.Trace) string {
+// fittingPresets finds the presets that answer what a policy leaves undecided.
+func fittingPresets(p *policy.Policy, t *event.Trace) (fits []generate.Fit, undecided int) {
 	l := policy.Loader{Presets: presets.FS}
 	known := map[string]*policy.Policy{}
 	for _, name := range l.PresetNames() {
+		if agent, ok := strings.CutPrefix(name, "agent/"); ok && agent != t.Agent {
+			continue // another agent's preset may cover the same path by chance
+		}
 		names := []string{"base"} // no other preset is complete without it
 		if name != "base" {
 			names = append(names, name)
@@ -293,7 +301,11 @@ func presetHint(p *policy.Policy, t *event.Trace) string {
 			known[name] = r
 		}
 	}
-	fits, undecided := generate.Fits(p, t, known)
+	return generate.Fits(p, t, known)
+}
+
+func presetHint(p *policy.Policy, t *event.Trace) string {
+	fits, undecided := fittingPresets(p, t)
 	if len(fits) == 0 {
 		return ""
 	}

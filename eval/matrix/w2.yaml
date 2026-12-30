@@ -1,6 +1,6 @@
 # Workflow W2: the policy that one observed run of the same task gives, used
 # unedited. Write the policies first:
-#   asbx policy generate --out runs/policies/w2/AGENT-PROJECT-TASK runs/corpus/.../trace.jsonl
+#   asbx policy generate --extends base --out runs/policies/w2/AGENT-PROJECT-TASK runs/corpus/.../trace.jsonl
 cells:
   - agents: [opencode, claude]
     drivers: [scripted]

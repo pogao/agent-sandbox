@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/pogao/agent-sandbox/internal/backend/seatbelt"
 	"github.com/pogao/agent-sandbox/internal/event"
@@ -40,8 +41,15 @@ func policyGenerate(args []string) error {
 		return err
 	}
 	// Without base a draft would list the whole operating system.
+	chosen := len(extends) > 0
 	if !slices.Contains(extends, "base") {
 		extends = append(list{"base"}, extends...)
+	}
+	if !chosen {
+		if extends, err = withFitting(extends, in); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "asbx: the recording fits these presets: %s. Name others with --extends\n", strings.Join(extends, ", "))
 	}
 	base, err := policy.Loader{Presets: presets.FS}.LoadPresets(extends...)
 	if err != nil {
@@ -67,6 +75,25 @@ func policyGenerate(args []string) error {
 	}
 	fmt.Fprintf(os.Stderr, "asbx: wrote policy.yaml (%d rules) and review.md to %s\n", len(d.Rules), *out)
 	return nil
+}
+
+// withFitting adds the presets that answer what the traces show.
+func withFitting(extends list, in []generate.Input) (list, error) {
+	for _, t := range in {
+		doc, err := policy.Loader{Presets: presets.FS}.LoadPresets(extends...)
+		if err != nil {
+			return nil, err
+		}
+		p, err := resolve(doc, traceDirs(t.Trace))
+		if err != nil {
+			return nil, err
+		}
+		fits, _ := fittingPresets(p, t.Trace)
+		for _, f := range fits {
+			extends = append(extends, f.Preset)
+		}
+	}
+	return extends, nil
 }
 
 // createFile refuses to replace a policy, which somebody may have edited.

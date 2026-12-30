@@ -288,7 +288,7 @@ asbx policy usage    --policy FILE <trace...>                       # which rule
 asbx policy explain  --policy FILE <kind> <target>                  # which rule decides, and why
 asbx policy show     --policy FILE --resolved                       # merged policy with rule origins
 asbx policy compile  --policy FILE                                  # print the Seatbelt profile
-asbx policy generate [--extends PRESET...] <trace...>               # draft policy + review notes
+asbx policy generate [--extends PRESET...] <trace...>               # draft policy + review notes; picks fitting presets
 asbx policy suggest  --policy FILE <trace...>                       # additions for recorded denials
 asbx policy lint     [--overlay FILE] FILE                          # a policy, or a policy with a one-run grant
 asbx policy describe --policy FILE                                  # the policy in plain words, for an agent to read

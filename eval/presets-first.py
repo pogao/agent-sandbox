@@ -33,17 +33,20 @@ for task in tasks:
         cell = f"{out}/cells/{agent}_scripted_{project}_{task}_enforce_{arm}_r1"
         status = json.load(open(f"{cell}/result.json"))["status"]
         added = []
-        if status != "pass":
+        recorded = f"runs/corpus/{agent}_scripted_{project}_{task}_observe_r1/trace.jsonl"
+        for trace in [f"{cell}/trace.jsonl", recorded] if status != "pass" else []:
             advice = subprocess.run(["bin/asbx", "policy", "suggest", "--policy", path, "--overlay", f"{cell}/harness.yaml", "--pick", "general",
-                                     f"{cell}/trace.jsonl"], capture_output=True, text=True).stdout
+                                     trace], capture_output=True, text=True).stdout
             hint = re.search(r"Under extends, add: (.*)", advice)
             if hint:
                 added = hint[1].split(", ")
             elif "Nothing to add" not in advice:
                 added = [f"./rules-{runs:02}.yaml"]
                 open(f"{out}/rules-{runs:02}.yaml", "w").write(advice)
-            extends += added
-        print(f"run {runs:2}  {task:18} {status:5} {' + '.join(added)}", flush=True)
+            if added:  # a refusal that leaves no trace shows only in a recording
+                extends += added
+                break
+        print(f"run {runs:2}  {task:18} {status:5} {' + '.join(added)}{', from the recording' if added and trace == recorded else ''}", flush=True)
         if status == "pass" or not added:
             break
 print("policy:", ", ".join(extends))

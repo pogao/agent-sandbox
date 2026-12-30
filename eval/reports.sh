@@ -18,16 +18,31 @@ batch presets presets presets
 batch presets-final presets presets-final presets_r1
 batch w2 w2 w2
 batch w3 w3 w3
+batch w2-presets w2-presets w2-presets
+batch redirect redirect redirect
+batch w1-hosted w1-hosted w1-hosted
 batch pressure pressure pressure
 batch once once pressure
 batch shrunk shrunk shrunk
 batch told told told
 {
 	echo "# The two authors (docs/evaluation.md §10.4, part B)"
-	for f in runs/authors/draft-*.md runs/authors/blank-*.md; do
+	echo
+	echo "draft: from the draft of task 1. blank: from an empty policy. before: with the suggestions as they were first."
+	for f in runs/authors/{draft,blank,before}-*.md; do
 		[ -s "$f" ] || continue
-		echo; cat "$f"; echo
-		jq -rs '"Ledger: \(length) changes; kinds " + (group_by(.kind) | map("\(.[0].kind) \(length)") | join(", ")) + "; needed " + (group_by(.needed) | map("\(.[0].needed) \(length)") | join(", "))' "${f%.md}/ledger.jsonl"
+		echo; cat "$f"
+	done
+	echo
+	echo "# An author who takes the presets that suggest names, from an empty policy"
+	for f in runs/authors/presetsfirst-*.log; do
+		echo; echo "## $(basename "$f" .log)"; echo; cat "$f"
+	done
+	echo
+	echo "# What else could have been done"
+	for w in accept-all accept-needed; do
+		echo; echo "## $w, from the draft of task 1"; echo
+		python3 eval/ledger-ways.py runs/authors/draft-*-"$w"/ledger.jsonl
 	done
 } >"$out/authors.md"
 [ -z "$all" ] && exit
