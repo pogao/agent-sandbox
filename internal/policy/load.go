@@ -170,7 +170,7 @@ func (d *Document) merge(next *Document, file bool) {
 	}
 	for _, l := range []struct{ dst, src *[]Text }{
 		{&d.Extends, &next.Extends},
-		{&d.Read, &next.Read}, {&d.Write, &next.Write}, {&d.Deny, &next.Deny},
+		{&d.Read, &next.Read}, {&d.Write, &next.Write}, {&d.Deny, &next.Deny}, {&d.DenyWrite, &next.DenyWrite},
 		{&d.NetAllow, &next.NetAllow}, {&d.NetDeny, &next.NetDeny},
 		{&d.ExecAllow, &next.ExecAllow}, {&d.ExecDeny, &next.ExecDeny},
 		{&d.EnvPass, &next.EnvPass}, {&d.CopyIn, &next.CopyIn},

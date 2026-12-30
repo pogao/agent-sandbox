@@ -65,15 +65,17 @@ extends: [base, toolchain/go, ./team.yaml]
 
 `base` holds what every process on macOS needs to start. Leave it out only if you know why.
 
-### `filesystem.read`, `filesystem.write`, `filesystem.deny`
+### `filesystem.read`, `filesystem.write`, `filesystem.deny`, `filesystem.deny_write`
 
-Lists of path patterns. `deny` blocks reading and writing.
+Lists of path patterns. `deny` blocks reading and writing. `deny_write` blocks only changes, for files
+that others act on later, such as settings and build definitions.
 
 ```yaml
 filesystem:
   read:  [/opt/homebrew/**]
   write: ["${workspace}/**", "~/.npm/**"]
   deny:  ["${workspace}/.secrets/**"]
+  deny_write: ["${workspace}/.github/**"]
 ```
 
 ### `network.allow`, `network.deny`

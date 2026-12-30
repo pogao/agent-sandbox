@@ -177,8 +177,12 @@ func (l linter) reached(pat glob.Pattern, at []string, write bool) string {
 }
 
 func (l linter) blocked(p string, write bool) bool {
+	denies := l.p.Deny
+	if write {
+		denies = slices.Concat(denies, l.p.DenyWrite)
+	}
 	_, floor := policy.OnFloor(l.p.Floor, p, write)
-	return floor || slices.ContainsFunc(l.p.Deny, func(r policy.Rule) bool { return r.Path.Match(p) })
+	return floor || slices.ContainsFunc(denies, func(r policy.Rule) bool { return r.Path.Match(p) })
 }
 
 func (l linter) socketRisk(r policy.Rule, sock glob.Pattern) (Finding, bool) {

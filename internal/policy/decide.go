@@ -89,6 +89,9 @@ func (p *Policy) decideFile(e event.Event) Decision {
 		return by(ByDeny, r)
 	}
 	if write {
+		if r, ok := firstPath(p.DenyWrite, path); ok {
+			return by(ByDeny, r)
+		}
 		if r, ok := firstPath(p.Protected, path); ok {
 			d := by(ByDeny, r)
 			switch r.Section {

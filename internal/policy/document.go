@@ -52,6 +52,7 @@ type Document struct {
 	Extends     []Text
 
 	Read, Write, Deny   []Text
+	DenyWrite           []Text
 	NetAllow, NetDeny   []Text
 	ExecDefault         Text
 	ExecAllow, ExecDeny []Text
@@ -179,7 +180,7 @@ func (p *docParser) top(body ast.Node) error {
 			return err
 		},
 		"extends":    p.list(&d.Extends),
-		"filesystem": p.section("filesystem", map[string]field{"read": p.list(&d.Read), "write": p.list(&d.Write), "deny": p.list(&d.Deny)}),
+		"filesystem": p.section("filesystem", map[string]field{"read": p.list(&d.Read), "write": p.list(&d.Write), "deny": p.list(&d.Deny), "deny_write": p.list(&d.DenyWrite)}),
 		"network":    p.section("network", map[string]field{"allow": p.list(&d.NetAllow), "deny": p.list(&d.NetDeny)}),
 		"exec": p.section("exec", map[string]field{
 			"default": p.choice(&d.ExecDefault, "allow", "deny"),

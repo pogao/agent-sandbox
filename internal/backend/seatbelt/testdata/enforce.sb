@@ -77,6 +77,7 @@
 
 ; denies: last, so that they win
 (deny file-read-data file-read-xattr file-map-executable file-write* (subpath "/work/my \"app\"/secret (1)") (with message "TAG-rule"))
+(deny file-write* (subpath "/work/my \"app\"/ci") (with message "TAG-rule"))
 (deny file-read-data file-read-xattr file-map-executable file-write* (subpath "/Users/dev/.ssh") (with message "TAG-rule"))
 (deny file-read-data file-read-xattr file-map-executable file-write* (subpath "/Users/dev/.aws") (with message "TAG-rule"))
 (deny file-read-data file-read-xattr file-map-executable file-write* (subpath "/Users/dev/.config/gcloud") (with message "TAG-rule"))

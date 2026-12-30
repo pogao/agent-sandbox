@@ -185,7 +185,7 @@ func policyShow(args []string) error {
 		return err
 	}
 	fmt.Printf("~ = %s\n${workspace} = %s\n${tmp} = %s\n", dirs.Home, dirs.Workspace, dirs.Tmp)
-	for _, l := range [][]policy.Rule{p.Read, p.Write, p.Deny, p.NetAllow, p.NetDeny, p.ExecAllow, p.ExecDeny, p.MachLookup, p.Protected} {
+	for _, l := range [][]policy.Rule{p.Read, p.Write, p.Deny, p.DenyWrite, p.NetAllow, p.NetDeny, p.ExecAllow, p.ExecDeny, p.MachLookup, p.Protected} {
 		if len(l) == 0 {
 			continue
 		}

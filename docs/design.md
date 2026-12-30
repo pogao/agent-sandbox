@@ -84,6 +84,8 @@ filesystem:
   deny:                  # beats every allow, from this file or any preset
     - ${workspace}/.env
     - ~/.ssh/**
+  deny_write:            # may be read, never changed (added after the first recordings)
+    - ~/.claude/settings.json
 
 network:
   allow:                 # host or host:port. Port defaults to 443

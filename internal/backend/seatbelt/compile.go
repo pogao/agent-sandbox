@@ -133,6 +133,9 @@ func Compile(p *policy.Policy, o Options) (string, error) {
 	for _, r := range p.Deny {
 		b.deny(readOps+" "+writeOps, pathFilters(r.Path))
 	}
+	for _, r := range p.DenyWrite {
+		b.deny(writeOps, pathFilters(r.Path))
+	}
 	b.guards(p)
 	return b.String(), nil
 }

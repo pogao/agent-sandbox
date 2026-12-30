@@ -61,6 +61,7 @@ filesystem:
   read: ["~/.gitconfig", "/opt/*/lib/**"]
   write: ["${workspace}/**"]
   deny: ["${workspace}/secret (1)/**"]
+  deny_write: ["${workspace}/ci/**"]
 exec: {default: deny, allow: ["/usr/bin/**"], deny: ["/usr/bin/id"]}
 network:
   allow: ["example.com", "localhost:*", "localhost:8080", "unix:/private/tmp/s.sock"]

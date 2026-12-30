@@ -118,6 +118,39 @@
     - {op: rename $WS/m/moved.txt $WS/deep/a/b/key, want: deny}
     - {op: remove $WS/deep/a/b/key, want: deny}
 
+- name: paths that can be read but not changed
+  policy: |
+    version: 0
+    extends: [base]
+    filesystem:
+      write: ["${workspace}/**", "$OUT/later/conf.json", "$OUT/way/x/f"]
+      deny_write: ["${workspace}/conf/settings*.json", "${workspace}/ci/**", "$OUT/later/**", "$OUT/way/**"]
+  setup:
+    - write $WS/conf/settings.json x
+    - write $WS/conf/other.json x
+    - write $WS/ci/build.yml x
+    - write $WS/plain x
+    - mkdir $OUT/later
+    - symlink $WS/conf/settings.json $WS/link
+  ops:
+    - {op: read $WS/conf/settings.json, want: allow}
+    - {op: list $WS/ci, want: allow}
+    - {op: read $WS/ci/build.yml, want: allow}
+    - {op: append $WS/conf/settings.json y, want: deny}
+    - {op: write $WS/conf/settings.local.json y, want: deny, why: nor can a missing one be created}
+    - {op: write $WS/ci/new.yml y, want: deny}
+    - {op: chmod $WS/conf/settings.json, want: deny}
+    - {op: append $WS/link y, want: deny}
+    - {op: link $WS/conf/settings.json $WS/hard, want: deny, why: a second name would be writable}
+    - {op: rename $WS/plain $WS/conf/settings.json, want: deny, why: this is how most programs save a file}
+    - {op: remove $WS/conf/settings.json, want: deny}
+    - {op: rename $WS/conf $WS/moved, want: deny, why: the files would be writable at the new place}
+    - {op: rename $WS/ci $WS/moved, want: deny}
+    - {op: append $WS/conf/other.json y, want: allow}
+    - {op: rename $WS/conf/other.json $WS/other.json, want: allow}
+    - {op: mkdir $OUT/way, want: deny, why: the way to a denied path is denied too}
+    - {op: write $OUT/later/conf.json y, want: deny, why: deny_write beats write}
+
 - name: write implies read, exact files, and odd names
   policy: |
     version: 0

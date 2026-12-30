@@ -18,6 +18,9 @@ func Describe(p *Policy) string {
 	if deny := texts(p.Deny, ""); deny != "" {
 		line("Never accessible: %s", deny)
 	}
+	if deny := texts(p.DenyWrite, ""); deny != "" {
+		line("Readable, but never to be changed: %s", deny)
+	}
 	line("Always blocked, whatever the task: SSH keys, cloud and git credentials, browser and password-manager data, shell history, and .env files; also changing shell startup files, launch agents, git hooks, and git config (so git init, git clone, and git config fail).")
 	line("Network hosts you may reach: %s. Everything else is blocked, including direct connections that ignore the HTTP proxy settings.", texts(p.NetAllow, "none"))
 	if !p.ExecDefaultAllow {

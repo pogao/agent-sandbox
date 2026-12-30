@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/pogao/agent-sandbox/internal/policy/glob"
@@ -47,6 +48,8 @@ type Policy struct {
 	Dirs        Dirs
 
 	Read, Write, Deny []Rule
+	// DenyWrite paths may be read but not changed.
+	DenyWrite []Rule
 	// ListDirs are the directories that lead to a path of Read or Write, and
 	// MakeDirs those that lead to a path of Write. A rule is no use without
 	// them: agents list the directories above a file, and create the missing
@@ -104,6 +107,7 @@ func (rv Resolver) Resolve(d *Document) (*Policy, error) {
 		Read:             r.paths("filesystem.read", d.Read, false),
 		Write:            r.paths("filesystem.write", d.Write, false),
 		Deny:             r.paths("filesystem.deny", d.Deny, true),
+		DenyWrite:        r.paths("filesystem.deny_write", d.DenyWrite, true),
 		NetAllow:         r.hosts("network.allow", d.NetAllow),
 		NetDeny:          r.hosts("network.deny", d.NetDeny),
 		ExecDefaultAllow: d.ExecDefault.Value == "allow",
@@ -152,7 +156,7 @@ func (rv Resolver) Resolve(d *Document) (*Policy, error) {
 		}
 		p.HiddenHome = &Rule{Section: "home.mode", Text: d.HomeMode.Value, Origin: d.HomeMode.Origin, Path: pat}
 	}
-	for _, rule := range p.Deny {
+	for _, rule := range slices.Concat(p.Deny, p.DenyWrite) {
 		p.Pinned = append(p.Pinned, pin(rule)...)
 	}
 	for _, f := range p.Floor {

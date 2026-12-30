@@ -55,6 +55,31 @@ func TestRefusesPoliciesThatReachTheOwner(t *testing.T) {
 	}
 }
 
+func TestFinished(t *testing.T) {
+	observe := Cell{Agent: "opencode", Driver: Scripted, Mode: Observe}
+	enforce := observe
+	enforce.Mode = Enforce
+	hosted := observe
+	hosted.Driver = freeDriver
+	for name, tt := range map[string]struct {
+		res  Result
+		want bool
+	}{
+		"complete":                {Result{Cell: observe, Status: Pass}, true},
+		"failed":                  {Result{Cell: observe, Status: Fail}, true},
+		"not run":                 {Result{Cell: observe, Status: NotRun}, false},
+		"lost 0.4%":               {Result{Cell: observe, Status: Pass, Incomplete: "lost", Lost: 0.004}, true},
+		"lost 0.6%":               {Result{Cell: observe, Status: Pass, Incomplete: "lost", Lost: 0.006}, false},
+		"lost an unknown share":   {Result{Cell: observe, Status: Pass, Incomplete: "gaps"}, false},
+		"enforced, lost 6%":       {Result{Cell: enforce, Status: Pass, Incomplete: "lost", Lost: 0.06}, true},
+		"with a hosted model, 6%": {Result{Cell: hosted, Status: Pass, Incomplete: "lost", Lost: 0.06}, true},
+	} {
+		if got := tt.res.Finished(); got != tt.want {
+			t.Errorf("%s: finished = %v, want %v", name, got, tt.want)
+		}
+	}
+}
+
 func TestRunnerRepeatsAnIncompleteRecording(t *testing.T) {
 	r := newBench(t, ": > done")
 	stub := read(r.Asbx)

@@ -119,6 +119,9 @@ func status(out string, jobs []eval.Job) error {
 			continue
 		}
 		count[res.Status]++
+		if res.Status != eval.NotRun && !res.Finished() {
+			count["to record again"]++
+		}
 		if res.Cost != nil {
 			cost += *res.Cost
 		}
@@ -126,7 +129,7 @@ func status(out string, jobs []eval.Job) error {
 			fmt.Printf("%-7s %s: %s\n", res.Status, res.ID, res.Reason)
 		}
 	}
-	fmt.Printf("%d cells: %d pass, %d fail, %d not run, %d pending; reported cost %g\n",
-		len(jobs), count[eval.Pass], count[eval.Fail], count[eval.NotRun], count["pending"], cost)
+	fmt.Printf("%d cells: %d pass, %d fail, %d not run, %d pending; %d to record again; reported cost %g\n",
+		len(jobs), count[eval.Pass], count[eval.Fail], count[eval.NotRun], count["pending"], count["to record again"], cost)
 	return nil
 }

@@ -289,6 +289,7 @@ func (r *Runner) attempt(ctx context.Context, j Job, t Task) (res Result, retry 
 		return notRun("no usable trace", fmt.Errorf("asbx exit %d: %s (%w)", res.AgentExit, lastLine(stderr), err))
 	}
 	res.Trace, res.Incomplete = filepath.Join(id, "trace.jsonl"), trace.Incomplete
+	res.Lost = float64(trace.HeartbeatsLost) / float64(max(1, trace.Heartbeats))
 	if !res.TimedOut {
 		res.AgentExit = trace.ExitCode
 	}

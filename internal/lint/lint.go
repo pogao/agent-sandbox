@@ -93,7 +93,7 @@ func Lint(p *policy.Policy, doc *policy.Document) []Finding {
 			out = append(out, finding(Info, Redundant, r, msg))
 		}
 	}
-	for _, r := range l.p.Deny {
+	for _, r := range slices.Concat(l.p.Deny, l.p.DenyWrite) {
 		if msg := l.movable(r); msg != "" {
 			out = append(out, finding(Warning, MovableDeny, r, msg))
 		}
@@ -170,7 +170,7 @@ func Summarize(doc *policy.Document, findings []Finding) Summary {
 			s.RulesOutsidePresets++
 		}
 	}
-	for _, list := range [][]policy.Text{doc.Read, doc.Write, doc.Deny, doc.NetAllow, doc.NetDeny,
+	for _, list := range [][]policy.Text{doc.Read, doc.Write, doc.Deny, doc.DenyWrite, doc.NetAllow, doc.NetDeny,
 		doc.ExecAllow, doc.ExecDeny, doc.EnvPass, doc.CopyIn, doc.MachLookup, doc.RawSBPL} {
 		for _, t := range list {
 			count(t.Origin)
@@ -205,7 +205,7 @@ func newLinter(p *policy.Policy) linter {
 	if p.ThrowawayHome {
 		doc.HomeMode.Value = "throwaway"
 	}
-	for _, list := range [][]policy.Rule{p.Read, p.Write, p.Deny, p.NetAllow, p.NetDeny, p.ExecAllow, p.ExecDeny, p.MachLookup} {
+	for _, list := range [][]policy.Rule{p.Read, p.Write, p.Deny, p.DenyWrite, p.NetAllow, p.NetDeny, p.ExecAllow, p.ExecDeny, p.MachLookup} {
 		for _, r := range list {
 			add(doc, r)
 		}
@@ -239,7 +239,7 @@ func lexical(d policy.Dirs, r policy.Rule) policy.Rule {
 
 func add(doc *policy.Document, r policy.Rule) {
 	list := map[string]*[]policy.Text{
-		"filesystem.read": &doc.Read, "filesystem.write": &doc.Write, "filesystem.deny": &doc.Deny,
+		"filesystem.read": &doc.Read, "filesystem.write": &doc.Write, "filesystem.deny": &doc.Deny, "filesystem.deny_write": &doc.DenyWrite,
 		"network.allow": &doc.NetAllow, "network.deny": &doc.NetDeny,
 		"exec.allow": &doc.ExecAllow, "exec.deny": &doc.ExecDeny,
 		"platform.macos.mach_lookup": &doc.MachLookup,
@@ -381,7 +381,11 @@ func secretVariable(name string) string {
 func (l linter) neverApplies(r policy.Rule) string {
 	switch r.Section {
 	case "filesystem.read", "filesystem.write":
-		for _, d := range l.p.Deny {
+		denies := l.p.Deny
+		if r.Section == "filesystem.write" {
+			denies = slices.Concat(denies, l.p.DenyWrite)
+		}
+		for _, d := range denies {
 			if d.Path.Covers(r.Path) {
 				return fmt.Sprintf("is denied entirely by %s at %s. Remove one of the two.", d, d.Origin)
 			}
