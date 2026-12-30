@@ -12,7 +12,10 @@ import (
 	"testing"
 )
 
-const freeID = "opencode/deepseek-v4.1-flash-free"
+const (
+	freeID  = "opencode/deepseek-v4.1-flash-free"
+	localID = "lmstudio/google/gemma-4-26b-a4b-qat"
+)
 
 func newRun(t *testing.T, agent string, d Driver) Run {
 	t.Helper()
@@ -64,20 +67,19 @@ func TestOpencodeNeedsAFreeModel(t *testing.T) {
 		"opencode/-free",
 		"opencode/deepseek-free\nanthropic/x",
 		"lmstudio/qwen",
-		"lmstudio/google/gemma-4-26b-a4b-qat",
-		LocalModel + "-2",
-		"x" + LocalModel,
+		localID + "-2",
+		"x" + localID,
 		freeID + " ",
 	} {
 		t.Run(model, func(t *testing.T) {
-			refused(t, newRun(t, "opencode", Driver{Model: model}), "neither a free opencode model nor the local one")
+			refused(t, newRun(t, "opencode", Driver{Model: model}), "neither a free opencode model nor a local one")
 		})
 	}
 }
 
 func TestClaudeRunsOnlyAgainstTheScriptedModel(t *testing.T) {
 	refused(t, newRun(t, "claude", Driver{Model: freeID}), "only against the scripted model")
-	refused(t, newRun(t, "claude", Driver{Model: LocalModel}), "only against the scripted model")
+	refused(t, newRun(t, "claude", Driver{Model: localID}), "only against the scripted model")
 	refused(t, newRun(t, "claude", Driver{Model: "sonnet"}), "only against the scripted model")
 }
 
@@ -206,7 +208,7 @@ func TestOpencodeConfigIsPinned(t *testing.T) {
 	}{
 		{Driver{Model: freeID}, freeID, "opencode"},
 		{Driver{ScriptedPort: 4000}, "scripted/scripted", "scripted"},
-		{Driver{Model: LocalModel}, LocalModel, "lmstudio"},
+		{Driver{Model: localID}, localID, "lmstudio"},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			r := newRun(t, "opencode", tc.driver)

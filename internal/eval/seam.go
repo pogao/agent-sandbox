@@ -17,11 +17,6 @@ type (
 	MCPStep      = scriptedmodel.MCPStep
 )
 
-const (
-	LocalModel = agents.LocalModel
-	localPort  = agents.LocalPort
-)
-
 type modelServer interface {
 	Port() int
 	Done() bool
@@ -31,6 +26,7 @@ type modelServer interface {
 // Variables, so that tests can stand in for the agents.
 var (
 	prepare    = agents.Prepare
+	localModel = agents.Local
 	startModel = func(steps []Step, workspace string, log io.Writer) (modelServer, error) {
 		return scriptedmodel.Start(steps, workspace, log)
 	}

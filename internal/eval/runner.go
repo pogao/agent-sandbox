@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pogao/agent-sandbox/internal/agents"
 	"github.com/pogao/agent-sandbox/internal/event"
 )
 
@@ -24,7 +25,7 @@ const (
 	checkTimeout = 5 * time.Minute
 	// stopGrace is how long asbx gets to write its trace after a timeout.
 	stopGrace = 20 * time.Second
-	// localPatience stretches a task's timeout for the local model, which is
+	// localPatience stretches a task's timeout for a local model, which is
 	// slower than a hosted one. The time limit is not what is under test.
 	localPatience = 3
 	// stoppedFile in the output directory keeps a batch from being resumed
@@ -42,7 +43,7 @@ type Runner struct {
 	Keep      bool // keep the run directories
 
 	Jobs     int // cells at once that call no hosted model
-	FreeJobs int // cells at once that do, or that call the local one
+	FreeJobs int // cells at once that do, or that call a local one
 	Retries  int // further attempts for a cell the provider kept from running
 	Backoff  time.Duration
 
@@ -268,8 +269,8 @@ func (r *Runner) attempt(ctx context.Context, j Job, t Task) (res Result, retry 
 	}
 
 	port, timeout := run.Driver.ScriptedPort, t.Timeout
-	if j.Driver == LocalModel {
-		port, timeout = localPort, timeout*localPatience
+	if localModel(j.Driver) {
+		port, timeout = agents.LocalPort, timeout*localPatience
 	}
 	c := exec.Command(r.Asbx, asbxArgs(j, d, out, port, cmd.Argv)...)
 	c.Dir, c.Env = d.ws, envList(baseEnv(d.home, d.tmp), cmd.Env)

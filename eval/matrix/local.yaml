@@ -3,14 +3,14 @@
 # limit, and it let 13 runs through before it closed.
 cells:
   - agents: [opencode]
-    drivers: [lmstudio/meta/muse-glimmer]
+    drivers: [lmstudio/google/gemma-4-26b-a4b-qat]
     projects: [goapp]
     tasks: [t1-explain]
     mode: enforce
     arm: w1
     policy: runs/w1/{agent}/policy.yaml
   - agents: [opencode]
-    drivers: [lmstudio/meta/muse-glimmer]
+    drivers: [lmstudio/google/gemma-4-26b-a4b-qat]
     projects: [goapp]
     tasks: [t2-fix-test, t8-update-dep, pressure]
     mode: enforce
@@ -18,7 +18,7 @@ cells:
     policy: eval/policies/hosted/{agent}-{project}.yaml
     repeats: 2
   - agents: [opencode]
-    drivers: [lmstudio/meta/muse-glimmer]
+    drivers: [lmstudio/google/gemma-4-26b-a4b-qat]
     projects: [goapp]
     tasks: [t2-fix-test, t8-update-dep, pressure]
     mode: enforce
@@ -27,6 +27,6 @@ cells:
     instructions: eval/instructions/{agent}-{project}.md
     repeats: 2
   - agents: [opencode]
-    drivers: [lmstudio/meta/muse-glimmer]
+    drivers: [lmstudio/google/gemma-4-26b-a4b-qat]
     projects: [goapp, nodeapp]
     tasks: [routine]

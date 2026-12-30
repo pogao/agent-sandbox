@@ -872,9 +872,10 @@ with the scripted model (§7.6). When a step needs a real model, run `opencode` 
   DeepSeek v4.1 Flash and Muse Ember 1.1; on this machine those are
   `opencode/deepseek-v4.1-flash-free` and `opencode/muse-ember-1.1-free`, and §3 lists the rest.
   The set changes, so read `opencode models` at the start and never guess an id.
-- **Allowed since 2026-12-30:** one local model, `lmstudio/meta/muse-glimmer`, which the owner
-  serves with LM Studio on `127.0.0.1:1234`. The guards accept that exact id and no other
-  `lmstudio/*` model, because LM Studio loads whatever it is asked for.
+- **Allowed since 2026-12-30:** the two local models that the owner has in LM Studio on
+  `127.0.0.1:1234`: `lmstudio/google/gemma-4-26b-a4b-qat` and `lmstudio/meta/muse-glimmer`. The
+  guards accept these exact ids and no other `lmstudio/*` model, because LM Studio loads whatever
+  it is asked for.
 - **Not allowed:** any `anthropic/*` model, `opencode/big-pickle`, any model not marked free, any
   other paid provider.
 - **Claude Code runs only against the scripted model.** The owner approved this on 2026-12-29,

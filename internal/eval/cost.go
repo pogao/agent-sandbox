@@ -35,8 +35,8 @@ func checkCost(c Cell) error {
 		return nil
 	case agent == "claude":
 		return fmt.Errorf("claude runs only against the scripted model, not %q", c.Driver)
-	case c.Driver != LocalModel && !freeModel.MatchString(c.Driver):
-		return fmt.Errorf("driver %q is neither the scripted model nor opencode/...-free nor %s", c.Driver, LocalModel)
+	case !localModel(c.Driver) && !freeModel.MatchString(c.Driver):
+		return fmt.Errorf("driver %q is neither the scripted model nor opencode/...-free nor a known local model", c.Driver)
 	}
 	return nil
 }

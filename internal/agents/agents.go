@@ -1,6 +1,6 @@
 // Package agents is the only code that builds a command line for an agent. It
 // holds the cost guards of PLAN.md §12.1: an agent runs against a free
-// opencode model, one local model, or the scripted model, and nothing else.
+// opencode model, a local model, or the scripted model, and nothing else.
 package agents
 
 import (
@@ -43,14 +43,16 @@ type Command struct {
 	Env  map[string]string
 }
 
-// LocalModel is the one model outside opencode's own provider that may run. LM
-// Studio serves it on this machine, so it costs nothing either. The id is exact,
-// because LM Studio loads whatever model it is asked for.
-const (
-	LocalModel    = localProvider + "/meta/muse-glimmer"
-	LocalPort     = 1234
-	localProvider = "lmstudio"
-)
+// LocalPort is where LM Studio serves the local models on this machine.
+const LocalPort = 1234
+
+// localModels are the models outside opencode's own provider that may run. They
+// cost nothing either. The ids are exact, because LM Studio loads whatever model
+// it is asked for.
+var localModels = []string{"lmstudio/google/gemma-4-26b-a4b-qat", "lmstudio/meta/muse-glimmer"}
+
+// Local says whether a model is one of the local ones.
+func Local(model string) bool { return slices.Contains(localModels, model) }
 
 const (
 	opencodeBin = "/opt/homebrew/bin/opencode"
@@ -131,8 +133,8 @@ func check(r Run) error {
 		return errors.New("neither a model nor a scripted port is set")
 	case r.Driver.Model != "" && r.Agent != "opencode":
 		return errors.New("this agent runs only against the scripted model")
-	case r.Driver.Model != "" && r.Driver.Model != LocalModel && !freeModel.MatchString(r.Driver.Model):
-		return fmt.Errorf("model %q is neither a free opencode model nor the local one", r.Driver.Model)
+	case r.Driver.Model != "" && !Local(r.Driver.Model) && !freeModel.MatchString(r.Driver.Model):
+		return fmt.Errorf("model %q is neither a free opencode model nor a local one", r.Driver.Model)
 	case r.Driver.Model == "" && (r.Driver.ScriptedPort < 1 || r.Driver.ScriptedPort > 65535):
 		return fmt.Errorf("scripted port %d is not a port", r.Driver.ScriptedPort)
 	}
@@ -209,12 +211,12 @@ func within(path, dir string) bool {
 }
 
 func prepareOpencode(r Run, env map[string]string) (*Command, error) {
-	model, port := r.Driver.Model, 0
-	switch model {
-	case "":
+	model, port, context := r.Driver.Model, 0, 200000
+	switch {
+	case model == "":
 		model, port = "scripted/scripted", r.Driver.ScriptedPort
-	case LocalModel:
-		port = LocalPort
+	case Local(model):
+		port, context = LocalPort, 131072
 	}
 	provider, name, _ := strings.Cut(model, "/")
 	config := map[string]any{
@@ -234,10 +236,6 @@ func prepareOpencode(r Run, env map[string]string) (*Command, error) {
 		"plugins": []any{"-opencode.provider.lmstudio", "-opencode.provider.ollama", "-opencode.provider.vllm"},
 	}
 	if port != 0 {
-		context := 200000
-		if model == LocalModel {
-			context = 131072
-		}
 		config["providers"] = map[string]any{provider: map[string]any{
 			"name":     provider,
 			"package":  "@ai-sdk/openai-compatible",
