@@ -22,7 +22,9 @@ network:
 
 ## Getting a policy
 
-1. Record the agent once on a harmless task in the project. `observe` blocks the sensitive list and
+1. Record the agent once on a harmless task that edits, builds, and tests, with the commands the
+   project uses every day (`make`, a linter, a test server). The draft covers the tools that it saw. A
+   task that only reads code gives a draft that cannot build. `observe` blocks the sensitive list and
    writes outside a few directories, but the agent can read the rest of the disk.
 
    ```
@@ -36,13 +38,15 @@ network:
    ```
 3. Run under it. After a run that did its work, there is nothing to do, whatever was denied. After one
    that did not, the report names a setting, a preset, or the command that suggests rules, in that
-   order of preference.
+   order of preference. `asbx` sees only the exit code. An agent that gave up may also exit with 0.
 
    ```
    asbx run --policy draft/policy.yaml -- opencode run "add a dependency"
    ```
 4. For something that is needed once, put the rule in a file of its own and pass it with `--overlay`.
 5. From time to time, `asbx policy usage` names the rules that no recorded run needed.
+
+Turning on git hooks, `git init`, and `git clone` never work inside; do them outside the sandbox.
 
 Without a recording, begin with `extends: [base]` and the workspace, and let the reports name the
 presets. That takes about five failed runs, because a program stops at the first thing it misses.
