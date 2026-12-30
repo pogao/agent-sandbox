@@ -126,7 +126,8 @@ var checks = []struct {
 	{MovableDeny, Warning, deny("/**/x*/secret"),
 		"filesystem: {read: ['${workspace}/**'], deny: ['${workspace}/*/secret']}"},
 
-	{Platform, Info, mach("com.apple.trustd.agent"), read("/usr/lib/**")},
+	{Platform, Info, mach("com.example.service"), read("/usr/lib/**")},
+	{Platform, Warning, mach("com.apple.trustd.agent"), mach("com.example.service")},
 	{Platform, Warning, mach("com.apple.SecurityServer"), read("/usr/lib/**")},
 	{Platform, Warning, raw("(allow iokit-open)"), read("/usr/lib/**")},
 	{Platform, Error, raw("(allow lsopen)"), raw("(allow iokit-open)")},
@@ -314,7 +315,7 @@ func TestSeverityOfNewRule(t *testing.T) {
 		{"network.allow", "*", Error},
 		{"network.allow", "*.example.com", Warning},
 		{"network.allow", "example.com", None},
-		{"platform.macos.mach_lookup", "com.apple.trustd.agent", Info},
+		{"platform.macos.mach_lookup", "com.apple.trustd.agent", Warning},
 		{"exec.allow", "/bin/ls", None},
 	} {
 		if got := SeverityOf(p, policy.Rule{Section: c.section, Text: c.text}); got != c.want {

@@ -439,6 +439,35 @@ func TestIntegrationAnonymous(t *testing.T) {
 	}
 }
 
+// A refusal that a setting avoids is named with the setting, even though the
+// policy language has no word for what was refused.
+func TestIntegrationKnownCureIsNamed(t *testing.T) {
+	asbx, fake := binaries(t)
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("needs go")
+	}
+	w := newWorld(t, fake)
+	goBin, err := filepath.EvalSymlinks(strings.TrimSpace(string(must(exec.Command("go", "env", "GOROOT").Output()))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for cure, want := range map[string]bool{"": true, "env: {set: {SSL_CERT_FILE: /etc/ssl/cert.pem}}\n": false} {
+		pf := w.policyFile(group{Policy: "version: 0\nextends: [base]\nfilesystem: {write: [\"${workspace}/**\"], read: [/opt/homebrew/**, " + goBin + "/**]}\nnetwork: {allow: [proxy.golang.org]}\n" + cure})
+		_, errOut, _ := w.run(asbx, "run", []string{"--policy", pf}, "/bin/sh", "-c",
+			"GOPATH=$TMPDIR/go GOCACHE=$TMPDIR/cache GOFLAGS=-mod=mod GONOSUMDB='*' "+goBin+"/bin/go list -m -versions github.com/google/uuid")
+		if got := strings.Contains(errOut, "Under env.set, write SSL_CERT_FILE: /etc/ssl/cert.pem"); got != want {
+			t.Errorf("with %q: named = %v, want %v\n%s", cure, got, want, errOut)
+		}
+	}
+}
+
+func must(b []byte, err error) []byte {
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
 // macOS refuses access(2) without a report. This pins down that a refusal can
 // be missing from the trace, which is why the advice is to record a task.
 func TestIntegrationKnownGapSilentRefusal(t *testing.T) {

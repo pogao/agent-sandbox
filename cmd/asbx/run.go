@@ -13,6 +13,7 @@ import (
 
 	"github.com/pogao/agent-sandbox/internal/backend"
 	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/generate"
 	"github.com/pogao/agent-sandbox/internal/netproxy"
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
@@ -79,7 +80,7 @@ func run(args []string) error {
 		return err
 	}
 	reportPaid(proxy)
-	fmt.Fprint(os.Stderr, denialReport(p, t, s.tracePath(), *file, overlays))
+	fmt.Fprint(os.Stderr, denialReport(p, t, s.tracePath(), *file, overlays, generate.Avoidable(doc, t)))
 	if t.ExitCode != 0 {
 		if len(s.withheld) > 0 {
 			fmt.Fprintf(os.Stderr, "asbx: the command failed. %d environment variables were kept from it; asbx trace summary %s names them\n", len(s.withheld), s.tracePath())
@@ -182,7 +183,7 @@ func hashFiles(files []string) string {
 
 // denialReport is the main feedback while writing a policy. It separates what
 // somebody decided from what nobody has decided yet.
-func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays []string) string {
+func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays []string, avoidable []generate.Proposal) string {
 	type group struct {
 		title string
 		lines []string
@@ -241,18 +242,28 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 		}
 	}
 	if settled > 0 {
-		fmt.Fprintf(&b, "asbx: %d denied by a preset, which programs are known to do without\n", settled)
+		fmt.Fprintf(&b, "asbx: %d denied by a preset, which programs are known to do without; asbx trace summary %s names them\n", settled, trace)
 	}
 	if platform > 0 {
 		fmt.Fprintf(&b, "asbx: %d system operations outside the policy language were denied too; most programs do without them\n", platform)
+	}
+	for _, a := range avoidable {
+		name, value, _ := strings.Cut(a.Pattern, "=")
+		fmt.Fprintf(&b, "asbx: one of them has a known cure that grants nothing. Under env.set, write %s: %s\n  This %s.\n", name, value, a.Why)
 	}
 	if len(undecided.lines) > 0 {
 		cmd := "asbx policy suggest --policy " + file
 		for _, o := range overlays {
 			cmd += " --overlay " + o
 		}
-		fmt.Fprintf(&b, "asbx: to see what rules would allow the undecided ones:\n  %s %s\n", cmd, trace)
-	} else if t.ExitCode != 0 {
+		if t.ExitCode == 0 {
+			// Half of what a hasty author accepts was never needed (docs/FINDINGS.md, Q7).
+			b.WriteString("asbx: if the work got done, nothing needed the undecided ones. Leave them denied, or put them under deny to stop hearing of them.\n")
+			fmt.Fprintf(&b, "asbx: if it did not, see what rules would allow them:\n  %s %s\n", cmd, trace)
+		} else {
+			fmt.Fprintf(&b, "asbx: to see what rules would allow the undecided ones:\n  %s %s\n", cmd, trace)
+		}
+	} else if t.ExitCode != 0 && len(avoidable) == 0 {
 		// access(2) is refused without a report, so there may be a reason that no trace shows.
 		fmt.Fprintf(&b, "asbx: nothing here explains why the command failed. A program that checks a file before it opens it leaves no trace of the refusal.\n"+
 			"asbx: record the command once with asbx observe, and give that trace to asbx policy suggest --policy %s\n", file)

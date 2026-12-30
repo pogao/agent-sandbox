@@ -63,7 +63,21 @@ what a file has set.
 extends: [base, toolchain/go, ./team.yaml]
 ```
 
-`base` holds what every process on macOS needs to start. Leave it out only if you know why.
+`base` holds what every process on macOS needs to start: reading the system (`/usr`, `/bin`,
+`/System`, `/private/etc`, and so on), writing `${tmp}` and the terminal, and the usual variables,
+such as `PATH` and `HOME`. Leave it out only if you know why.
+
+| Preset | For |
+|--------|-----|
+| `agent/claude`, `agent/opencode` | What the agent itself needs. Add the host of your model provider |
+| `toolchain/homebrew` | Programs that Homebrew installed. Both agents and most tools |
+| `toolchain/git`, `toolchain/go`, `toolchain/node` | These tools, with their caches and registries |
+| `toolchain/apple` | `/usr/bin/git`, `make`, `cc`, and `python3` |
+
+`asbx policy show --policy FILE --resolved` prints every rule and where it comes from.
+`asbx policy usage --policy FILE TRACE...` says which rules the recorded runs did not need.
+`asbx policy explain --policy FILE KIND TARGET` says which rule decides one access. The kinds are
+`fs.read`, `fs.write`, `net.connect`, `net.listen`, and `proc.exec`.
 
 ### `filesystem.read`, `filesystem.write`, `filesystem.deny`, `filesystem.deny_write`
 
@@ -152,13 +166,14 @@ their own keys.
 ```yaml
 platform:
   macos:
-    mach_lookup: [com.apple.trustd.agent]
+    mach_lookup: [com.example.my-service]
     raw_sbpl: |
       (allow ipc-posix-shm-read-data (ipc-posix-name "apple.shm.notification_center"))
 ```
 
-`com.apple.trustd.agent` lets Go programs and `/usr/bin/curl` check TLS certificates. That service
-can be made to fetch an address named in a certificate, which goes around the proxy.
+Do not list `com.apple.trustd.agent`, although Go programs ask it to check TLS certificates. It can be
+made to fetch an address named in a certificate, which goes around the proxy. For Go 1.27 or later,
+set `SSL_CERT_FILE` instead, as `toolchain/go` does. curl, git, Node, and Python do without it.
 
 ## Path patterns
 
