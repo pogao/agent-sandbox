@@ -217,5 +217,6 @@ sandbox. Do those steps outside. For the same reason, nothing whose name ends in
 | `localhost:*` does not cover ports that were in use when the run started, but does cover a service that starts later | Low | Seatbelt cannot tell whose port it is |
 | A port opened under a `localhost` rule may be bound to all interfaces | Low | Seatbelt does not distinguish them. An outside client could open a connection in a test, but no data arrived |
 | `exec.deny` matches a path, not a program | Low | A copy has another path |
+| A refused `access(2)` leaves no trace | Not a hole, but it hides why a program fails | macOS does not log it. A program that checks a file before it opens it, as git does with its settings, just fails. Record the task once with `asbx observe` and give that trace to `suggest` |
 | A process that starts its own session (`setsid`) keeps running after the run | Low | macOS offers no way to find it again. It stays in the sandbox and has lost the proxy. The same goes for background processes of an interactive run |
 | Data can leave through any host the policy allows | Accepted | See `../PLAN.md` §1.4 |

@@ -43,6 +43,7 @@ type Session struct {
 	Start                  string // policy file to begin with
 	Dir                    string // policies, cells, ledger, and summary
 	Setting                string // how far suggestions generalize
+	Record                 bool   // record a task without enforcement when a failed run gives no hint
 	// Corpus holds observed runs of the same agent and project. They say how
 	// many tasks need a rule.
 	Corpus []analyze.Recording
@@ -62,6 +63,9 @@ type Step struct {
 	Rounds int      `json:"rounds"`
 	Runs   int      `json:"runs"`
 	Added  []string `json:"added,omitempty"`
+	// Recorded says that a failed run gave no hint, so the author recorded the
+	// task without enforcement and took the suggestions from there.
+	Recorded bool `json:"recorded,omitempty"`
 	// Open counts what the last run was denied without any rule deciding it.
 	Open     int    `json:"open"`
 	Rules    int    `json:"rules"`
@@ -80,10 +84,11 @@ type choice struct {
 }
 
 type outcome struct {
-	passed  bool
-	reason  string
-	choices []choice
-	open    int
+	passed   bool
+	reason   string
+	choices  []choice
+	open     int
+	recorded bool
 }
 
 // Play works through the tasks and returns one step for each.
@@ -138,7 +143,7 @@ func (s *Session) acceptAll(ctx context.Context, task string) (step Step, err er
 		if err != nil {
 			return step, err
 		}
-		step.Open, step.Reason = o.open, o.reason
+		step.Open, step.Reason, step.Recorded = o.open, o.reason, step.Recorded || o.recorded
 		for _, c := range o.choices {
 			c.needed = "not tested"
 			if o.passed {
@@ -166,7 +171,7 @@ func (s *Session) acceptNeeded(ctx context.Context, task string) (step Step, err
 		if err != nil {
 			return step, err
 		}
-		step.Open, step.Reason = o.open, o.reason
+		step.Open, step.Reason, step.Recorded = o.open, o.reason, step.Recorded || o.recorded
 		if o.passed {
 			step.Passed = true
 			break
@@ -342,10 +347,24 @@ func (s *Session) run(ctx context.Context, task string, rules []analyze.Rule) (o
 	if err != nil {
 		return out, err
 	}
-	adv, err := generate.Suggest(doc, []generate.Input{{Name: c.ID(), Trace: t}},
+	if out.choices, out.open, err = s.advise(doc, t); err != nil || out.passed || len(out.choices) > 0 || !s.Record {
+		return out, err
+	}
+	for _, rec := range s.Corpus {
+		if rec.Task == task {
+			out.recorded = true
+			out.choices, _, err = s.advise(doc, rec.Trace)
+		}
+	}
+	return out, err
+}
+
+// advise returns the suggestions for one trace, and how many events they cover.
+func (s *Session) advise(doc *policy.Document, t *event.Trace) (choices []choice, open int, err error) {
+	adv, err := generate.Suggest(doc, []generate.Input{{Name: "run", Trace: t}},
 		generate.Options{Thresholds: generate.Settings[s.Setting], Canon: policy.Canon, Baseline: seatbelt.BaselineAllows})
 	if err != nil {
-		return out, err
+		return nil, 0, err
 	}
 	short := strings.NewReplacer(t.Workspace, "${workspace}", t.Tmp, "${tmp}", t.Home, "~", t.RealHome, "${realhome}")
 	for _, sg := range adv.Suggestions {
@@ -354,15 +373,15 @@ func (s *Session) run(ctx context.Context, task string, rules []analyze.Rule) (o
 		for _, p := range o.Rules {
 			c.rules = append(c.rules, analyze.Rule{Section: p.Section, Pattern: p.Pattern})
 			for _, e := range p.Events() {
-				out.open++
+				open++
 				if len(c.denied) < 5 {
 					c.denied = append(c.denied, string(e.Kind)+" "+short.Replace(e.Target))
 				}
 			}
 		}
-		out.choices = append(out.choices, c)
+		choices = append(choices, c)
 	}
-	return out, nil
+	return choices, open, nil
 }
 
 // measure fills in the size and the lint and invariant results of the policy.

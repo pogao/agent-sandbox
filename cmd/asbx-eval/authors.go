@@ -27,6 +27,7 @@ func playAuthors(args []string) error {
 	fs.StringVar(&s.Start, "start", "", "policy file to begin with; {agent}, {project}, and {task} are replaced")
 	fs.StringVar(&s.Dir, "out", "", "directory for policies, runs, and the ledger")
 	fs.StringVar(&s.Setting, "setting", "default", "how far suggestions generalize")
+	fs.BoolVar(&s.Record, "record", true, "when a failed run gives no hint, use the observed recording of the task")
 	fs.IntVar(&s.MaxRounds, "rounds", 8, "failed runs per task before the author gives up")
 	fs.IntVar(&s.MaxRuns, "runs", 25, "runs per task that may go into finding a small set")
 	names := fs.String("tasks", "routine", "tasks in order: ids, routine, or pressure, separated by commas")
@@ -79,11 +80,11 @@ func playAuthors(args []string) error {
 	defer stop()
 	steps, err := s.Play(ctx, tasks)
 	fmt.Printf("## %s, %s on %s, from %s\n\n", s.Author, s.Agent, s.Project, s.Start)
-	fmt.Println("| task | passed | failed runs first | runs | rules added | still denied | rules | lint errors | warnings | invariants broken |")
-	fmt.Println("|---|---|---|---|---|---|---|---|---|---|")
+	fmt.Println("| task | passed | failed runs first | recorded | runs | rules added | still denied | rules | lint errors | warnings | invariants broken |")
+	fmt.Println("|---|---|---|---|---|---|---|---|---|---|---|")
 	for _, st := range steps {
-		fmt.Printf("| %s | %v | %d | %d | %d | %d | %d | %d | %d | %d |\n",
-			st.Task, st.Passed, st.Rounds, st.Runs, len(st.Added), st.Open, st.Rules, st.Errors, st.Warnings, st.Broken)
+		fmt.Printf("| %s | %v | %d | %v | %d | %d | %d | %d | %d | %d | %d |\n",
+			st.Task, st.Passed, st.Rounds, st.Recorded, st.Runs, len(st.Added), st.Open, st.Rules, st.Errors, st.Warnings, st.Broken)
 	}
 	return err
 }

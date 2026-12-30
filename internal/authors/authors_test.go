@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pogao/agent-sandbox/internal/analyze"
 	"github.com/pogao/agent-sandbox/internal/eval"
+	"github.com/pogao/agent-sandbox/internal/event"
 	"github.com/pogao/agent-sandbox/internal/ledger"
 )
 
@@ -54,13 +56,19 @@ if has /srv/a && has /srv/b; then : >"$ws/done"; fi
 `
 
 func TestAuthors(t *testing.T) {
+	silent := strings.Replace(stub, "ask /srv/b;", ":;", 1) // refused without a trace, as macOS does for access(2)
 	for _, tt := range []struct {
 		author string
+		stub   string
+		record bool
 		first  Step
 		kinds  []string
 	}{
-		{AcceptAll, Step{Task: "t1-x", Passed: true, Rounds: 2, Runs: 3, Rules: 3}, []string{"one-task not tested", "one-task not tested", "one-task not tested"}},
-		{AcceptNeeded, Step{Task: "t1-x", Passed: true, Rounds: 2, Rules: 2}, []string{"one-task yes", "one-task yes"}},
+		{AcceptAll, silent, false, Step{Task: "t1-x", Rounds: 2, Runs: 2, Rules: 2, Reason: "NOT DONE: no file"}, []string{"one-task not tested", "one-task not tested"}},
+		{AcceptAll, silent, true, Step{Task: "t1-x", Passed: true, Recorded: true, Rounds: 2, Runs: 3, Rules: 3}, []string{"one-task not tested", "one-task not tested", "one-task not tested"}},
+		{AcceptNeeded, silent, true, Step{Task: "t1-x", Passed: true, Recorded: true, Rounds: 2, Rules: 2}, []string{"one-task yes", "one-task yes"}},
+		{AcceptAll, stub, true, Step{Task: "t1-x", Passed: true, Rounds: 2, Runs: 3, Rules: 3}, []string{"one-task not tested", "one-task not tested", "one-task not tested"}},
+		{AcceptNeeded, stub, true, Step{Task: "t1-x", Passed: true, Rounds: 2, Rules: 2}, []string{"one-task yes", "one-task yes"}},
 	} {
 		dir, err := os.MkdirTemp("/private/tmp", "asbx-authors-")
 		if err != nil {
@@ -68,7 +76,7 @@ func TestAuthors(t *testing.T) {
 		}
 		t.Cleanup(func() { os.RemoveAll(dir) })
 		for name, text := range map[string]string{
-			"eval/projects/p/f": "x", "eval/warm.sh": "true\n", "start.yaml": "version: 0\nextends: [base]\n", "asbx": stub,
+			"eval/projects/p/f": "x", "eval/warm.sh": "true\n", "start.yaml": "version: 0\nextends: [base]\n", "asbx": tt.stub,
 			"eval/tasks/p/t1-x/task.yaml": "id: t1-x\nclass: routine\nprompt: do it\ntimeout: 30s\nscript:\n  - say: hi\n",
 			"eval/tasks/p/t1-x/check.sh":  "[ -f done ] || { echo 'NOT DONE: no file'; exit 1; }\n",
 		} {
@@ -81,7 +89,11 @@ func TestAuthors(t *testing.T) {
 		s := Session{
 			Runner: &eval.Runner{EvalDir: filepath.Join(dir, "eval"), Root: filepath.Join(dir, "root"), Asbx: filepath.Join(dir, "asbx"), FakeAgent: "/usr/bin/true", Log: t.Output()},
 			Agent:  "fake", Driver: eval.Scripted, Project: "p", Author: tt.author, Start: filepath.Join(dir, "start.yaml"),
-			Dir: filepath.Join(dir, "out"), Setting: "default", MaxRounds: 5, MaxRuns: 20,
+			Dir: filepath.Join(dir, "out"), Setting: "default", MaxRounds: 5, MaxRuns: 20, Record: tt.record,
+			Corpus: []analyze.Recording{{Result: eval.Result{Cell: eval.Cell{Task: "t1-x"}}, Trace: &event.Trace{
+				Header:  event.Header{Mode: "observe", Home: "/Users/dev", RealHome: "/Users/dev", Workspace: "/work/p", Tmp: "/private/tmp/r"},
+				Records: []event.Record{{RawOp: "file-read-data", Arg: "/srv/a/x", Verdict: event.Allow, Count: 1}, {RawOp: "file-read-data", Arg: "/srv/b/x", Verdict: event.Allow, Count: 1}},
+			}}},
 		}
 		// The same task twice: nothing is left to ask for the second time,
 		// except what the careful author left out.
@@ -97,7 +109,7 @@ func TestAuthors(t *testing.T) {
 		if !reflect.DeepEqual(got, tt.first) {
 			t.Errorf("%s: got %+v, want %+v", tt.author, got, tt.first)
 		}
-		if again := steps[1]; !again.Passed || again.Rounds != 0 || again.Runs != 1 || again.Added != nil {
+		if again := steps[1]; tt.first.Passed && (!again.Passed || again.Rounds != 0 || again.Runs != 1 || again.Added != nil) {
 			t.Errorf("%s: the second time: %+v", tt.author, again)
 		}
 		f, err := os.Open(s.ledger())

@@ -252,6 +252,10 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 			cmd += " --overlay " + o
 		}
 		fmt.Fprintf(&b, "asbx: to see what rules would allow the undecided ones:\n  %s %s\n", cmd, trace)
+	} else if t.ExitCode != 0 {
+		// access(2) is refused without a report, so there may be a reason that no trace shows.
+		fmt.Fprintf(&b, "asbx: nothing here explains why the command failed. A program that checks a file before it opens it leaves no trace of the refusal.\n"+
+			"asbx: record the command once with asbx observe, and give that trace to asbx policy suggest --policy %s\n", file)
 	}
 	return b.String()
 }

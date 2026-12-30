@@ -439,6 +439,23 @@ func TestIntegrationAnonymous(t *testing.T) {
 	}
 }
 
+// macOS refuses access(2) without a report. This pins down that a refusal can
+// be missing from the trace, which is why the advice is to record a task.
+func TestIntegrationKnownGapSilentRefusal(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	w.setup(group{Setup: []string{"write $OUT/file x"}})
+	file := w.root + "/out/file"
+	check := `use POSIX; print POSIX::access($ARGV[0], &POSIX::R_OK) ? "readable" : "refused"`
+	out, _, tr := w.run(asbx, "run", []string{"--policy", w.policyFile(group{Policy: ordinary})}, "/usr/bin/perl", "-e", check, file)
+	if out != "refused" {
+		t.Fatalf("got %q, want refused", out)
+	}
+	if _, ok := find(tr, event.FSRead, file); ok {
+		t.Error("the refusal is in the trace: the gap is closed, so update docs/policy-reference.md and the advice in asbx run")
+	}
+}
+
 // A process that starts a session of its own cannot be found again, so it
 // outlives the run. This pins down that it at least stays in the sandbox.
 func TestIntegrationKnownGapDetachedProcess(t *testing.T) {
