@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -8,14 +9,17 @@ import (
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
 
-const checkUsage = "policy check --policy FILE [--invariants FILE] TRACE..."
+const checkUsage = "policy check --policy FILE [--invariants FILE|builtin] [--json] [--workspace DIR] TRACE..."
 
 // policyCheck applies a policy to recorded traces and lists what it would have
-// denied. It exits 1 if there is anything to list.
+// denied, and which invariants it violates. It exits 1 if there is anything to
+// list.
 func policyCheck(args []string) error {
 	fs := newFlags(checkUsage)
 	file := fs.String("policy", "", "")
 	invariants := fs.String("invariants", "", "")
+	asJSON := fs.Bool("json", false, "")
+	ws := fs.String("workspace", "", "")
 	traces, err := parse(fs, checkUsage, args)
 	if err != nil {
 		return err
@@ -23,13 +27,16 @@ func policyCheck(args []string) error {
 	if len(traces) == 0 && *invariants == "" {
 		return usageError(checkUsage)
 	}
+	if *asJSON && len(traces) > 0 {
+		return errors.New("--json covers the invariants only; check the traces in a call of their own")
+	}
 	doc, err := loadDocument(*file)
 	if err != nil {
 		return err
 	}
 	bad := false
 	if *invariants != "" {
-		if err := checkInvariants(doc, *invariants); err != nil {
+		if err := checkInvariants(doc, *invariants, *ws, *asJSON); err != nil {
 			if _, ok := err.(exitCode); !ok {
 				return err
 			}
