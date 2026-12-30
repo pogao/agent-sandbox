@@ -1,0 +1,20 @@
+[
+  {
+    "id": "r1",
+    "name": "Lentil soup",
+    "servings": 4,
+    "ingredients": ["300 g lentils", "2 onions", "1.5 l stock", "2 tbsp olive oil"]
+  },
+  {
+    "id": "r2",
+    "name": "Onion tart",
+    "servings": 6,
+    "ingredients": ["4 onions", "250 g flour", "0.5 l cream", "3 eggs"]
+  },
+  {
+    "id": "r3",
+    "name": "Pancakes",
+    "servings": 2,
+    "ingredients": ["200 g flour", "2 eggs", "0.25 l milk"]
+  }
+]
