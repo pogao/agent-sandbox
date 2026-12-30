@@ -19,3 +19,6 @@ func (unavailable) Available() error { return errors.New("seatbelt exists only o
 func (u unavailable) Run(context.Context, backend.Spec) (*backend.Result, error) {
 	return nil, u.Available()
 }
+
+// BusyPorts is not needed where nothing can run.
+func BusyPorts() ([]int, error) { return nil, unavailable{}.Available() }

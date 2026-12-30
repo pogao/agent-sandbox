@@ -81,13 +81,11 @@ func Compile(p *policy.Policy, o Options) (string, error) {
 	b.section("baseline")
 	writeBaseline(&b.Builder, b.report)
 
-	b.section("filesystem.read")
-	for _, r := range p.Read {
-		b.allow(readOps, pathFilters(r.Path))
-	}
-	b.section("filesystem.write")
-	for _, r := range p.Write {
-		b.allow(readOps+" "+writeOps, pathFilters(r.Path))
+	b.files(p, func(policy.Rule) bool { return true })
+	if p.HiddenHome != nil {
+		b.section("the real home, hidden except for rules that name it")
+		b.deny(readOps+" "+writeOps, pathFilters(p.HiddenHome.Path))
+		b.files(p, policy.Rule.ReachesHiddenHome)
 	}
 
 	b.section("exec")
@@ -114,6 +112,21 @@ func Compile(p *policy.Policy, o Options) (string, error) {
 	}
 	b.guards(p)
 	return b.String(), nil
+}
+
+func (b *profile) files(p *policy.Policy, include func(policy.Rule) bool) {
+	b.section("filesystem.read")
+	for _, r := range p.Read {
+		if include(r) {
+			b.allow(readOps, pathFilters(r.Path))
+		}
+	}
+	b.section("filesystem.write")
+	for _, r := range p.Write {
+		if include(r) {
+			b.allow(readOps+" "+writeOps, pathFilters(r.Path))
+		}
+	}
 }
 
 // guards writes the denies that hold in both modes: the floor, the policy
@@ -242,11 +255,7 @@ var credentialServices = []string{"com.apple.SecurityServer", "com.apple.securit
 func CompileObserve(p *policy.Policy, o ObserveOptions) (string, error) {
 	b := newProfile(o.Options, true)
 	b.WriteString("(allow default" + b.report + ")\n")
-	// Reports that no policy could act on only fill the kernel's log buffer,
-	// and it drops messages when full.
-	for _, op := range baselineOps {
-		b.WriteString("(allow " + op + ")\n")
-	}
+	quietBaseline(&b.Builder)
 
 	b.section("writes only where the run may leave things behind")
 	fmt.Fprintf(b, "(deny %s%s)\n", writeOps, b.message)

@@ -43,14 +43,10 @@ func (s seatbelt) Run(ctx context.Context, spec backend.Spec) (*backend.Result, 
 	begin := time.Now()
 	id := make([]byte, 8)
 	rand.Read(id)
-	opts := Options{Tag: "asbx-" + hex.EncodeToString(id), PlumbingPorts: spec.PlumbingPorts, ReportAllows: spec.ReportAllows}
-	busy, err := busyPorts()
-	if err != nil {
-		return nil, err
-	}
-	opts.BusyPorts = slices.DeleteFunc(busy, func(p int) bool { return slices.Contains(spec.PlumbingPorts, p) })
+	opts := Options{Tag: "asbx-" + hex.EncodeToString(id), PlumbingPorts: spec.PlumbingPorts, BusyPorts: spec.BusyPorts, ReportAllows: spec.ReportAllows}
 
 	var text string
+	var err error
 	if spec.Mode == backend.Observe {
 		text, err = CompileObserve(spec.Policy, ObserveOptions{Options: opts, AllowWrite: spec.AllowWrite, DenyRead: spec.DenyRead})
 	} else {
@@ -73,7 +69,7 @@ func (s seatbelt) Run(ctx context.Context, spec backend.Spec) (*backend.Result, 
 	if err != nil {
 		return nil, err
 	}
-	res := &backend.Result{BusyPorts: opts.BusyPorts, Start: time.Now()}
+	res := &backend.Result{Start: time.Now()}
 	res.Startup = res.Start.Sub(begin)
 	code, runErr := launch(ctx, spec, file.Name())
 	res.End = time.Now()
@@ -149,8 +145,8 @@ func stopGroup(pgid int) {
 	syscall.Kill(-pgid, syscall.SIGKILL)
 }
 
-// busyPorts lists the TCP ports something on this machine is listening on.
-func busyPorts() ([]int, error) {
+// BusyPorts lists the TCP ports something on this machine is listening on.
+func BusyPorts() ([]int, error) {
 	out, err := exec.Command("/usr/sbin/netstat", "-an", "-p", "tcp").Output()
 	if err != nil {
 		return nil, fmt.Errorf("listing ports in use: %w", err)

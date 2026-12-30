@@ -31,10 +31,17 @@ var baselineMach = []string{
 // baselineIoctl are the devices that accept control calls.
 var baselineIoctl = []string{`(literal "/dev/dtracehelper")`, `(literal "/dev/null")`, `(literal "/dev/tty")`, `(literal "/dev/ptmx")`, `(regex "^/dev/ttys[0-9]*$")`}
 
-func writeBaseline(b *strings.Builder, report string) {
+// quietBaseline allows the operations no policy could act on, and does not
+// report them even when allows are reported: they would only fill the kernel's
+// log buffer, and it drops messages when full.
+func quietBaseline(b *strings.Builder) {
 	for _, op := range baselineOps {
-		b.WriteString("(allow " + op + report + ")\n")
+		b.WriteString("(allow " + op + ")\n")
 	}
+}
+
+func writeBaseline(b *strings.Builder, report string) {
+	quietBaseline(b)
 	for _, op := range baselineSelf {
 		b.WriteString("(allow " + op + " (target same-sandbox)" + report + ")\n")
 	}

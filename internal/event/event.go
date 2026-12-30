@@ -200,6 +200,12 @@ func (t *Trace) deriveNet(e *Event, r Record, listened map[int]bool) {
 	e.Target = host + ":" + strconv.Itoa(port)
 }
 
+// ProxyEvent is the event for a host the proxy was asked to connect to.
+func ProxyEvent(target string, busyPorts []int) Event {
+	t := Trace{Header: Header{BusyPorts: busyPorts}}
+	return t.derive(Record{RawOp: OpProxyConnect, Arg: target, Verdict: Allow, Count: 1}, nil)
+}
+
 func (t *Trace) busyThroughProxy(target string) bool {
 	host, port, err := net.SplitHostPort(target)
 	if err != nil {

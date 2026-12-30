@@ -40,6 +40,9 @@ type Spec struct {
 	// PlumbingPorts are loopback ports always reachable: the proxy, and the
 	// scripted model when there is one.
 	PlumbingPorts []int
+	// BusyPorts are loopback ports other programs already listen on. The run
+	// must not reach them through a rule for "ports the run opened".
+	BusyPorts []int
 	// ReportAllows records allowed operations in enforce mode too.
 	ReportAllows bool
 
@@ -51,7 +54,6 @@ type Spec struct {
 type Result struct {
 	ExitCode   int
 	Records    []event.Record
-	BusyPorts  []int // loopback ports in use before the run
 	Start, End time.Time
 	// Startup is the delay before the command started.
 	Startup time.Duration

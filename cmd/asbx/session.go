@@ -5,6 +5,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -35,6 +37,7 @@ type session struct {
 	argv   []string
 	ports  []int
 	labelM map[string]string
+	busy   []int // loopback ports other programs use; set before the run starts
 	// ownTmp is set when this session created the temp directory.
 	ownTmp bool
 }
@@ -205,10 +208,15 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 	}
 	defer proxy.Close()
 	ports := append([]int{proxy.Port()}, s.ports...)
+	busy, err := seatbelt.BusyPorts()
+	if err != nil {
+		return nil, nil, err
+	}
+	s.busy = slices.DeleteFunc(busy, func(p int) bool { return slices.Contains(ports, p) })
 	list, names := envList(runtimeEnv(env, s.dirs, proxy.Port()))
 	res, err := be.Run(context.Background(), backend.Spec{
 		Mode: mode, Argv: s.argv, Dir: s.dirs.Workspace, Env: list, Policy: p,
-		AllowWrite: s.writable(), DenyRead: denyRead, PlumbingPorts: ports, ReportAllows: reportAllows,
+		AllowWrite: s.writable(), DenyRead: denyRead, PlumbingPorts: ports, BusyPorts: s.busy, ReportAllows: reportAllows,
 		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
 	})
 	if err != nil {
@@ -219,7 +227,7 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 			Mode: string(mode), Backend: be.Name(), OS: osVersion(), Commit: commit(),
 			Executable: s.argv[0], Agent: s.agent, AgentVersion: s.agentVersion, Driver: s.driver, Labels: s.labelM,
 			Home: s.dirs.Home, RealHome: s.dirs.RealHome, Workspace: s.dirs.Workspace, Tmp: s.dirs.Tmp,
-			PolicyHash: policyHash, EnvNames: names, PlumbingPorts: ports, BusyPorts: res.BusyPorts,
+			PolicyHash: policyHash, EnvNames: names, PlumbingPorts: ports, BusyPorts: s.busy,
 			Start: res.Start, End: res.End, ExitCode: res.ExitCode,
 			Heartbeats: res.Heartbeats, HeartbeatsLost: res.HeartbeatsLost, Incomplete: res.Incomplete,
 		},
@@ -271,4 +279,15 @@ func reportPaid(proxy *netproxy.Proxy) {
 		slices.Sort(paid)
 		fmt.Fprintf(os.Stderr, "asbx: REFUSED %d attempts to reach paid model hosts: %s\n", len(paid), strings.Join(slices.Compact(paid), ", "))
 	}
+}
+
+// isLocalTarget reports a "host:port" that names an address or loopback
+// itself, rather than a name that has to be looked up.
+func isLocalTarget(target string) bool {
+	host, _, err := net.SplitHostPort(target)
+	if err != nil {
+		return false
+	}
+	_, err = netip.ParseAddr(host)
+	return err == nil || host == "localhost" || strings.HasSuffix(host, ".localhost")
 }
