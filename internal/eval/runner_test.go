@@ -287,16 +287,16 @@ func TestProviderTrouble(t *testing.T) {
 }
 
 func TestAsbxArgs(t *testing.T) {
-	d := &rundir{ws: "/r/ws", home: "/r/home"}
+	d := &rundir{ws: "/r/ws", home: "/r/home", tmp: "/r/tmp"}
 	c := Cell{Agent: "opencode", Driver: Scripted, Project: "p", Task: "t1-x", Mode: Observe, Repeat: 2}
-	want := "observe --workspace /r/ws --allow-write /r/home --out /o --agent opencode --driver scripted " +
+	want := "observe --workspace /r/ws --allow-write /r/home --tmp /r/tmp --out /o --agent opencode --driver scripted " +
 		"--label project=p --label task=t1-x --label repeat=2 --plumbing-port 4711 -- agent -x"
 	if got := strings.Join(asbxArgs(Job{Cell: c}, d, "/o", 4711, []string{"agent", "-x"}), " "); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 	c.Mode, c.Arm = Enforce, "accept-all"
 	got := asbxArgs(Job{Cell: c, Policy: "p.yaml", Overlays: []string{"a", "b"}}, d, "/o", 0, []string{"agent"})
-	want = "run --policy p.yaml --overlay a --overlay b --workspace /r/ws --out /o"
+	want = "run --policy p.yaml --overlay a --overlay b --workspace /r/ws --tmp /r/tmp --out /o"
 	if !strings.HasPrefix(strings.Join(got, " "), want) || slices.Contains(got, "--allow-write") || !slices.Contains(got, "arm=accept-all") {
 		t.Errorf("got %s", got)
 	}

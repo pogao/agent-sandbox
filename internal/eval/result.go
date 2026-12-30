@@ -31,9 +31,11 @@ type Result struct {
 	// ScriptDone says whether the scripted model got to the end of its script.
 	ScriptDone *bool `json:"script_done,omitempty"`
 	// Cost is what a hosted model reported. Null if it reported nothing.
-	Cost     *float64 `json:"cost"`
-	Trace    string   `json:"trace,omitempty"` // relative to the output directory
-	Attempts int      `json:"attempts"`
+	Cost  *float64 `json:"cost"`
+	Trace string   `json:"trace,omitempty"` // relative to the output directory
+	// Incomplete says why the trace may lack records. Empty if it does not.
+	Incomplete string `json:"incomplete,omitempty"`
+	Attempts   int    `json:"attempts"`
 }
 
 // Finished says whether the cell is never run again. A cell that could not run

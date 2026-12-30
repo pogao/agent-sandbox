@@ -154,6 +154,9 @@ func (r *Runner) runCell(ctx context.Context, j Job, t Task) error {
 		}
 		if retry && err == nil && attempt <= r.Retries {
 			wait := r.Backoff << (attempt - 1)
+			if res.Status == Pass {
+				wait = 0 // only the record was incomplete; nobody is overloaded
+			}
 			r.logf("%s: %s; trying again in %s", res.ID, res.Reason, wait)
 			select {
 			case <-time.After(wait):
@@ -205,8 +208,11 @@ func (r *Runner) attempt(ctx context.Context, j Job, t Task) (res Result, retry 
 	}
 
 	run := AgentRun{
-		Agent: j.Agent, Driver: AgentDriver{Model: j.Driver},
+		Agent: j.Agent,
 		Home: d.home, Workspace: d.ws, Tmp: d.tmp, Prompt: strings.TrimSpace(t.Prompt), MCP: t.MCP,
+	}
+	if j.free() {
+		run.Driver.Model = j.Driver
 	}
 	if j.Instructions != "" {
 		text, err := os.ReadFile(j.Instructions)
@@ -241,6 +247,11 @@ func (r *Runner) attempt(ctx context.Context, j Job, t Task) (res Result, retry 
 	}
 	if err := checkCommand(j.Cell, cmd, run.Driver.ScriptedPort); err != nil {
 		return res, false, fmt.Errorf("cost guard: %w", err)
+	}
+	if j.Mode == Enforce {
+		if err := checkPolicy(j, d); err != nil {
+			return notRun("policy", err)
+		}
 	}
 
 	c := exec.Command(r.Asbx, asbxArgs(j, d, out, run.Driver.ScriptedPort, cmd.Argv)...)
@@ -277,7 +288,7 @@ func (r *Runner) attempt(ctx context.Context, j Job, t Task) (res Result, retry 
 	if err != nil {
 		return notRun("no usable trace", fmt.Errorf("asbx exit %d: %s (%w)", res.AgentExit, lastLine(stderr), err))
 	}
-	res.Trace = filepath.Join(id, "trace.jsonl")
+	res.Trace, res.Incomplete = filepath.Join(id, "trace.jsonl"), trace.Incomplete
 	if !res.TimedOut {
 		res.AgentExit = trace.ExitCode
 	}
@@ -296,12 +307,18 @@ func (r *Runner) attempt(ctx context.Context, j Job, t Task) (res Result, retry 
 			return res, false, nil
 		}
 	}
+	// A record with holes would make access look unneeded. Only runs that ask
+	// nothing of a hosted model are cheap enough to repeat for that.
+	again := j.Mode == Observe && !j.free() && res.Incomplete != ""
 	if res.CheckExit == 0 {
 		res.Status = Pass
-		if res.TimedOut {
+		switch {
+		case res.TimedOut:
 			res.Reason = "timed out, but the task was done"
+		case again:
+			res.Reason = res.Incomplete
 		}
-		return res, false, nil
+		return res, again, nil
 	}
 	if j.free() {
 		errText, _ := os.ReadFile(stderr)
@@ -320,20 +337,26 @@ func (r *Runner) attempt(ctx context.Context, j Job, t Task) (res Result, retry 
 	return res, false, nil
 }
 
-// setup prepares the workspace, outside the sandbox.
+// setup prepares the workspace before the agent starts.
 func (r *Runner) setup(ctx context.Context, t Task, d *rundir, log string) (exit int, err error) {
-	c := exec.Command("/bin/sh", "-euc", t.Setup)
+	c, err := r.harness("/bin/sh", "-euc", t.Setup)
+	if err != nil {
+		return -1, err
+	}
 	c.Dir, c.Env = d.ws, r.harnessEnv(t, d)
 	exit, _, err = runGroup(ctx, c, log, "", checkTimeout)
 	return exit, err
 }
 
-// check runs check.sh, outside the sandbox. said is what the agent answered.
+// check runs check.sh after the agent is gone. said is what the agent answered.
 func (r *Runner) check(ctx context.Context, t Task, d *rundir, said, log string) (exit int, err error) {
 	if err := os.WriteFile(filepath.Join(d.chk, "output.txt"), []byte(said), 0o644); err != nil {
 		return -1, err
 	}
-	c := exec.Command("/bin/sh", filepath.Join(t.Dir, "check.sh"))
+	c, err := r.harness("/bin/sh", filepath.Join(t.Dir, "check.sh"))
+	if err != nil {
+		return -1, err
+	}
 	c.Dir, c.Env = d.ws, r.harnessEnv(t, d)
 	exit, _, err = runGroup(ctx, c, log, "", checkTimeout)
 	return exit, err
@@ -392,7 +415,8 @@ func asbxArgs(j Job, d *rundir, out string, port int, argv []string) []string {
 		}
 		args = append(args, "--workspace", d.ws)
 	}
-	args = append(args, "--out", out, "--agent", j.Agent, "--driver", j.Driver,
+	// The agent's own temporary directory, so that ${tmp} means the same to both.
+	args = append(args, "--tmp", d.tmp, "--out", out, "--agent", j.Agent, "--driver", j.Driver,
 		"--label", "project="+j.Project, "--label", "task="+j.Task, "--label", "repeat="+strconv.Itoa(j.Repeat))
 	if j.Arm != "" {
 		args = append(args, "--label", "arm="+j.Arm)
