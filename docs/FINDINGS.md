@@ -485,8 +485,8 @@ port rules, and nested sandboxes, all described below.
    therefore not in the baseline. `SSL_CERT_FILE` makes Go do without it. `/usr/bin/curl`, git over
    HTTPS, Node, and Python 3 worked without it under the final presets. The spike had listed curl
    among the programs that need it. That was wrong.
-9. **Some refusals leave no report at all.** A refused `access(2)` fails and is not logged, so
-   neither a recording nor an enforced run can name the file.
+9. **Some refusals leave no report at all.** A refused `access(2)` fails and is not logged. A
+   recording helps, because it allows the access and the read that follows is reported.
 
 ### What the agents do that a policy author would not expect
 

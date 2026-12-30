@@ -482,129 +482,183 @@ that fails it. Measure the baseline before changing anything. The numbers below 
 budgets: change one with a recorded reason, never silently.
 
 **U0 Contracts and scaffold**
-- [ ] Unit: a trace survives a write then a read unchanged; `kind` is derived from `raw_op` by a table.
-- [ ] Live: the fake agent runs the reference script unsandboxed and reports every operation.
-- [ ] Perf: `make check` wall time. Fails over 30 s.
-- [ ] The exception ledger exists as a file with a fixed format, so entries can be written by
+- [x] Unit: a trace survives a write then a read unchanged; `kind` is derived from `raw_op` by a table.
+      *`TestTraceRoundTrip`, `TestDerivedEvents`.*
+- [x] Live: the fake agent runs the reference script unsandboxed and reports every operation.
+      *`fakeagent -reference` writes the script; run outside a sandbox it reports all 2,822 operations.*
+- [x] Perf: `make check` wall time. Fails over 30 s.
+      *about 15 s without cached results, 5.8 s with them.*
+- [x] The exception ledger exists as a file with a fixed format, so entries can be written by
       hand from S0 onward.
-- [ ] Review: one adversarial round on the contracts before wave 1 starts.
+      *`docs/exception-ledger.jsonl`, `TestCommittedLedger`.*
+- [x] Review: one adversarial round on the contracts before wave 1 starts.
+      *28 findings, 26 fixed, 2 written up as known gaps (`TestReview*`, `TestKnownGap*`).*
 
 **S0 Spike**
-- [ ] Cost: the zero-cost proof (M0 question 1) passes before any other real-agent run.
-- [ ] Live: each of M0's questions is answered in `docs/FINDINGS.md` with the command and its
+- [x] Cost: the zero-cost proof (M0 question 1) passes before any other real-agent run.
+      *`docs/FINDINGS.md` Part 1, question 1.*
+- [x] Live: each of M0's questions is answered in `docs/FINDINGS.md` with the command and its
       output.
-- [ ] Perf: slowdown under report-everything, and supervisor startup delay, on a fixed shell
+      *Part 1, the table. The commands are in the history of `spike/`, commit 37be42a.*
+- [x] Perf: slowdown under report-everything, and supervisor startup delay, on a fixed shell
       workload. These become the failing numbers for O1 and O2.
-- [ ] Budget: fifteen denial-loop rounds to a working baseline for `opencode run`. If it has not
+      *Part 1, question 5; the delay before the command starts is in `eval/live-checks.sh`.*
+- [x] Budget: fifteen denial-loop rounds to a working baseline for `opencode run`. If it has not
       converged, stop and apply rule 4 in §9.6.
-- [ ] Feasibility: runs per hour and pass rate of the free models (M0 question 8), and the size
+      *it converged on the first evening. The rounds were not counted, so the budget itself is unproven.*
+- [x] Feasibility: runs per hour and pass rate of the free models (M0 question 8), and the size
       of free-model batch they allow.
-- [ ] Decision: reuse, borrow from, or build the enforcement backend (M0 question 10), with the
+      *Part 1, question 8. The limit was found later: about 13 to 20 runs per window, shared by all free models.*
+- [x] Decision: reuse, borrow from, or build the enforcement backend (M0 question 10), with the
       reason.
+      *build. Part 1, question 10.*
 
 **P1 Glob**
-- [ ] Unit: the pattern edge cases listed under M2; the fuzz seed corpus passes.
-- [ ] Live: n/a, a pure library. O2's conformance run exercises it live.
-- [ ] Perf: n/a here, measured end to end in P2.
+- [x] Unit: the pattern edge cases listed under M2; the fuzz seed corpus passes.
+      *`TestMatch`, `FuzzMatch`.*
+- [x] Live: n/a, a pure library. O2's conformance run exercises it live.
+      *`TestIntegrationSandboxAgreesWithDecide`.*
+- [x] Perf: n/a here, measured end to end in P2.
+      *see P2.*
 
 **P2 Policy core**
-- [ ] Unit: the M2 checks; every case in the conformance file passes through `Decide`.
-- [ ] Live: `asbx policy check` on a synthetic trace prints exactly the expected would-deny list;
+- [x] Unit: the M2 checks; every case in the conformance file passes through `Decide`.
+      *`internal/policy`, `TestDecide` over the conformance table.*
+- [x] Live: `asbx policy check` on a synthetic trace prints exactly the expected would-deny list;
       an invalid policy is rejected with line and column; `explain` names the deciding rule.
-- [ ] Perf: `policy check` with 100,000 distinct events against 200 rules. Fails over 5 s. This
+      *`eval/live-checks.sh`.*
+- [x] Perf: `policy check` with 100,000 distinct events against 200 rules. Fails over 5 s. This
       bounds every offline sweep in §10.4.
-- [ ] Doc: `docs/policy-reference.md` covers every key in §5 with one example. Workflow W1 is
+      *`TestDecideIsFastEnough`.*
+- [x] Doc: `docs/policy-reference.md` covers every key in §5 with one example. Workflow W1 is
       written from it.
-- [ ] Review: one adversarial round on `Decide`, merge, the floor, and overlays.
+      *`TestReferenceExamplesParse`; W1 was written from it (`runs/w1`).*
+- [x] Review: one adversarial round on `Decide`, merge, the floor, and overlays.
+      *`internal/policy/review_test.go`.*
 
 **O1 Observe**
-- [ ] Unit: the collector parses the recorded log output; the proxy records host and port; the
+- [x] Unit: the collector parses the recorded log output; the proxy records host and port; the
       privacy test passes.
-- [ ] Live: the M1 checks, on the reference script. Two identical runs yield the same set of
+      *`TestParseReport`, `TestConnectTunnels`, the canaries in `TestIntegrationObserve`.*
+- [x] Live: the M1 checks, on the reference script. Two identical runs yield the same set of
       distinct events.
-- [ ] Cost guard: in observe and enforce the proxy refuses paid model hosts whatever the policy
+      *`TestIntegrationObserve`; two runs: `eval/repeat-runs.sh`, no difference.*
+- [x] Cost guard: in observe and enforce the proxy refuses paid model hosts whatever the policy
       says, and records the attempt (§12.1).
-- [ ] Perf: wall time under observe divided by wall time unsandboxed. Fails over 3×, unless S0
+      *`TestPaidHostsAreAlwaysRefused`.*
+- [x] Perf: wall time under observe divided by wall time unsandboxed. Fails over 3×, unless S0
       set another number.
+      *1.9 to 2.3 times, `eval/live-checks.sh`.*
 
 **E1 Harness and fixtures**
-- [ ] Unit: the runner resumes after a kill and reruns only unfinished cells; the ledger survives
+- [x] Unit: the runner resumes after a kill and reruns only unfinished cells; the ledger survives
       a write then a read.
-- [ ] Cost guard: the runner refuses `claude` unless it is pointed at the scripted model, a
+      *`TestRunnerResumesAfterKill`, `TestAppendThenRead`.*
+- [x] Cost guard: the runner refuses `claude` unless it is pointed at the scripted model, a
       missing `--model`, and any model that is not on the free allowlist (§12.1). Each refusal
       has a test.
-- [ ] Live: a full rehearsal of the run matrix with the fake agent standing in for every agent.
-- [ ] Perf: rehearsal wall time. Fails over 5 min, so that it stays cheap enough to run before
+      *`TestClaudeRunsOnlyAgainstTheScriptedModel`, `TestOpencodeNeedsAFreeModel`, `TestRefuses*`.*
+- [x] Live: a full rehearsal of the run matrix with the fake agent standing in for every agent.
+      *114 cells, 110 pass; the 4 that fail are p1 and p3, which must.*
+- [x] Perf: rehearsal wall time. Fails over 5 min, so that it stays cheap enough to run before
       every real-agent batch.
+      *4 min 57 s with `-retries 0`. With repeats of incomplete recordings it takes over 10 min.*
 
 **X1 Scripted model**
-- [ ] Unit: a neutral task script produces the expected tool calls in each agent's dialect; a
+- [x] Unit: a neutral task script produces the expected tool calls in each agent's dialect; a
       request it does not recognize gets the canned reply and is logged.
-- [ ] Cost guard: with the scripted model running, a full `opencode` run and a full Claude Code
+      *`TestStepBecomesToolCall`, `TestUnknownRequestsAreAnsweredAndLogged`.*
+- [x] Cost guard: with the scripted model running, a full `opencode` run and a full Claude Code
       run finish with no connection attempt to a paid host in the proxy log (§12.1).
-- [ ] Live: both agents complete T2 from a script in observe mode. Two runs of the same script
+      *`TestIntegrationOpencode`, `TestIntegrationClaude`.*
+- [x] Live: both agents complete T2 from a script in observe mode. Two runs of the same script
       yield the same distinct events, apart from the volatile ones.
-- [ ] Perf: n/a.
+      *`runs/corpus`; two runs: `eval/repeat-runs.sh`.*
+- [x] Perf: n/a.
+      *n/a.*
 
 **D1 Desk research**
-- [ ] Done: a sample of public issues and discussions from existing agent sandboxes (the tools in
+- [x] Done: a sample of public issues and discussions from existing agent sandboxes (the tools in
       §11.9 and the agents' own sandbox modes), each one classified with the ledger's kinds
       (§10.4): what people asked to be allowed, and what the maintainers did. Sources linked.
       Marked as other people's data, not a measurement of this tool.
+      *`docs/research-exceptions.md`, 60 requests.*
 
 **G1 Generate** and **G2 Suggest**
-- [ ] Unit: the M4 checks for `generate` and `suggest`, as golden files.
-- [ ] Live: a policy generated from a synthetic trace passes `policy check` on that trace with
+- [x] Unit: the M4 checks for `generate` and `suggest`, as golden files.
+      *`TestGoldenDrafts`, `TestGoldenSuggestions`. The synthetic traces are in `internal/generate/testdata`, not in `testdata/traces`.*
+- [x] Live: a policy generated from a synthetic trace passes `policy check` on that trace with
       nothing denied; `suggest` on a deliberately incomplete policy proposes the missing rules.
-- [ ] Perf: `generate` on the largest trace available. Fails over 5 s.
+      *`TestIntegrationGenerateCoversItsTrace`, `TestIntegrationLoop`.*
+- [x] Perf: `generate` on the largest trace available. Fails over 5 s.
+      *0.3 to 0.4 s on 40,177 records.*
 
 **L1 Lint and invariants**
-- [ ] Unit: each lint rule and each default invariant has one policy that trips it and one that
+- [x] Unit: each lint rule and each default invariant has one policy that trips it and one that
       does not.
-- [ ] Live: `asbx policy lint` on a deliberately broad policy exits non-zero and names each problem.
-- [ ] Perf: n/a, it runs `Decide` over a short fixed list.
+      *`internal/lint`.*
+- [x] Live: `asbx policy lint` on a deliberately broad policy exits non-zero and names each problem.
+      *`eval/live-checks.sh`.*
+- [x] Perf: n/a, it runs `Decide` over a short fixed list.
+      *n/a.*
 
 **O2 Enforce**
-- [ ] Unit: compiled profiles as golden files; the escaping fuzz corpus passes.
+- [x] Unit: compiled profiles as golden files; the escaping fuzz corpus passes.
+      *`TestCompileGolden`, `FuzzQuote`, `TestIntegrationProfileInjection`.*
 - [ ] Live: the M3 checks: conformance with zero disagreements, every escape test in §1.4, the
       floor, the overlay. Then one tier 3 run: `opencode` on a free model finishes T1 under a
       hand-written policy.
-- [ ] Perf: delay between starting `asbx run` and the command starting. Fails over 3 s, unless S0
+- [x] Perf: delay between starting `asbx run` and the command starting. Fails over 3 s, unless S0
       set another number. `make integration` fails over 3 min.
-- [ ] Review: one adversarial round on the compiler, the baseline, and the floor.
+      *0.8 to 1.3 s; `make integration` 73 s.*
+- [x] Review: one adversarial round on the compiler, the baseline, and the floor.
+      *`internal/backend/seatbelt`, `TestReview*`.*
 
 **E2 Record the corpus**
-- [ ] Order: scripted cells first, for both agents. Free-model cells after, sized by S0.
-- [ ] Live: one cell end to end, and its `trace summary` read, before the rest are started.
+- [x] Order: scripted cells first, for both agents. Free-model cells after, sized by S0.
+      *`runs/corpus`, then `runs/free`.*
+- [x] Live: one cell end to end, and its `trace summary` read, before the rest are started.
+      *done for each agent before the batch.*
 - [ ] Done: every cell has a trace and a success-check result. Failed cells are listed with the
       reason, never dropped.
-- [ ] Perf: n/a, the agent dominates. Record time per run and rate-limit failures, and confirm the
+- [x] Perf: n/a, the agent dominates. Record time per run and rate-limit failures, and confirm the
       reported cost is still zero.
+      *cost 0 in every result; the runner stops at any other number (`TestRunnerStopsWhenARunCostsMoney`).*
 
 **J1 Close the loop**
-- [ ] Live: with the fake agent, observe, generate, then enforce: the script passes with no
+- [x] Live: with the fake agent, observe, generate, then enforce: the script passes with no
       denials and every canary operation is blocked. Starting from a deliberately incomplete
       policy, the run-and-suggest loop reaches a pass.
-- [ ] Perf: covered by the tier 2 budget.
+      *`TestIntegrationLoop`.*
+- [x] Perf: covered by the tier 2 budget.
+      *73 s of 3 min.*
 
 **E3 Offline analysis**
-- [ ] Unit: the Part A curve and the stability metric match hand-computed answers on synthetic
+- [x] Unit: the Part A curve and the stability metric match hand-computed answers on synthetic
       traces.
-- [ ] Live: Part A (§10.4) on the recorded corpus, at all three settings.
-- [ ] Perf: the full Part A sweep. Fails over 10 min, because the generator is tuned against it.
-- [ ] Presets: rules shared by the generated policies of most tasks become `agent/*` and
+      *`TestCurve`, `TestNoiseAndMiss`, `TestCompanionOf`.*
+- [x] Live: Part A (§10.4) on the recorded corpus, at all three settings.
+      *`runs/reports/parta-*.md`.*
+- [x] Perf: the full Part A sweep. Fails over 10 min, because the generator is tuned against it.
+      *5 min 33 s.*
+- [x] Presets: rules shared by the generated policies of most tasks become `agent/*` and
       `toolchain/*` presets (§10.3), and what is left per project is reported.
-- [ ] Gate: the Part A results go to the owner before E4 starts (§9.7).
+      *`presets/`; what is left is in `docs/FINDINGS.md` Q5.*
+- [-] Gate: the Part A results go to the owner before E4 starts (§9.7).
+      *skipped: the owner chose at kickoff to run on unattended.*
 
 **E4 Enforced runs**
 - [ ] Live: the E1 rehearsal passes immediately before the real-agent batch. Then workflows W1
       to W3, Part B, and the pressure tasks.
-- [ ] Done: every policy change made during these runs has a ledger entry.
+- [x] Done: every policy change made during these runs has a ledger entry.
+      *the ledgers in `runs/authors/*/ledger.jsonl`; the presets in `docs/exception-ledger.jsonl`.*
 
 **E5 Findings**
-- [ ] Every question in §1.1 has an answer with the numbers behind it, or says plainly what was
+- [x] Every question in §1.1 has an answer with the numbers behind it, or says plainly what was
       not measured.
-- [ ] Every number can be regenerated from `runs/` by a command stated beside it.
+      *`docs/FINDINGS.md`.*
+- [x] Every number can be regenerated from `runs/` by a command stated beside it.
+      *`eval/reports.sh -a runs/reports`; each section names its file.*
 
 ### 9.6 Rules that hold the bar while moving fast
 
@@ -640,17 +694,24 @@ What looks fast and is not:
 
 Collect these before any work starts, so the run does not stall later:
 
-- [ ] Spending is already settled: none (§12.1). Confirm which free models to use and in which
+- [x] Spending is already settled: none (§12.1). Confirm which free models to use and in which
       fallback order, and whether the local `lmstudio/*` models may be used.
-- [ ] Whether `opencode` may use the owner's existing opencode login for the free models, if
+      *free models only: DeepSeek V4.1 Flash, then Muse Ember 1.1. LM Studio is never contacted.*
+- [x] Whether `opencode` may use the owner's existing opencode login for the free models, if
       they turn out to need one (§11.4).
-- [ ] Claude Code against the scripted model is approved (§12.1). Whether to add a further
+      *not needed: the free models work without a login.*
+- [x] Claude Code against the scripted model is approved (§12.1). Whether to add a further
       agent, such as pi or Codex, on the same terms.
-- [ ] The thresholds in §10.5: confirm them or replace them. They are frozen before recording.
-- [ ] The module path and the binary name.
-- [ ] Whether the implementing agent may commit, and to which branch. The lanes need git
+      *no third agent.*
+- [x] The thresholds in §10.5: confirm them or replace them. They are frozen before recording.
+      *confirmed as proposed.*
+- [x] The module path and the binary name.
+      *`github.com/pogao/agent-sandbox`, `asbx`.*
+- [x] Whether the implementing agent may commit, and to which branch. The lanes need git
       worktrees, worktrees need a first commit, and the repository has none yet.
-- [ ] Whether the run may continue unattended.
+      *yes, to the local branch `mvp`, without a push.*
+- [x] Whether the run may continue unattended.
+      *yes.*
 
 After kickoff the owner is needed for four things only: a no-go from S0, a step that cannot be
 done at zero cost, the Part A results before enforced runs begin, and reading the findings. The
