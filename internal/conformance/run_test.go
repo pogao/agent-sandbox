@@ -388,14 +388,13 @@ func TestIntegrationAnonymous(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	host, err := os.Hostname()
+	apps, err := os.ReadDir("/Applications")
 	if err != nil {
 		t.Fatal(err)
 	}
-	host, _, _ = strings.Cut(host, ".")
 	for _, mode := range []string{"observe", "run"} {
 		w := newWorld(t, fake)
-		pf := w.policyFile(group{Policy: ordinary})
+		pf := w.policyFile(group{Policy: strings.Replace(ordinary, `["$FAKE"]`, `["$FAKE", /Users, /Applications]`, 1)})
 		for _, anonymous := range []bool{false, true} {
 			var flags []string
 			if mode == "run" {
@@ -404,9 +403,13 @@ func TestIntegrationAnonymous(t *testing.T) {
 			if anonymous {
 				flags = append(flags, "--anonymous")
 			}
-			out, errOut, _ := w.run(asbx, mode, flags, "/bin/sh", "-c", "id; ls -la; ls /Users; whoami; hostname; uname -n; exit 0")
+			// A basic call must keep working: Node does not start without uname.
+			out, errOut, _ := w.run(asbx, mode, flags, "/bin/sh", "-c", "id; ls -la; ls /Users /Applications; whoami; uname -n >/dev/null && echo named")
 			out = strings.ReplaceAll(out+errOut, u.HomeDir, "")
-			if got := strings.Contains(out, u.Username) || strings.Contains(out, host); got == anonymous {
+			if !strings.Contains(out, "named") {
+				t.Errorf("%s, anonymous %v: uname fails", mode, anonymous)
+			}
+			if got := strings.Contains(out, u.Username) || strings.Contains(out, apps[len(apps)-1].Name()); got == anonymous {
 				t.Errorf("%s, anonymous %v: names visible = %v", mode, anonymous, got)
 			}
 		}

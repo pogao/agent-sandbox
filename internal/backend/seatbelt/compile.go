@@ -21,7 +21,7 @@ type Options struct {
 	BusyPorts []int
 	// ReportAllows logs allowed operations too.
 	ReportAllows bool
-	// Anonymous hides the names of the account and the machine.
+	// Anonymous hides the name of the account and what is installed.
 	Anonymous bool
 }
 
@@ -175,8 +175,11 @@ func (b *profile) guards(p *policy.Policy) {
 		for _, name := range nameServices {
 			b.deny("mach-lookup", "(global-name "+quote(name)+")")
 		}
-		b.deny("sysctl-read", `(sysctl-name "kern.hostname")`)
-		b.deny("file-read-data", `(literal "/Users")`)
+		// Only the lists of names: what lies below stays usable. The host name
+		// stays visible, because Node does not start without it.
+		for _, dir := range telltales {
+			b.deny("file-read-data", "(literal "+quote(dir)+")")
+		}
 	}
 }
 
@@ -273,6 +276,10 @@ type ObserveOptions struct {
 
 // nameServices turn a user id into the name of an account.
 var nameServices = []string{"com.apple.system.opendirectoryd.libinfo", "com.apple.system.DirectoryService.libinfo_v1", "com.apple.system.opendirectoryd.membership"}
+
+// telltales are directories whose listing names the accounts of the machine or
+// the programs installed on it.
+var telltales = []string{"/Users", "/Volumes", "/Applications", "/Library/Application Support", "/opt/homebrew/Cellar", "/opt/homebrew/Caskroom", "/opt/homebrew/opt", "/opt/homebrew/bin"}
 
 // observeDevices may be written in observe mode besides AllowWrite.
 var observeDevices = []string{"/dev/**"}
