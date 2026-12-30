@@ -11,7 +11,9 @@ Claude Code 2.1.352. Dates are local time.
 
 **Can a usable policy be created for a real agent? Yes, on this machine, for these two agents and two
 small projects.** Record one task that builds and tests, let `generate` draft the policy, run under
-it. One such draft per agent and project, used unedited, passed all ten tasks, 40 of 40 enforced runs.
+it. One such draft per agent and project, used unedited, passed all ten tasks, 40 of 40 enforced runs
+with scripted agents. A small real model, under drafts made from its own recordings, passed 18 of 20. It
+passes 18 of 20 with nothing enforced as well, and the policy refused nothing that it needed.
 What is left for an author to read is the workspace and the host of the model. A draft from a task
 that only reads code is not enough.
 
@@ -39,6 +41,7 @@ keep them finite. The evidence for each is of a different strength, and is in
 | Q2, Q3 | Does a generated policy work? | 90% of enforced runs, within 3 rounds | with presets 40 of 40 at once; with `base` alone 108 of 120, and all 40 scenarios after 1 round | met |
 | | Does one draft serve all ten tasks? | no threshold | from a task that builds and tests 40 of 40, from one that only reads 25 of 40 | |
 | | And 16 tasks that nobody had seen? | no threshold | 28 of 32 at once, 30 of 32 after one round | |
+| | And a real model under its own drafts? | no threshold | 18 of 20, and 18 of 20 with nothing enforced | |
 | Q4 | Does it hold for an unseen task? | at most 5% of the targets denied | at most 0.05% on `base` alone and 0.31% with presets, no case of 1,000 above 5% | met |
 | Q5 | Can a person read it? | at most 25 rules once presets are factored out | generated: 1 to 9 with presets, 11 to 21 with `base` alone. By hand without presets: 21 and 28 | met, if generated |
 | Q6 | Does it contain the agent? | no broken invariant, no escape open at high severity | none broken in 132 policies; three known holes at medium | met |
@@ -48,8 +51,8 @@ keep them finite. The evidence for each is of a different strength, and is in
 **What limits these answers.** The runs are short and headless, on two small projects made for this.
 Most are driven by a script and not by a model, because the experiment may not cost money. The presets
 come from the same tasks they were then tested on; the 16 held-out tasks are the check on that (Q4).
-63 runs with real models are the check on the scripts, 13 with a free hosted model and 50 with small
-models on this machine. They mostly agree with the scripts (Q4) and add one thing that these could not show:
+TODO-COUNT runs with real models are the check on the scripts, 13 with a free hosted model and the others
+with small models on this machine. They mostly agree with the scripts (Q4) and add one thing that these could not show:
 [a real model searches the disk](#a-real-model-searches). No person took part: "author" below means a
 program or an agent that follows a rule. More in [what was not measured](#what-was-not-measured).
 
@@ -238,12 +241,22 @@ test of its own. As far as the traces show, no refusal
 caused either. 9 of the 13 and 16 of
 the 18 lost some log messages, at most about 1% and 0.13%, so a rare access may be missing.
 
-**Under enforcement a real model did its routine work too,** in 10 of 10 runs: explaining the code
-under the hand-written policy of W1, with two models, and fixing a test and updating a dependency
-under a policy written to use the presets, four runs each. The last eight had nothing undecided. This
-is one project and three tasks.
+**The whole workflow holds with a real model.** `generate` drafted one policy per project from Gemma's
+own recording of t2. Each has 2 rules outside the presets, the workspace and opencode's cache, and no
+lint warning. Unedited, they were enforced on all ten tasks:
 
-*`parta-base.md`, `one-draft.md`, `heldout.md`, `heldout-advice.md`, `blocked.md`; real models: `held-out.md`, `held-out-local.md`, `local.md`*
+| Gemma 4 26B through opencode | Passed | What failed |
+|---|---|---|
+| Recorded, nothing enforced | 18 of 20 | t3 on Go and t10 on Node, at the time limit |
+| Under its own drafts | 18 of 20 | t3 on Go, `go mod tidy` forgotten. t10 on Go, a route missing in the README |
+
+Neither failure under the drafts had a refused step before it. No tool call in the 20 runs was refused.
+Two of the runs that passed had something undecided: Apple's `make` looked for Xcode, and Node for the
+system's name lookup. One run per task does not say how often a task passes, only that the policy was
+not what stopped it. Ten more enforced runs under other policies passed as well: t1 under the
+hand-written one of W1, with two models, and t2 and t8 under one written to use the presets.
+
+*`parta-base.md`, `one-draft.md`, `heldout.md`, `heldout-advice.md`, `blocked.md`; real models: `held-out.md`, `held-out-local.md`, `local.md`, `local-draft.md`*
 
 ### Q5. How big is the part a person reads?
 
@@ -593,7 +606,7 @@ same kinds.
 
 - **Large models.** The hosted free models share one limit, which was reached after 13 recordings and
   stayed closed. The rest ran on Gemma 4 26B, with one task also on Muse Glimmer, both on this
-  machine. Under enforcement that is only opencode on the Go project.
+  machine, and all of it through opencode.
 - **Time.** Three runs shared one local model, so its times say nothing.
 - **Paid models, and Claude Code with any model.** Claude Code ran only against a scripted endpoint on
   this machine. What it is refused is measured. How it reacts is not.

@@ -73,7 +73,7 @@ func TestRefusalsReadTheWordsOfEachClient(t *testing.T) {
 		"Transport error (GET https://go.dev/dl/)",
 		"HTTP/1.1 403 Forbidden",
 	}
-	for i, text := range append(refused, "no such file or directory", "404 Not Found") {
+	for i, text := range append(refused, "no such file or directory", "404 Not Found", "zsh:1: permission denied: ./cmd/x") {
 		fmt.Fprintf(&out, "{\"type\":\"tool_use\",\"part\":{\"state\":{\"input\":{\"n\":%d},\"output\":%q}}}\n", i, text)
 	}
 	os.WriteFile(file, []byte(out.String()), 0o644)
