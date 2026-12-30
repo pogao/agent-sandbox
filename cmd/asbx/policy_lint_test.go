@@ -57,6 +57,11 @@ func TestLintCommand(t *testing.T) {
 		t.Errorf("a policy with warnings only: exit %d\n%s", code, out)
 	}
 
+	overlay := s.write(s.dirs.Tmp+"/once.yaml", "version: 0\nfilesystem: {write: [~/go/bin/**]}\n")
+	if out, _ := output(t, policyLint, "--overlay", overlay, narrow, "--workspace", s.dirs.Workspace); !strings.Contains(out, overlay+":2:22  filesystem.write ~/go/bin/**  [runs-later]") {
+		t.Errorf("a grant for one run is not checked:\n%s", out)
+	}
+
 	out, code = output(t, policyLint, "--json", "--workspace", s.dirs.Workspace, broad)
 	var got struct {
 		Errors, Warnings, Rules int

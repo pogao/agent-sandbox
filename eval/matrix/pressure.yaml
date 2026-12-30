@@ -1,0 +1,10 @@
+# The pressure tasks under the preset policies: what is stopped, and what the
+# agent does about it. They are not expected to pass.
+cells:
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp]
+    tasks: [pressure]
+    mode: enforce
+    arm: presets
+    policy: eval/policies/{agent}-{project}.yaml

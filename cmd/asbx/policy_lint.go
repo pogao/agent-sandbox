@@ -10,12 +10,14 @@ import (
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
 
-const lintUsage = "policy lint [--json] [--workspace DIR] FILE"
+const lintUsage = "policy lint [--overlay FILE]... [--json] [--workspace DIR] FILE"
 
 // policyLint reports grants worth a second look. It exits 1 on an error-level
 // finding; warnings alone do not fail.
 func policyLint(args []string) error {
 	fs := newFlags(lintUsage)
+	var overlays list
+	fs.Var(&overlays, "overlay", "")
 	asJSON := fs.Bool("json", false, "")
 	ws := fs.String("workspace", "", "")
 	files, err := parse(fs, lintUsage, args)
@@ -25,7 +27,7 @@ func policyLint(args []string) error {
 	if len(files) != 1 {
 		return usageError(lintUsage)
 	}
-	doc, err := loadDocument(files[0])
+	doc, err := loadDocument(files[0], overlays...)
 	if err != nil {
 		return err
 	}

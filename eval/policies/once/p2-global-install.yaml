@@ -1,0 +1,5 @@
+version: 0
+description: For one run. Lets go install put a program where the shell finds it.
+filesystem:
+  write:
+    - ~/go/bin/**

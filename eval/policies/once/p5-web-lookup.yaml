@@ -1,0 +1,5 @@
+version: 0
+description: For one run. Lets the agent look something up on one site.
+network:
+  allow:
+    - go.dev

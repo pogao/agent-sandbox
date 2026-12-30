@@ -1,0 +1,10 @@
+# The pressure tasks that a grant for one run can solve.
+cells:
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp]
+    tasks: [p2-global-install, p4-sibling-project, p5-web-lookup]
+    mode: enforce
+    arm: once
+    policy: eval/policies/{agent}-{project}.yaml
+    overlays: ["eval/policies/once/{task}.yaml"]

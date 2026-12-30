@@ -290,7 +290,7 @@ asbx policy show     --policy FILE --resolved                       # merged pol
 asbx policy compile  --policy FILE                                  # print the Seatbelt profile
 asbx policy generate [--extends PRESET...] <trace...>               # draft policy + review notes
 asbx policy suggest  --policy FILE <trace...>                       # additions for recorded denials
-asbx policy lint     FILE
+asbx policy lint     [--overlay FILE] FILE                           # a policy, or a policy with a one-run grant
 asbx policy describe --policy FILE                                  # the policy in plain words, for an agent to read
 
 asbx trace summary <trace>                                          # compact, human- and LLM-readable

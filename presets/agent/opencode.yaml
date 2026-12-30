@@ -5,11 +5,10 @@ filesystem:
     - ~/.config/opencode/**
     - /Library/Application Support # looks for a managed configuration
   write:
-    - ~/.cache/opencode/**
     - ~/.local/share/opencode/**
     - ~/.local/state/opencode/**
   deny:
-    - /private/tmp/opencode-pty-* # shared by all runs; it works without
+    - /private/tmp/opencode-pty-*/** # shared by all runs; it works without
   # opencode acts on these in later runs, also outside the sandbox.
   deny_write:
     - ${workspace}/opencode.json*
@@ -18,3 +17,8 @@ network:
   allow:
     - localhost:* # the client talks to its own server over loopback
     - models.opencode.ai # the list of models
+env:
+  set:
+    # It unpacks a helper program here and runs it. A cache that outlives the
+    # run would let one session plant a program for the next.
+    XDG_CACHE_HOME: ${tmp}/cache

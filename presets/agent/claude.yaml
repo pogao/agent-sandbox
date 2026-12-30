@@ -7,9 +7,11 @@ filesystem:
     - ~/.claude/**
     - ~/Library/Caches/claude-cli-nodejs/**
   deny:
-    - /private/tmp/cc-socks-* # shared by all runs; it falls back to $TMPDIR
+    - /private/tmp/cc-socks-*/** # shared by all runs; it falls back to $TMPDIR
   # Claude Code acts on these in later runs, also outside the sandbox.
   deny_write:
+    - ~/.claude/.claude.json # names the MCP servers that it starts
+    - ~/.claude/plugins/**
     - ~/.claude/settings*.json
     - ~/.claude/CLAUDE.md
     - ~/.claude/hooks/**
