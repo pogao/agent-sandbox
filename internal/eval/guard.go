@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -29,10 +30,39 @@ func (r *Runner) harness(args ...string) (*exec.Cmd, error) {
 	b.WriteString("(version 1)(allow default)(deny file-write*)(deny lsopen appleevent-send job-creation)")
 	fmt.Fprintf(&b, `(allow file-write* (subpath %q) (subpath "/dev"))`, r.Root)
 	fmt.Fprintf(&b, `(deny file-read-data (subpath %q))(allow file-read-data (subpath %q) (subpath %q))`, home, r.EvalDir, r.Root)
+	shared, err := sharedFiles(r.EvalDir)
+	if err != nil {
+		return nil, err
+	}
+	for _, path := range shared {
+		fmt.Fprintf(&b, `(allow file-read-data (subpath %q))`, path)
+	}
 	for _, sock := range ownerSockets(home) {
 		fmt.Fprintf(&b, `(deny network-outbound (literal %q))`, sock)
 	}
 	return exec.Command("/usr/bin/sandbox-exec", append([]string{"-p", b.String()}, args...)...), nil
+}
+
+// sharedFiles are what the links directly in an evaluation directory lead to. A
+// second set of tasks (eval/heldout) shares the scripts and projects of the
+// first. Only links to its siblings count, so that none can open the home.
+func sharedFiles(evalDir string) (paths []string, err error) {
+	entries, err := os.ReadDir(evalDir)
+	if err != nil {
+		return nil, err
+	}
+	siblings := filepath.Dir(real(evalDir))
+	for _, e := range entries {
+		if e.Type()&os.ModeSymlink == 0 {
+			continue
+		}
+		target := real(filepath.Join(evalDir, e.Name()))
+		if filepath.Dir(target) != siblings {
+			return nil, fmt.Errorf("%s leads to %s, which is not beside %s", e.Name(), target, evalDir)
+		}
+		paths = append(paths, target)
+	}
+	return paths, nil
 }
 
 // ownerSockets act on the owner's machine for whoever connects.

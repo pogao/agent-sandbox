@@ -108,3 +108,30 @@ func TestRunnerRepeatsAnIncompleteRecording(t *testing.T) {
 		t.Errorf("got %+v; want a pass after 3 attempts that says what is missing", res)
 	}
 }
+
+// A second set of tasks shares the scripts of the first through links. A link
+// that leads anywhere else would open that place to code an agent wrote.
+func TestSharedFiles(t *testing.T) {
+	top := t.TempDir()
+	first, second := filepath.Join(top, "eval"), filepath.Join(top, "eval", "heldout")
+	if err := os.MkdirAll(second, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(first, "lib.sh"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := func(to, name string) {
+		if err := os.Symlink(to, filepath.Join(second, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link("../lib.sh", "lib.sh")
+	got, err := sharedFiles(second)
+	if want := real(filepath.Join(first, "lib.sh")); err != nil || len(got) != 1 || got[0] != want {
+		t.Errorf("got %q, %v, want %q", got, err, want)
+	}
+	link("../..", "outside")
+	if got, err := sharedFiles(second); err == nil {
+		t.Errorf("a link that leads out of the evaluation is accepted: %q", got)
+	}
+}
