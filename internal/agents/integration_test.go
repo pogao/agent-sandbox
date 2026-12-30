@@ -3,6 +3,7 @@ package agents
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pogao/agent-sandbox/internal/netproxy"
 	"github.com/pogao/agent-sandbox/internal/scriptedmodel"
 )
 
@@ -97,8 +99,12 @@ func integrate(t *testing.T, agent string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxyPort, proxyLog := refusingProxy(t, run)
-	proxy := "http://127.0.0.1:" + proxyPort
+	guard, err := netproxy.Start(netproxy.Config{}) // refuses paid hosts, allows the rest
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer guard.Close()
+	proxy := fmt.Sprintf("http://127.0.0.1:%d", guard.Port())
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -133,41 +139,13 @@ func integrate(t *testing.T, agent string) {
 	if !model.Done() {
 		t.Error("the script did not finish")
 	}
-	hosts, err := os.ReadFile(proxyLog)
-	if err != nil {
-		t.Fatal(err)
+	if paid := guard.Paid(); len(paid) > 0 {
+		t.Errorf("the agent tried to reach paid hosts: %v", paid)
 	}
-	if len(hosts) == 0 {
-		t.Log("the agent asked the proxy for no host at all")
-	}
-	if strings.Contains(string(hosts), "PAID-REFUSED") {
-		t.Error("the agent tried to reach a paid host")
-	}
-	t.Logf("proxy log:\n%smodel log:\n%s", hosts, modelLog.String())
+	t.Logf("proxy log: %v\nmodel log:\n%s", guard.Records(), modelLog.String())
 	if t.Failed() {
 		t.Logf("agent output:\n%s", out)
 	}
-}
-
-// refusingProxy starts the spike's proxy, which records every host and refuses
-// those of paid providers.
-func refusingProxy(t *testing.T, run string) (port, logFile string) {
-	t.Helper()
-	portFile := filepath.Join(run, "proxy.port")
-	logFile = filepath.Join(run, "proxy.jsonl")
-	c := exec.Command("python3", "../../spike/proxy.py", portFile, logFile)
-	if err := c.Start(); err != nil {
-		t.Skip("no refusing proxy: ", err)
-	}
-	t.Cleanup(func() { c.Process.Kill(); c.Wait() })
-	for range 100 {
-		if b, _ := os.ReadFile(portFile); len(b) > 0 {
-			return string(b), logFile
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatal("the refusing proxy did not start")
-	return "", ""
 }
 
 func write(t *testing.T, path, text string) {

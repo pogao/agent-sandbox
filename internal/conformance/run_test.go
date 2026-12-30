@@ -401,7 +401,7 @@ func TestIntegrationAnonymous(t *testing.T) {
 			if anonymous {
 				flags = append(flags, "--anonymous")
 			}
-			out, errOut, _ := w.run(asbx, mode, flags, "/bin/sh", "-c", "id; ls -la; whoami; hostname; uname -n; exit 0")
+			out, errOut, _ := w.run(asbx, mode, flags, "/bin/sh", "-c", "id; ls -la; ls /Users; whoami; hostname; uname -n; exit 0")
 			out = strings.ReplaceAll(out+errOut, u.HomeDir, "")
 			if got := strings.Contains(out, u.Username) || strings.Contains(out, host); got == anonymous {
 				t.Errorf("%s, anonymous %v: names visible = %v", mode, anonymous, got)

@@ -176,6 +176,7 @@ func (b *profile) guards(p *policy.Policy) {
 			b.deny("mach-lookup", "(global-name "+quote(name)+")")
 		}
 		b.deny("sysctl-read", `(sysctl-name "kern.hostname")`)
+		b.deny("file-read-data", `(literal "/Users")`)
 	}
 }
 
