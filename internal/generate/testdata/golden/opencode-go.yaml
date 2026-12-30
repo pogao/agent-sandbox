@@ -1,0 +1,39 @@
+# Draft from 2 traces of opencode, written by asbx policy generate.
+# The comment on each entry is its evidence. Read the review notes too: they list what was left out.
+version: 0
+extends: [base]
+
+filesystem:
+  read:
+    - "~"  # 2 events in 2 of 2 traces by opencode
+    - ~/.CFUserTextEncoding  # 2 events in 2 of 2 traces by opencode
+    - ~/.config/git/ignore  # 2 events in 2 of 2 traces by git
+    - ~/.gitconfig  # 2 events in 2 of 2 traces by git
+    - "~/Library/Application Support/go/env"  # 2 events in 2 of 2 traces by go
+    - "~/Library/Application Support/go/telemetry/mode"  # 2 events in 2 of 2 traces by go
+    - ~/go/pkg/**  # 6 events in 2 of 2 traces by compile, go; a store of downloaded packages
+    - /Library/Developer/CommandLineTools/usr/bin/git  # 2 events in 2 of 2 traces by git
+    - /Library/Developer/CommandLineTools/usr/share/git-core/gitconfig  # 2 events in 2 of 2 traces by git
+    - /Library/Preferences/com.apple.networkd.plist  # 2 events in 2 of 2 traces by opencode
+    - /opt/homebrew/Cellar/go/1.27.5/libexec/**  # 10 events in 2 of 2 traces by compile, go; 4 entries of it were used
+    - /opt/homebrew/Cellar/opencode/2.6.7/bin/opencode  # 2 events in 2 of 2 traces by opencode
+    - /opt/homebrew/etc/gitconfig  # 2 events in 2 of 2 traces by git
+  write:
+    - ${workspace}/**  # 14 events (8 writes) in 2 of 2 traces by git, go, opencode; the whole workspace
+    - ~/.cache/opencode/**  # 6 events in 2 of 2 traces by opencode; a directory where one program keeps its own data
+    - ~/.config/opencode/**  # 14 events (8 writes) in 2 of 2 traces by opencode; 3 entries of it were used
+    - ~/.local/share/opencode/**  # 20 events (18 writes) in 2 of 2 traces by git, opencode; a directory where one program keeps its own data
+    - ~/.local/state/opencode/**  # 4 events in 2 of 2 traces by opencode; a directory where one program keeps its own data
+    - "~/Library/Application Support/go/telemetry/local/go@go1.27.5-go1.27.5-darwin-arm64-*.v1.count"  # 2 events in 2 of 2 traces by go; part of the name looks random
+    - ~/Library/Caches/go-build/**  # 10 events (8 writes) in 2 of 2 traces by compile, go; a directory where one program keeps its own data
+
+network:
+  allow:
+    - localhost:*  # 6 events in 2 of 2 traces by opencode; ports the run opens itself
+    - models.dev  # 2 events in 2 of 2 traces by proxy
+    - opencode.ai  # 2 events in 2 of 2 traces by proxy
+    - registry.npmjs.org  # 2 events in 2 of 2 traces by proxy
+
+env:
+  pass:  # set during the recording; whether they were used cannot be seen
+    - OPENCODE_CONFIG_DIR

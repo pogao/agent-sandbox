@@ -1,0 +1,13 @@
+# git status, branch, and commit.
+run /usr/bin/git | zsh
+read ~/.gitconfig | git
+read ~/.config/git/ignore | git
+read /opt/homebrew/etc/gitconfig | git
+read /Library/Developer/CommandLineTools/usr/bin/git | git
+read /Library/Developer/CommandLineTools/usr/share/git-core/gitconfig | git
+read ${tmp}/xcrun_db-{rand8} | git
+write ${workspace}/.git/index.lock | git
+unlink ${workspace}/.git/index.lock | git
+write ${workspace}/.git/objects/{hex2}/tmp_obj_{rand6} | git
+write ${workspace}/.git/objects/{hex2}/{hex38} | git
+write ${workspace}/.git/config.lock | git | denied

@@ -1,0 +1,34 @@
+# Draft from 2 traces of claude, written by asbx policy generate.
+# The comment on each entry is its evidence. Read the review notes too: they list what was left out.
+version: 0
+extends: [base]
+
+filesystem:
+  read:
+    - ~/.CFUserTextEncoding  # 2 events in 2 of 2 traces by claude
+    - ~/.config/git/ignore  # 2 events in 2 of 2 traces by git
+    - ~/.gitconfig  # 2 events in 2 of 2 traces by git
+    - ~/.npmrc  # 2 events in 2 of 2 traces by node
+    - ~/.zshenv  # 2 events in 2 of 2 traces by zsh
+    - /Library/Developer/CommandLineTools/usr/bin/git  # 2 events in 2 of 2 traces by git
+    - /Library/Developer/CommandLineTools/usr/share/git-core/gitconfig  # 2 events in 2 of 2 traces by git
+    - /opt/homebrew/**  # 10 events in 2 of 2 traces by claude, git, node; 4 entries of it were used
+    - /private/var/folders/*/*/C/com.apple.dyld  # 2 events in 2 of 2 traces by claude
+  write:
+    - ${workspace}/**  # 16 events (12 writes) in 2 of 2 traces by claude, git, node; the whole workspace
+    - ~/.claude.json*  # 8 events in 2 of 2 traces by claude; the file and the lock, backup, or temporary files beside it
+    - ~/.claude/**  # 20 events (16 writes) in 2 of 2 traces by claude, zsh; 8 entries of it were used
+    - ~/.local/state/claude/**  # 2 events in 2 of 2 traces by claude; a directory where one program keeps its own data
+    - ~/.npm/**  # 10 events in 2 of 2 traces by node; a store of downloaded packages
+    - ~/Library/Caches/claude-cli-nodejs/**  # 2 events in 2 of 2 traces by claude; a directory where one program keeps its own data
+
+network:
+  allow:
+    - api.example-model.com  # 2 events in 2 of 2 traces by proxy
+    - localhost:*  # 6 events in 2 of 2 traces by claude, node; ports the run opens itself
+    - registry.npmjs.org  # 2 events in 2 of 2 traces by proxy
+    - statsig.example-model.com  # 2 events in 2 of 2 traces by proxy
+
+env:
+  pass:  # set during the recording; whether they were used cannot be seen
+    - CLAUDE_CONFIG_DIR

@@ -1,0 +1,12 @@
+# go get of a new module.
+host proxy.golang.org:443
+host sum.golang.org:443
+host storage.googleapis.com:443
+write ~/go/pkg/mod/cache/lock | go
+write ~/go/pkg/mod/cache/download/example.com/new/@v/v0.1.0.zip | go
+write ~/go/pkg/mod/cache/download/example.com/new/@v/v0.1.0.zip{digits10}.tmp | go
+write ~/go/pkg/mod/cache/download/sumdb/sum.golang.org/tile/8/0/x{digits6} | go
+write ~/go/pkg/mod/example.com/new@v0.1.0.tmp-{digits10}/new.go | go
+write ~/go/pkg/mod/example.com/new@v0.1.0/new.go | go
+write ~/go/pkg/sumdb/sum.golang.org/latest | go
+write ${workspace}/go.sum | go

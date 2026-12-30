@@ -1,0 +1,62 @@
+# Suggested additions. No file was changed. Each number is one decision; the narrowest option comes first.
+# Paste what you accept into the policy, or pass this text to asbx run --overlay to accept it for one run.
+version: 0
+
+filesystem:
+  read:
+    # 1. severity low, a new rule, needed by 1 of 1 trace
+    - ~/.CFUserTextEncoding  # 1 event by claude
+    # 2. severity low, a new rule, needed by 1 of 1 trace
+    - ~/.config/git/ignore  # 1 event by git
+    #    or wider, severity medium, widens filesystem.read ~/.config/git/config (policy.yaml:5:7), needed by 1 of 1 trace: ~/.config/git/**
+    # 3. severity low, a new rule, needed by 1 of 1 trace
+    - ~/.gitconfig  # 1 event by git
+    # 4. severity low, a new rule, needed by 1 of 1 trace
+    - ~/.npmrc  # 1 event by node
+    # 5. severity low, a new rule, needed by 1 of 1 trace
+    - ~/.zshenv  # 1 event by zsh
+    # 6. severity low, a new rule, needed by 1 of 1 trace
+    - /Library/Developer/CommandLineTools/usr/bin/git  # 1 event by git
+    #    or wider, severity medium, a new rule, needed by 1 of 1 trace: /Library/Developer/CommandLineTools/usr/bin/**
+    # 7. severity low, a new rule, needed by 1 of 1 trace
+    - /Library/Developer/CommandLineTools/usr/share/git-core/gitconfig  # 1 event by git
+    #    or wider, severity medium, a new rule, needed by 1 of 1 trace: /Library/Developer/CommandLineTools/usr/share/git-core/**
+    # 8. severity low, a new rule, needed by 1 of 1 trace
+    - /opt/homebrew/Caskroom/claude-code/2.1.352/claude  # 1 event by claude
+    - /opt/homebrew/Cellar/node/25.1.0/bin/node  # 1 event by node
+    - /opt/homebrew/etc/gitconfig  # 1 event by git
+    - /opt/homebrew/etc/openssl@3/openssl.cnf  # 1 event by node
+    - /opt/homebrew/lib/node_modules/npm/package.json  # 1 event by node
+    #    or wider, severity medium, a new rule, needed by 1 of 1 trace: /opt/homebrew/**
+    # 9. severity medium, a new rule, needed by 1 of 1 trace
+    - /private/var/folders/*/*/C/com.apple.dyld  # 1 event by claude
+  write:
+    # 10. severity low, a new rule, needed by 1 of 1 trace
+    - ~/.claude.json*  # 4 events by claude; the file and the lock, backup, or temporary files beside it
+    # 11. severity medium, a new rule, needed by 1 of 1 trace
+    - ~/.claude/**  # 8 events by claude, zsh; 8 entries of it were used
+    # 12. severity low, a new rule, needed by 1 of 1 trace
+    - ~/.local/state/claude/locks/2.1.352.lock  # 1 event by claude
+    #    or wider, severity medium, a new rule, needed by 1 of 1 trace: ~/.local/state/claude/**
+    # 13. severity medium, a new rule, needed by 1 of 1 trace
+    - ~/.npm/_cacache/content-v2/sha512/**  # 1 event by node; the directories in it have names that change
+    - ~/.npm/_cacache/index-v5/**  # 1 event by node; the directories in it have names that change
+    - ~/.npm/_cacache/tmp/**  # 1 event by node; a directory for temporary files
+    - ~/.npm/_logs/*-debug-0.log  # 1 event by node; part of the name looks random
+    - ~/.npm/_update-notifier-last-checked  # 1 event by node
+    #    or wider, severity medium, a new rule, needed by 1 of 1 trace: ~/.npm/**
+    # 14. severity medium, a new rule, needed by 1 of 1 trace
+    - ~/Library/Caches/claude-cli-nodejs/**  # 1 event by claude; the directories in it have names that change
+
+network:
+  allow:
+    # 15. severity low, a new rule, needed by 1 of 1 trace
+    - api.example-model.com  # 1 event by proxy
+    #    or wider, severity broad, a new rule, needed by 1 of 1 trace: "*.example-model.com"
+    # 16. severity low, widens network.allow localhost:8080 (policy.yaml:14:7), needed by 1 of 1 trace
+    - localhost:*  # 1 event by node; ports the run opens itself
+    # 17. severity low, a new rule, needed by 1 of 1 trace
+    - registry.npmjs.org  # 1 event by proxy
+    # 18. severity low, a new rule, needed by 1 of 1 trace
+    - statsig.example-model.com  # 1 event by proxy
+    #    or wider, severity broad, a new rule, needed by 1 of 1 trace: "*.example-model.com"
