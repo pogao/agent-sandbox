@@ -470,7 +470,7 @@ port rules, and nested sandboxes, all described below.
    32 of 60 trials held). The result is stable for a given port, so a single test can pass by luck.
    Giving it its own message made it hold in 360 of 360 trials. Path rules did not show this.
 3. **Operation names must match exactly.** A later `(deny file-read* X)` does not undo an earlier
-   `(allow file-read-data X)`.
+   `(allow file-read-data X)`. The same goes for `file-write*` and `file-write-create`.
 4. **Listing the ports in use fails silently.** `netstat`, and the sysctl behind it, return an empty
    list with exit code 0 to any descendant of a program without a proper signature. Homebrew's
    Python and Node and every Go build are in that group. We find ports by trying to bind them.
@@ -479,10 +479,14 @@ port rules, and nested sandboxes, all described below.
 6. **Renaming a parent directory escapes a path deny** unless the parents are pinned as well.
 7. **Sandboxes do not nest.** Of ten outer profiles, only the two that restrict nothing let a second
    `sandbox-exec` start. An agent must have its own sandbox switched off.
-8. **TLS checks can need a hole.** Programs that verify certificates through the system, such as
-   `/usr/bin/curl` and Go programs, need the Mach service `com.apple.trustd.agent`. That service
-   fetches addresses named inside certificates, outside the sandbox (inferred from its purpose and
-   from sandbox-runtime's documentation, not tested). It is therefore not in the baseline.
+8. **TLS checks can need a hole.** Go programs verify certificates through the Mach service
+   `com.apple.trustd.agent`. That service fetches addresses named inside certificates, outside the
+   sandbox (inferred from its purpose and from sandbox-runtime's documentation, not tested). It is
+   therefore not in the baseline. `SSL_CERT_FILE` makes Go do without it. `/usr/bin/curl`, git over
+   HTTPS, Node, and Python 3 worked without it under the final presets. The spike had listed curl
+   among the programs that need it. That was wrong.
+9. **Some refusals leave no report at all.** A refused `access(2)` fails and is not logged, so
+   neither a recording nor an enforced run can name the file.
 
 ### What the agents do that a policy author would not expect
 

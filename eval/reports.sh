@@ -46,6 +46,7 @@ batch told told told
 	done
 } >"$out/authors.md"
 eval/policies.sh >"$out/policies.md"
+eval/repeat-runs.sh >"$out/repeat-runs.md"
 [ -d runs/free ] && eval/held-out.sh >"$out/held-out.md"
 [ -z "$all" ] && exit
 $ev parta >"$out/parta-base.md"
