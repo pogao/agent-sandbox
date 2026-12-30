@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/pogao/agent-sandbox/internal/event"
@@ -59,10 +60,15 @@ while (1) { beat(); last if select($r = $in, undef, undef, 0.005); }
 for (1..$tail) { select(undef, undef, undef, 0.005); beat(); }
 print "$i\n";`
 
+// ownGroup keeps Ctrl-C in the terminal away from the collector, which must
+// outlive the command to record its last operations.
+var ownGroup = &syscall.SysProcAttr{Setpgid: true}
+
 func startCollector(tag string) (_ *collector, err error) {
 	c := &collector{tag: tag, closed: make(chan struct{}), firstBeat: make(chan struct{}), beats: map[int]bool{}, heartOut: new(bytes.Buffer)}
 	c.log = exec.Command("/usr/bin/log", "stream", "--style", "ndjson", "--predicate",
 		fmt.Sprintf(`sender == "Sandbox" AND eventMessage CONTAINS "%s"`, tag))
+	c.log.SysProcAttr = ownGroup
 	out, err := c.log.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -74,6 +80,7 @@ func startCollector(tag string) (_ *collector, err error) {
 
 	profile := fmt.Sprintf(`(version 1)(allow default)(deny file-write-create (regex "^%s%s-[0-9]*$") (with message "%s"))`, beatPath, tag, tag)
 	c.heart = exec.Command(sandboxExec, "-p", profile, "/usr/bin/perl", "-e", heartScript, beatPath+tag+"-", strconv.Itoa(tailBeats))
+	c.heart.SysProcAttr = ownGroup
 	c.heart.Stdout = c.heartOut
 	if c.heartIn, err = c.heart.StdinPipe(); err == nil {
 		err = c.heart.Start()

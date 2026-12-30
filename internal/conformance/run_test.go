@@ -10,7 +10,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/pogao/agent-sandbox/internal/event"
 )
@@ -326,6 +328,44 @@ func TestIntegrationRun(t *testing.T) {
 		}
 		if _, _, tr := w.run(asbx, "run", []string{"--policy", pf}, "/bin/sh", "-c", "kill -TERM $$"); tr.ExitCode != 128+15 {
 			t.Errorf("exit code %d, want 143", tr.ExitCode)
+		}
+	})
+
+	// A terminal sends Ctrl-C to every process in the foreground group.
+	t.Run("ctrl-c does not cut the record short", func(t *testing.T) {
+		w := newWorld(t, fake)
+		pf := w.policyFile(group{Policy: ordinary})
+		w.setup(group{Setup: []string{"write $OUT/after x"}})
+		ready := w.dirs.Workspace + "/ready"
+		cmd := exec.Command(asbx, "run", "--workspace", w.dirs.Workspace, "--tmp", w.dirs.Tmp, "--out", w.root+"/trace", "--policy", pf,
+			"--", "/bin/sh", "-c", "trap 'cat "+w.root+"/out/after; exit 9' INT; : > "+ready+"; while :; do sleep 0.1; done")
+		cmd.Env = []string{"HOME=" + w.dirs.Home, "PATH=/usr/bin:/bin"}
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if _, err := os.Stat(ready); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the command never started")
+			}
+		}
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
+		cmd.Wait()
+		tr, err := event.ReadFile(w.root + "/trace/trace.jsonl")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tr.ExitCode != 9 {
+			t.Errorf("exit code %d, want 9", tr.ExitCode)
+		}
+		if strings.Contains(tr.Incomplete, "stopped early") {
+			t.Error(tr.Incomplete)
+		}
+		if _, ok := find(tr, event.FSRead, w.root+"/out/after"); !ok {
+			t.Error("what the command did after Ctrl-C is not in the trace")
 		}
 	})
 
