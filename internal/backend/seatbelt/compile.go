@@ -26,7 +26,7 @@ type Options struct {
 // operation: "(deny file-read* X)" does not undo "(allow file-read-data X)".
 // So allows and denies are always written with these same names.
 const (
-	readOps  = "file-read-data file-map-executable"
+	readOps  = "file-read-data file-read-xattr file-map-executable"
 	writeOps = "file-write*"
 )
 

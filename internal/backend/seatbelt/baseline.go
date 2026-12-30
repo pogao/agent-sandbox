@@ -13,7 +13,6 @@ import (
 var baselineOps = []string{
 	"process-fork",
 	"file-read-metadata", // rule 6: metadata is not controlled
-	"file-read-xattr",
 	"file-test-existence",
 	"sysctl-read",
 	"pseudo-tty",

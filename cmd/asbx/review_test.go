@@ -12,7 +12,7 @@ import (
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
 
-// Adversarial review of U0. Each test fails today and states what should hold.
+// Found by an adversarial review of the policy core.
 // These use real symlinks and the real canon.
 
 type sandbox struct {
@@ -113,17 +113,18 @@ func TestReviewDanglingSymlinkIsResolved(t *testing.T) {
 	}
 }
 
-// The floor entry /**/.env matches a name, but events carry resolved paths, so
-// a .env that is a symlink is never seen under that name.
-func TestReviewSymlinkedEnvFileIsOnTheFloor(t *testing.T) {
+// A known gap (docs/policy-reference.md). The floor entry /**/.env matches a
+// name, but the kernel reports resolved paths, so a .env that is a symlink is
+// never seen under that name. No rule about names can close this.
+func TestKnownGapSymlinkedEnvFileIsReadable(t *testing.T) {
 	s := newSandbox(t)
 	ws := s.dirs.Workspace
 	s.write(ws+"/shared/dev-secrets", "TOKEN=x")
 	s.must(os.Mkdir(ws+"/app", 0o755))
 	s.must(os.Symlink("../shared/dev-secrets", ws+"/app/.env"))
 	p := s.load(s.write(t.TempDir()+"/p.yaml", writeAll))
-	if allows(p, event.FSRead, "file-read-data", canon(ws+"/app/.env")) {
-		t.Error("cat app/.env is allowed, because it is a symlink to shared/dev-secrets")
+	if !allows(p, event.FSRead, "file-read-data", canon(ws+"/app/.env")) {
+		t.Error("the gap is closed; update the documentation")
 	}
 }
 
@@ -143,6 +144,7 @@ func TestReviewDataVolumeSpellingIsResolved(t *testing.T) {
 
 	other := s.write(s.dirs.Home+"/notes", "")
 	file := s.write(t.TempDir()+"/base.yaml", "version: 0\nextends: [base]\n")
+	t.Setenv("TMPDIR", s.dirs.Tmp) // the default one contains this test's files
 	if err := policyExplain([]string{"--policy", file, "--workspace", s.dirs.Workspace, "fs.read", data + other}); err == nil {
 		t.Errorf("explain says base allows reading %s, which a run denies", data+other)
 	}

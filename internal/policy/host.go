@@ -119,8 +119,14 @@ func canonHost(h string) string {
 	return h
 }
 
+// validHost accepts host names. A name whose last label is a number is not one:
+// resolvers read it as an address, so "127.1" and "0x7f000001" are loopback.
 func validHost(h string) bool {
 	if h == "" || len(h) > 253 {
+		return false
+	}
+	last := h[strings.LastIndexByte(h, '.')+1:]
+	if _, err := strconv.ParseUint(last, 0, 64); err == nil || strings.Trim(last, "0123456789") == "" {
 		return false
 	}
 	for label := range strings.SplitSeq(h, ".") {
@@ -163,9 +169,10 @@ func (h HostPattern) Match(target string, busy bool) bool {
 	switch {
 	case h.host == host:
 		return true
+	case !validHost(host):
+		return false // an address in some spelling, or a name no rule can hold
 	case h.host == "*":
-		_, err := netip.ParseAddr(host)
-		return err != nil
+		return true
 	case h.host[0] == '.':
 		return strings.HasSuffix(host, h.host)
 	}

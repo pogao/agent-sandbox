@@ -242,11 +242,11 @@ func TestParentsOfDeniedPathsCannotBeMoved(t *testing.T) {
 }
 
 func TestDenySymlinkCoversLinkAndTarget(t *testing.T) {
-	canon := func(p string) string {
+	canon := func(p string) (string, []string) {
 		if rest, ok := strings.CutPrefix(p, "/Users/dev/link"); ok {
-			return "/Volumes/real" + rest
+			return "/Volumes/real" + rest, []string{"/Users/dev/link"}
 		}
-		return p
+		return p, nil
 	}
 	doc := &Document{ExecDefault: Text{Value: "allow"}, Write: []Text{{Value: "/**"}}, Deny: []Text{{Value: "~/link/**"}}}
 	p, err := Resolver{Dirs: testDirs, Canon: canon}.Resolve(doc)

@@ -47,9 +47,13 @@ type Policy struct {
 	Dirs        Dirs
 
 	Read, Write, Deny []Rule
-	// Protected paths are the policy files in use. They cannot be written.
+	// Protected paths cannot be written: the policy files in use, and every
+	// symlink on the way to them or to a denied path.
 	Protected []Rule
-	Floor     []FloorRule
+	// HiddenHome is the real home of a run with a throwaway one. Only rules
+	// written with ${realhome}, ${workspace}, or ${tmp} reach into it.
+	HiddenHome *Rule
+	Floor      []FloorRule
 	// Pinned paths are directories above a denied path. Renaming or deleting
 	// one would move the denied path out from under its rule.
 	Pinned []Rule
@@ -75,18 +79,18 @@ type EnvVar struct{ Name, Value string }
 // Resolver holds what is needed to turn a document into a policy.
 type Resolver struct {
 	Dirs Dirs
-	// Canon resolves symlinks in the longest existing prefix of a path. Nil
-	// leaves paths alone, which is right for traces from another machine.
-	Canon func(string) string
+	// Canon resolves a path; see the function of that name. Nil leaves paths
+	// alone, which is right for traces from another machine.
+	Canon func(string) (real string, links []string)
 }
 
 // Resolve expands variables, parses every pattern, and adds the floor. It
 // reports all problems at once.
 func (rv Resolver) Resolve(d *Document) (*Policy, error) {
 	if rv.Canon == nil {
-		rv.Canon = func(p string) string { return p }
+		rv.Canon = func(p string) (string, []string) { return p, nil }
 	}
-	if err := checkWorkspace(rv.Dirs); err != nil {
+	if err := checkDirs(rv.Dirs); err != nil {
 		return nil, err
 	}
 	r := resolver{Resolver: rv}
@@ -122,13 +126,25 @@ func (rv Resolver) Resolve(d *Document) (*Policy, error) {
 		p.CopyIn = append(p.CopyIn, r.copyIn(c))
 	}
 	for _, f := range d.Files {
-		pat, err := glob.Under(rv.Canon(f), "")
+		pat, err := glob.Under(f, "")
 		if err != nil {
 			return nil, fmt.Errorf("policy file %s: %w", f, err)
 		}
-		p.Protected = append(p.Protected, Rule{Section: "policy file", Text: f, Origin: Origin{File: f}, Path: pat})
+		rule := Rule{Section: "policy file", Text: f, Origin: Origin{File: f}}
+		real, links := canonPattern(pat, rv.Canon)
+		p.Protected = append(p.Protected, rule.at(append(links, real)...)...)
 	}
-	p.Floor = Floor(rv.Dirs, rv.Canon)
+	p.Protected = append(p.Protected, r.links...)
+	var links []Rule
+	p.Floor, links = floor(rv.Dirs, rv.Canon)
+	p.Protected = dedupe(append(p.Protected, links...))
+	if p.ThrowawayHome && rv.Dirs.RealHome != rv.Dirs.Home {
+		pat, err := glob.Under(rv.Dirs.RealHome, "/**")
+		if err != nil {
+			return nil, err
+		}
+		p.HiddenHome = &Rule{Section: "home.mode", Text: d.HomeMode.Value, Origin: d.HomeMode.Origin, Path: pat}
+	}
 	for _, rule := range p.Deny {
 		p.Pinned = append(p.Pinned, pin(rule)...)
 	}
@@ -142,11 +158,26 @@ func (rv Resolver) Resolve(d *Document) (*Policy, error) {
 	return p, errors.Join(r.errs...)
 }
 
-// checkWorkspace refuses a workspace that is a home directory or contains one.
-func checkWorkspace(d Dirs) error {
+// checkDirs refuses directories that would make a rule mean too much, such as
+// a workspace that contains a home, or too little, such as a missing home.
+func checkDirs(d Dirs) error {
 	for _, home := range []string{d.Home, d.RealHome} {
-		if d.Workspace != "" && home != "" && within(home, d.Workspace) {
+		if home == "" {
+			return errors.New("the home directory is unknown, so the built-in sensitive list cannot protect it")
+		}
+		if d.Workspace != "" && within(home, d.Workspace) {
 			return fmt.Errorf("workspace %s contains the home directory %s; run from a project directory instead", d.Workspace, home)
+		}
+	}
+	if d.Tmp != "" && within(d.RealHome, d.Tmp) { // a throwaway home may lie there
+		return fmt.Errorf("temporary directory %s contains the home directory %s; set TMPDIR to a directory of its own", d.Tmp, d.RealHome)
+	}
+	for _, dir := range []string{d.Home, d.RealHome, d.Workspace, d.Tmp} {
+		if dir == "" {
+			continue
+		}
+		if _, err := glob.Under(dir, ""); err != nil {
+			return fmt.Errorf("directory %q: %w", dir, err)
 		}
 	}
 	return nil
@@ -181,6 +212,18 @@ func dedupe(rules []Rule) []Rule {
 type resolver struct {
 	Resolver
 	errs []error
+	// links are the symlinks on the way to denied paths.
+	links []Rule
+}
+
+// at returns copies of the rule for other paths.
+func (r Rule) at(paths ...glob.Pattern) []Rule {
+	out := make([]Rule, len(paths))
+	for i, p := range paths {
+		out[i] = r
+		out[i].Path = p
+	}
+	return out
 }
 
 func (r *resolver) fail(o Origin, format string, args ...any) {
@@ -220,6 +263,10 @@ func (r *resolver) split(t Text) (base, rest string, ok bool) {
 		r.fail(t.Origin, "%q: a variable can appear only at the start", s)
 		return "", "", false
 	}
+	if rest == "/" && s != "/" {
+		r.fail(t.Origin, `%q ends in "/"; write %s** for everything under it, or drop the slash for the directory alone`, s, s)
+		return "", "", false
+	}
 	if base == "" {
 		r.fail(t.Origin, "%q: this run has no value for that variable", s)
 		return "", "", false
@@ -239,31 +286,30 @@ func (r *resolver) paths(section string, list []Text, deny bool) []Rule {
 			r.fail(t.Origin, "%q: %v", t.Value, err)
 			continue
 		}
-		for _, c := range canonPattern(pat, r.Canon, deny) {
-			out = append(out, Rule{Section: section, Text: t.Value, Origin: t.Origin, Path: c})
+		rule := Rule{Section: section, Text: t.Value, Origin: t.Origin}
+		real, links := canonPattern(pat, r.Canon)
+		out = append(out, rule.at(real)...)
+		if deny {
+			r.links = append(r.links, rule.at(links...)...)
 		}
 	}
 	return out
 }
 
-// canonPattern resolves symlinks in the literal part of a pattern. A denied
-// path that is itself a symlink yields two patterns: the target, and the link,
-// which could otherwise be replaced.
-func canonPattern(p glob.Pattern, canon func(string) string, deny bool) []glob.Pattern {
-	dir := p.Dir()
-	real := canon(dir)
-	out := []glob.Pattern{p}
-	if real != dir {
-		if q, err := p.Rebase(real); err == nil {
-			out = []glob.Pattern{q}
+// canonPattern resolves the literal part of a pattern. links name the symlinks
+// on the way there.
+func canonPattern(p glob.Pattern, canon func(string) (string, []string)) (real glob.Pattern, links []glob.Pattern) {
+	dir, chain := canon(p.Dir())
+	real = p
+	if q, err := p.Rebase(dir); err == nil {
+		real = q
+	}
+	for _, l := range chain {
+		if q, err := glob.Under(l, ""); err == nil {
+			links = append(links, q)
 		}
 	}
-	if link := path.Join(canon(path.Dir(dir)), path.Base(dir)); deny && dir != "/" && link != real {
-		if q, err := p.Rebase(link); err == nil {
-			out = append(out, q)
-		}
-	}
-	return out
+	return real, links
 }
 
 func (r *resolver) hosts(section string, list []Text) []Rule {

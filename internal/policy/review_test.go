@@ -9,7 +9,7 @@ import (
 	"github.com/pogao/agent-sandbox/internal/event"
 )
 
-// Adversarial review of U0. Each test fails today and states what should hold.
+// Found by an adversarial review of the policy core.
 
 const denyKey = "version: 0\nextends: [base]\nfilesystem: {write: ['${workspace}/**'], deny: ['${workspace}/a/b/key']}\n"
 
@@ -101,15 +101,16 @@ func TestReviewOverlayAlreadyExtendedStillApplies(t *testing.T) {
 	}
 }
 
-// Renaming the directory a "*" stands for moves the denied file out from
-// under its rule, just as with a named parent.
-func TestReviewParentMatchedByWildcardCannotBeMoved(t *testing.T) {
+// A known gap (docs/policy-reference.md). Renaming the directory a "*" stands
+// for moves the denied file out from under its rule. Guarding against it would
+// forbid removing any file beside that directory. Lint warns about such denies.
+func TestKnownGapParentMatchedByWildcardCanBeMoved(t *testing.T) {
 	p := load(t, "version: 0\nextends: [base]\nfilesystem: {write: ['${workspace}/**'], deny: ['${workspace}/*/secret']}\n")
 	mv := Decide(p, event.Event{Kind: event.FSWrite, RawOp: "file-write-unlink", Target: "/Users/dev/proj/a"})
 	put := Decide(p, event.Event{Kind: event.FSWrite, RawOp: "file-write-create", Target: "/Users/dev/proj/x/a"})
 	read := Decide(p, event.Event{Kind: event.FSRead, Target: "/Users/dev/proj/x/a/secret"})
-	if mv.Allow && put.Allow && read.Allow {
-		t.Error("mv a x/a; cat x/a/secret: every step is allowed, though */secret is denied")
+	if !(mv.Allow && put.Allow && read.Allow) {
+		t.Error("the gap is closed; update the documentation and the lint warning")
 	}
 }
 

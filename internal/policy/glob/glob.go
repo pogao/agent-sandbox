@@ -14,9 +14,11 @@ package glob
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -160,7 +162,8 @@ func (p Pattern) render() string {
 func Fold(s string) string {
 	for i := 0; i < len(s); i++ {
 		if s[i] >= utf8.RuneSelf {
-			return norm.NFD.String(strings.ToLower(norm.NFD.String(s)))
+			// The kernel folds fully: "ß" equals "ss", and "ſ" equals "s".
+			return norm.NFD.String(cases.Fold().String(norm.NFD.String(s)))
 		}
 	}
 	return strings.ToLower(s)
@@ -251,7 +254,7 @@ func (p Pattern) Covers(q Pattern) bool {
 		if len(s.parts) == 2 && s.parts[0] == "" && s.parts[1] == "" {
 			return true
 		}
-		return strings.Join(s.parts, "*") == strings.Join(t.parts, "*")
+		return slices.Equal(s.parts, t.parts)
 	})
 }
 

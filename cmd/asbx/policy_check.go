@@ -45,6 +45,9 @@ func policyCheck(args []string) error {
 		if err != nil {
 			return err
 		}
+		if t.Incomplete != "" {
+			fmt.Printf("%s: warning: this trace may lack events: %s\n", path, t.Incomplete)
+		}
 		if printWouldDeny(path, p, t.Events()) {
 			bad = true
 		}

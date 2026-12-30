@@ -8,6 +8,7 @@
 package event
 
 import (
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,6 +43,9 @@ const (
 	// OpProxyPaid marks a request the cost guard refused (PLAN.md §12.1).
 	OpProxyPaid = "proxy-paid-refused"
 )
+
+// OpUnlink is what the kernel reports for removing a path or renaming it away.
+const OpUnlink = "file-write-unlink"
 
 // Record is one distinct raw observation. It never holds file contents,
 // argument strings, or environment values.
@@ -78,10 +82,10 @@ type Event struct {
 var kinds = map[string]Kind{
 	"file-read-data":      FSRead,
 	"file-read*":          FSRead,
+	"file-read-xattr":     FSRead, // the value of an attribute is data
 	"file-map-executable": FSRead,
 
 	"file-read-metadata":  FSMeta,
-	"file-read-xattr":     FSMeta,
 	"file-test-existence": FSMeta,
 
 	// Every other "file-write..." name is a write too; see KindOf.
@@ -117,7 +121,7 @@ func KindOf(rawOp string) Kind {
 func (t *Trace) Events() []Event {
 	listened := map[int]bool{}
 	for _, r := range t.Records {
-		if KindOf(r.RawOp) == NetListen {
+		if KindOf(r.RawOp) == NetListen && r.Verdict == Allow {
 			if p, ok := remotePort(r.Arg); ok && p != 0 {
 				listened[p] = true
 			}
@@ -136,6 +140,9 @@ func (t *Trace) Events() []Event {
 		k := key{e.Kind, e.Target, e.Verdict}
 		if i, ok := at[k]; ok {
 			out[i].Count += e.Count
+			if e.RawOp == OpUnlink {
+				out[i].RawOp = OpUnlink // the one write that can move other paths
+			}
 			continue
 		}
 		at[k] = len(out)
@@ -163,6 +170,7 @@ func (t *Trace) derive(r Record, listened map[int]bool) Event {
 func (t *Trace) deriveNet(e *Event, r Record, listened map[int]bool) {
 	if r.RawOp == OpProxyConnect || r.RawOp == OpProxyPaid {
 		e.Target = strings.ToLower(r.Arg)
+		e.Busy = t.busyThroughProxy(e.Target)
 		return
 	}
 	if p := pathArg(r.Arg); strings.HasPrefix(p, "/") {
@@ -175,7 +183,9 @@ func (t *Trace) deriveNet(e *Event, r Record, listened map[int]bool) {
 		e.Target = r.RawOp + " " + r.Arg
 		return
 	}
-	if slices.Contains(t.PlumbingPorts, port) {
+	// Every profile allows the run's own ports on loopback, so a denied
+	// connection to one of those numbers went to another machine.
+	if e.Kind == NetConnect && r.Verdict == Allow && slices.Contains(t.PlumbingPorts, port) {
 		e.Kind = Plumbing
 	}
 	e.Busy = slices.Contains(t.BusyPorts, port)
@@ -188,6 +198,17 @@ func (t *Trace) deriveNet(e *Event, r Record, listened map[int]bool) {
 		host = "localhost"
 	}
 	e.Target = host + ":" + strconv.Itoa(port)
+}
+
+func (t *Trace) busyThroughProxy(target string) bool {
+	host, port, err := net.SplitHostPort(target)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	loopback := host == "localhost" || strings.HasSuffix(host, ".localhost") || ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
+	n, _ := strconv.Atoi(port)
+	return loopback && slices.Contains(t.BusyPorts, n)
 }
 
 // pathArg strips the "path:" form that some operations use, as in

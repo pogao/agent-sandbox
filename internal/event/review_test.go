@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// Adversarial review of U0. Each test fails today and states what should hold.
+// Found by an adversarial review of the policy core.
 
 func last(t *Trace) Event {
 	evs := t.Events()

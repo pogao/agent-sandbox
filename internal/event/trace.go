@@ -99,6 +99,9 @@ func Read(r io.Reader) (*Trace, error) {
 		if err != nil {
 			return nil, fmt.Errorf("trace record %d: %w", len(t.Records)+1, err)
 		}
+		if rec.RawOp == "" || rec.Verdict != Allow && rec.Verdict != Deny {
+			return nil, fmt.Errorf("trace record %d has no operation or no verdict; is this one trace file?", len(t.Records)+1)
+		}
 		t.Records = append(t.Records, rec)
 	}
 }

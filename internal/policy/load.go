@@ -20,11 +20,17 @@ type Loader struct {
 // add rules or replace single-valued settings. A deny always survives, because
 // Decide lets deny beat allow whatever the order.
 func (l Loader) Load(file string, overlays ...string) (*Document, error) {
-	m := merger{loader: l, state: map[string]loadState{}, doc: &Document{}}
+	m := merger{loader: l, state: map[string]loadState{}, docs: map[string]*Document{}, doc: &Document{}}
 	for _, f := range append([]string{file}, overlays...) {
 		abs, err := filepath.Abs(f)
 		if err != nil {
 			return nil, err
+		}
+		// A file that an earlier one extends is merged already, but as an
+		// overlay its settings still have the last word.
+		if done := m.docs[fileKey(abs)]; done != nil {
+			m.doc.mergeSettings(done, true)
+			continue
 		}
 		if err := m.addFile(abs, f, Origin{}); err != nil {
 			return nil, err
@@ -46,15 +52,19 @@ const (
 type merger struct {
 	loader Loader
 	state  map[string]loadState
+	docs   map[string]*Document
 	doc    *Document
 }
 
-func (m *merger) addFile(path, shown string, from Origin) error {
-	real := path
+func fileKey(path string) string {
 	if r, err := filepath.EvalSymlinks(path); err == nil {
-		real = r
+		path = r
 	}
-	return m.add("file "+real, from, func() (*Document, error) {
+	return "file " + path
+}
+
+func (m *merger) addFile(path, shown string, from Origin) error {
+	return m.add(fileKey(path), from, func() (*Document, error) {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return nil, positioned(from, "cannot read policy file: %v", err)
@@ -63,10 +73,7 @@ func (m *merger) addFile(path, shown string, from Origin) error {
 		if err != nil {
 			return nil, err
 		}
-		m.doc.Files = append(m.doc.Files, real)
-		if path != real {
-			m.doc.Files = append(m.doc.Files, path)
-		}
+		m.doc.Files = append(m.doc.Files, path)
 		return doc, nil
 	}, func(ext Text) error {
 		if filepath.IsAbs(ext.Value) {
@@ -113,7 +120,8 @@ func (m *merger) add(key string, from Origin, load func() (*Document, error), ex
 		}
 	}
 	m.state[key] = loaded
-	m.doc.merge(doc)
+	m.docs[key] = doc
+	m.doc.merge(doc, strings.HasPrefix(key, "file "))
 	return nil
 }
 
@@ -145,7 +153,7 @@ func (l Loader) PresetNames() []string {
 }
 
 // merge applies next on top of d.
-func (d *Document) merge(next *Document) {
+func (d *Document) merge(next *Document, file bool) {
 	if next.Description != "" {
 		d.Description = next.Description
 	}
@@ -159,12 +167,21 @@ func (d *Document) merge(next *Document) {
 	} {
 		*l.dst = append(*l.dst, *l.src...)
 	}
-	if next.ExecDefault.Value != "" {
-		d.ExecDefault = next.ExecDefault
+	d.mergeSettings(next, file)
+}
+
+// mergeSettings applies the single-valued settings. What a file sets replaces
+// what came before it. A preset supplies only what no file has set, and never
+// loosens another preset, because extending one for its reads must not switch
+// a strict setting off (docs/design.md §5.1, rule 2).
+func (d *Document) mergeSettings(next *Document, file bool) {
+	set := func(dst *Text, byFile *bool, v Text, strict string) {
+		if v.Value != "" && (file || dst.Value == "" || !*byFile && dst.Value != strict) {
+			*dst, *byFile = v, file
+		}
 	}
-	if next.HomeMode.Value != "" {
-		d.HomeMode = next.HomeMode
-	}
+	set(&d.ExecDefault, &d.execByFile, next.ExecDefault, "deny")
+	set(&d.HomeMode, &d.homeByFile, next.HomeMode, "throwaway")
 	for _, s := range next.EnvSet {
 		d.EnvSet = slices.DeleteFunc(d.EnvSet, func(old Setting) bool { return old.Name.Value == s.Name.Value })
 		d.EnvSet = append(d.EnvSet, s)

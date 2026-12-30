@@ -122,6 +122,8 @@ func policyExplain(args []string) error {
 			return fmt.Errorf("%q is not an absolute path", target)
 		}
 		target = canon(target)
+	} else if sock, ok := strings.CutPrefix(target, "unix:"); ok {
+		target = "unix:" + canon(sock)
 	} else if kind == event.NetConnect && !strings.Contains(target, ":") {
 		target += ":443"
 	}

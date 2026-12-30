@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"path"
 	"strings"
 
 	"github.com/pogao/agent-sandbox/internal/event"
@@ -74,6 +75,9 @@ func firstPath(rules []Rule, folded string) (Rule, bool) {
 }
 
 func (p *Policy) decideFile(e event.Event) Decision {
+	if path.Clean(e.Target) != e.Target {
+		return Decision{Reason: ByDefault, Note: "the path is not resolved, so no rule can be applied to it"}
+	}
 	path := glob.Fold(e.Target)
 	write := e.Kind == event.FSWrite
 	for _, f := range p.Floor {
@@ -87,12 +91,19 @@ func (p *Policy) decideFile(e event.Event) Decision {
 	if write {
 		if r, ok := firstPath(p.Protected, path); ok {
 			d := by(ByDeny, r)
-			d.Note = "a run cannot change its own policy"
+			switch r.Section {
+			case "policy file":
+				d.Note = "a run cannot change its own policy"
+			case "run output":
+				d.Note = "a run cannot change its own record"
+			default:
+				d.Note = "replacing this symlink would change what a denied path leads to"
+			}
 			return d
 		}
 		// Only removing or renaming a parent matters; creating or changing
 		// one does not move what is below it.
-		if e.RawOp == "file-write-unlink" {
+		if e.RawOp == event.OpUnlink {
 			if r, ok := firstPath(p.Pinned, path); ok {
 				d := by(ByDeny, r)
 				d.Note = "renaming or deleting this directory would move a denied path"
@@ -100,15 +111,35 @@ func (p *Policy) decideFile(e event.Event) Decision {
 			}
 		}
 	}
-	if r, ok := firstPath(p.Write, path); ok {
+	hidden := p.HiddenHome != nil && p.HiddenHome.Path.MatchFolded(path)
+	grants := func(rules []Rule) (Rule, bool) {
+		for _, r := range rules {
+			if (!hidden || r.ReachesHiddenHome()) && r.Path.MatchFolded(path) {
+				return r, true
+			}
+		}
+		return Rule{}, false
+	}
+	if r, ok := grants(p.Write); ok {
 		return by(ByAllow, r)
 	}
 	if !write {
-		if r, ok := firstPath(p.Read, path); ok {
+		if r, ok := grants(p.Read); ok {
 			return by(ByAllow, r)
 		}
 	}
+	if hidden {
+		d := by(ByDeny, *p.HiddenHome)
+		d.Note = "the real home is hidden from a run with a throwaway one; only a rule written with ${realhome} reaches it"
+		return d
+	}
 	return Decision{Reason: ByDefault}
+}
+
+// ReachesHiddenHome reports whether a file rule applies inside the real home
+// of a run that has a throwaway one.
+func (r Rule) ReachesHiddenHome() bool {
+	return strings.HasPrefix(r.Text, "${") || strings.HasPrefix(r.Text, "~")
 }
 
 func (p *Policy) decideExec(e event.Event) Decision {

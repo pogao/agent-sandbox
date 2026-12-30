@@ -49,19 +49,10 @@ func parse(fs *flag.FlagSet, usage string, args []string) ([]string, error) {
 
 func usageError(usage string) error { return errors.New("usage: asbx " + usage) }
 
-// canon resolves symlinks in the longest existing prefix of a path.
+// canon resolves a path as the kernel reports it.
 func canon(path string) string {
-	path = filepath.Clean(path)
-	rest := ""
-	for p := path; ; p = filepath.Dir(p) {
-		if real, err := filepath.EvalSymlinks(p); err == nil {
-			return filepath.Join(real, rest)
-		}
-		if p == "/" || p == "." {
-			return path
-		}
-		rest = filepath.Join(filepath.Base(p), rest)
-	}
+	real, _ := policy.Canon(path)
+	return real
 }
 
 // accountHome is the home directory in the user database, whatever HOME says.
@@ -105,5 +96,5 @@ func loadDocument(file string, overlays ...string) (*policy.Document, error) {
 }
 
 func resolve(doc *policy.Document, dirs policy.Dirs) (*policy.Policy, error) {
-	return policy.Resolver{Dirs: dirs, Canon: canon}.Resolve(doc)
+	return policy.Resolver{Dirs: dirs, Canon: policy.Canon}.Resolve(doc)
 }

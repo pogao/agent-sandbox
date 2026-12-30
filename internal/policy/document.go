@@ -7,6 +7,7 @@ import (
 
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/parser"
+	"github.com/goccy/go-yaml/token"
 )
 
 // Origin says where a rule was written.
@@ -64,6 +65,9 @@ type Document struct {
 	// Files are the policy files on disk that were merged into this one. A run
 	// never lets the agent write to them.
 	Files []string
+
+	// Whether a file, rather than a preset, chose ExecDefault and HomeMode.
+	execByFile, homeByFile bool
 }
 
 // parseDocument reads one policy file. Every unknown key, wrong type, and
@@ -280,6 +284,11 @@ func (p *docParser) settings(_, v ast.Node) error {
 func (p *docParser) text(n ast.Node, what string) (Text, error) {
 	switch n := n.(type) {
 	case *ast.StringNode:
+		// YAML joins an unquoted text that continues on the next line, so a
+		// list entry with one space too many would vanish into the one above.
+		if tk := n.GetToken(); tk.Type == token.StringType && strings.Contains(strings.TrimSpace(tk.Origin), "\n") {
+			return Text{}, p.errorf(n, "%s continues on the next line; check the indentation there, or put the text in quotes", what)
+		}
 		return Text{n.Value, p.origin(n)}, nil
 	case *ast.LiteralNode:
 		return Text{n.Value.Value, p.origin(n)}, nil

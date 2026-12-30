@@ -2,7 +2,7 @@ package glob
 
 import "testing"
 
-// Adversarial review of U0. Each test fails today and states what should hold.
+// Found by an adversarial review of the policy core.
 
 // A "*" in a base directory is a literal character, but Covers compares the
 // joined text, where it looks like a wildcard.

@@ -44,6 +44,7 @@ var (
 		"~/.zsh_sessions/**",
 		"~/.python_history",
 		"~/.node_repl_history",
+		"~/.local/share/fish/fish_history*",
 		"/**/.env",
 	}
 
@@ -56,22 +57,30 @@ var (
 		// ".git" itself is listed so that a prepared directory cannot be
 		// renamed into its place, nor the real one moved aside and edited.
 		"/**/.git",
-		"/**/.git/hooks/**",
-		"/**/.git/config*",
+		// "*.git" also covers bare repositories, and "modules" submodules.
+		"/**/*.git/hooks/**",
+		"/**/*.git/config*",
+		"/**/.git/modules/**/hooks/**",
+		"/**/.git/modules/**/config*",
 	}
 )
 
 // Floor resolves the sensitive list for a run. The entries for "~" cover both
 // the run's home and the account's real one.
-func Floor(d Dirs, canon func(string) string) []FloorRule {
+func Floor(d Dirs, canon func(string) (string, []string)) []FloorRule {
+	rules, _ := floor(d, canon)
+	return rules
+}
+
+// floor also returns the symlinks that lead to entries of the list.
+func floor(d Dirs, canon func(string) (string, []string)) (out []FloorRule, links []Rule) {
 	if canon == nil {
-		canon = func(p string) string { return p }
+		canon = func(p string) (string, []string) { return p, nil }
 	}
 	homes := []string{d.Home}
-	if d.RealHome != "" && d.RealHome != d.Home {
+	if d.RealHome != d.Home {
 		homes = append(homes, d.RealHome)
 	}
-	var out []FloorRule
 	add := func(list []string, writeOnly bool) {
 		for _, text := range list {
 			bases := []string{"/"}
@@ -87,18 +96,17 @@ func Floor(d Dirs, canon func(string) string) []FloorRule {
 				if err != nil {
 					panic("built-in sensitive list: " + text + ": " + err.Error())
 				}
-				for _, c := range canonPattern(pat, canon, true) {
-					out = append(out, FloorRule{
-						Rule:      Rule{Section: "floor", Text: text, Origin: Origin{File: "built-in sensitive list"}, Path: c},
-						WriteOnly: writeOnly,
-					})
-				}
+				rule := Rule{Section: "floor", Text: text, Origin: Origin{File: "built-in sensitive list"}}
+				real, chain := canonPattern(pat, canon)
+				rule.Path = real
+				out = append(out, FloorRule{Rule: rule, WriteOnly: writeOnly})
+				links = append(links, rule.at(chain...)...)
 			}
 		}
 	}
 	add(sensitive, false)
 	add(planted, true)
-	return out
+	return out, links
 }
 
 // OnFloor returns the floor rule that covers a path for the given access.
