@@ -20,6 +20,7 @@ batch w2 w2 w2
 batch w3 w3 w3
 batch w2-presets w2-presets w2-presets
 batch one-draft one-draft one-draft
+batch final final final
 batch throwaway throwaway throwaway
 batch redirect redirect redirect
 batch w1-hosted w1-hosted w1-hosted

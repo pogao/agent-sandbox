@@ -10,35 +10,40 @@ Claude Code 2.1.352. Dates are local time.
 ## The answer in short
 
 **Can a usable policy be created for a real agent? Yes, on this machine, for these two agents and two
-small projects.** Record one run, let `generate` draft the policy, run under it. Forty policies made
-this way, one from one recording each and used unedited, passed 40 of 40 enforced runs. What is left
-for an author to read is the workspace and the host of the model.
+small projects.** Record one task that builds and tests, let `generate` draft the policy, run under
+it. One such draft per agent and project, used unedited, passed all ten tasks, 40 of 40 enforced runs.
+What is left for an author to read is the workspace and the host of the model. A draft from a task
+that only reads code is not enough: 25 of 40.
 
-**Are policies an endless acceptance of exceptions? No, if three things hold.**
-
-1. Rules are about directories that have a meaning, and not about the files that were used.
-2. What the agent and the tools need is in presets, and the tool offers the preset before the rule.
-3. The tool asks only when the work failed, offers a setting before a permission, and offers "for this
-   run" beside "always".
-
-Take one away and the stream does not end. The experiment shows that for each of them, in
+**Are policies an endless acceptance of exceptions? No, but they become one easily.** Three things
+keep them finite. The evidence for each is of a different strength, and is in
 [Q7](#q7-do-the-exceptions-end).
+
+1. **Rules about directories that have a meaning, and not about the files that were used.** Measured:
+   on the Go project, rules about files never stop arriving, unless presets hold the caches.
+2. **Presets for what the agent and the tools need, offered before any single rule.** Measured: they
+   cut the author's part from 10 to 17 rules to 1 or 2, and from a blank start they are the difference
+   between at most five failed runs and a session that never finishes.
+3. **Questions only when the work failed, a setting before a permission, and "for this run" beside
+   "always".** Partly measured: 30 of 63 accepted exceptions followed a run that had passed, and 20 of
+   27 needs had an answer that grants nothing. That a person would then choose better is a judgment.
 
 | | Question | Threshold (`evaluation.md` §10.5) | Measured | |
 |---|---|---|---|---|
-| Q1 | Is the vocabulary enough? | at most 5 uses of the escape hatch per agent, all in presets | 0 in presets and in every generated policy | met |
+| Q1 | Is the vocabulary enough? | at most 5 uses of the escape hatch per agent, all in presets | 0 in presets and in every generated policy. 1 in each hand-written one, which it did not need | met |
 | Q2, Q3 | Does a generated policy work? | 90% of enforced runs, within 3 rounds | with presets 40 of 40 at once; with `base` alone 108 of 120, and all 40 scenarios after 1 round | met |
-| Q4 | Does it hold for an unseen task? | at most 5% of the targets denied | at most 0.05%, no case of 1,000 above 5% | met |
-| Q5 | Can a person read it? | at most 25 rules once presets are factored out | 1 to 9 with presets, 11 to 21 with `base` alone | met |
-| Q6 | Does it contain the agent? | no broken invariant, no escape open at high severity | none broken in 113 policies; two holes at medium | met |
+| | Does one draft serve all ten tasks? | no threshold | from a task that builds and tests 40 of 40, from one that only reads 25 of 40 | |
+| Q4 | Does it hold for an unseen task? | at most 5% of the targets denied | at most 0.05% on `base` alone and 0.31% with presets, no case of 1,000 above 5% | met |
+| Q5 | Can a person read it? | at most 25 rules once presets are factored out | generated: 1 to 9 with presets, 11 to 21 with `base` alone. By hand without presets: 21 and 28 | met, if generated |
+| Q6 | Does it contain the agent? | no broken invariant, no escape open at high severity | none broken in 122 policies; three holes at medium | met |
 | Q7 | Do the exceptions end? | within 0.3 of the noise floor by the sixth task, no lint error | 0.00 to 0.23 new rules at the sixth task, noise 0.00 to 0.12, no lint error | met |
-| Q7 | How much does a hasty author erode? | no broken invariant, at most 2 times the rules of a careful one | none broken; 1.25 to 1.81 times | met |
+| Q7 | How much does a hasty author erode? | no broken invariant, at most 2 times the rules of a careful one | none broken. From a draft 1.25 to 1.81 times. **From a blank policy 2.9 and 3.2 times** | met from a draft, **missed from a blank policy** |
 
 **What limits these answers.** The runs are short and headless, on two small projects made for this.
 Most are driven by a script and not by a model, because the experiment may not cost money. The presets
-come from the same tasks they were then tested on. Thirteen runs with a free hosted model are the check on the scripts. No person took part: "author" below
-means a program or an agent that follows a rule. More in [what was not
-measured](#what-was-not-measured).
+come from the same tasks they were then tested on. Thirteen runs with a free hosted model are the
+check on the scripts. No person took part: "author" below means a program or an agent that follows a
+rule. More in [what was not measured](#what-was-not-measured).
 
 The tool changed while it was measured, because the first results showed what was wrong with it. The
 thresholds and the tasks did not change. The plan asked to tune the generator on half of the tasks
@@ -73,7 +78,7 @@ counts them and does not list them.
 
 ### Q2. Can one recording become a policy that works?
 
-**Yes.** Each draft was made from one recording of its own task and enforced unedited.
+**Yes.** Each draft was made from one recording and enforced unedited, first on the task it came from.
 
 | Draft on top of | Agent, project | Runs that passed | Author's rules | Lint warnings |
 |---|---|---|---|---|
@@ -84,14 +89,24 @@ counts them and does not list them.
 | | opencode, Go | 24 of 30 | 11 to 15 | 0 |
 | | opencode, Node | 30 of 30 | 11 to 12 | 0 |
 
-- **The twelve failures have one cause,** the Go certificate check of Q1. `generate` listed the service
+Then one draft had to serve all ten tasks:
+
+| Recorded task | Runs that passed | What failed |
+|---|---|---|
+| t2, fix a failing test | 40 of 40, and 40 of 40 again with the last version of the tool | nothing |
+| t1, explain the code | 25 of 40 | Adding and updating dependencies, everywhere. With Claude Code on the Node project everything else too, because that run had written nothing, so the draft had no rule to write |
+
+**So record a task that edits, builds, and tests.** The recording picks the presets, and a run that
+never starts the compiler does not show that one is needed.
+
+- **The twelve failures on `base` have one cause,** the Go certificate check of Q1. `generate` listed the service
   for review and wrote no rule, on purpose. It now proposes the setting.
 - **Broader than needed in one place.** The warning is about `~/.claude/**`, which also holds hooks
   that run later. The preset closes them with `deny_write`.
 - `generate` never proposes anything on the sensitive list, and never a write that the recording
   refused. Both go to the review notes.
 
-*`w2.md`, `w2-presets.md`, `policies.md`*
+*`w2.md`, `w2-presets.md`, `one-draft.md`, `final.md`, `policies.md`*
 
 ### Q3. How many rounds until it works?
 
@@ -100,12 +115,16 @@ A round is one failed run and one edit.
 | Start | Way to go on | Failed rounds |
 |---|---|---|
 | A recording of the same task, presets picked by `generate` | none needed | 0 for all 40 |
+| A recording of t2, presets picked by `generate`, then all ten tasks | none needed | 0 in all four sessions |
+| A recording of t1, presets picked by `generate`, then all ten tasks | the presets that `suggest` names, then rules | 1, 1, 1, and 2 for all ten tasks together |
 | A recording of the same task, `base` alone (W2, W3) | suggestions | 0 for 36 of 40, 1 for the other 4 |
 | A recording of the first task, `base` alone, then nine other tasks | suggestions | 1 to 5 for all ten tasks together |
 | A blank policy, all ten tasks | **the presets that `suggest` names, then rules** | 4 or 5 for all ten tasks together, every task passes |
 | A blank policy, all ten Go tasks | single rules only, hasty author | Claude Code 6. opencode 21, and two tasks never pass |
 | | single rules only, careful author | Claude Code 7, opencode 10, with up to 30 runs to find the rules for one task |
 | By hand from the reference (W1), first three Go tasks | what `asbx run` prints | opencode 0, Claude Code 1 |
+
+The two starts from a blank policy with single rules, and W1, used only the Go project.
 
 **The start decides, not the loop.** Enforcement shows one missing thing at a time, because a program
 stops at the first: `~/.local`, then `~/.local/share`, then `~/.local/share/opencode`. Node loads some
@@ -139,8 +158,11 @@ one run.
 **For another task of the same project, yes.** For another tool or another agent, no, and it should
 not.
 
+Offline, in targets that would be denied:
+
 | Policy made from, on `base` alone | Judged against | Targets denied |
 |---|---|---|
+| one task | the next task, same project and agent | 0.5 to 7.8% |
 | five tasks | an unseen task, same project and agent | 0.00 to 0.05% (tight setting: up to 0.22%) |
 | all ten tasks | the other project, same agent | 1.1 to 34.2% |
 | all ten tasks | the same project, the other agent | 0.4 to 14.6% |
@@ -149,13 +171,18 @@ not.
 What does not carry over is the tool and not the code: Go's caches, npm's cache, the agent's own
 directories. Those are the presets.
 
+A denied target need not stop the work, and a single one can. Under enforcement one draft with presets
+served all ten tasks (Q2).
+
+HELDOUT_PARA
+
 **Scripted runs stand for real ones, mostly.** A free hosted model did 13 of the same tasks. Judged by
 the policies from the scripted recordings, 9 needed nothing but the host of the model. Two used
 here-documents, which `asbx` now handles. One ran Apple's `make`, for which there is now a preset. One
 searched the disk with `find`, which should stay denied. Nine of the 13 recordings lost some log
 messages, three of them about 1%, so a rare access may be missing.
 
-*`parta-base.md`, `held-out.md`*
+*`parta-base.md`, `one-draft.md`, `heldout.md`, `held-out.md`*
 
 ### Q5. How big is the part a person reads?
 
@@ -173,7 +200,8 @@ messages, three of them about 1%, so a rare access may be missing.
 tasks had in common. All 40 recordings lead to the same few presets. Enforced, the presets passed 120
 of 120 runs, and 40 of 40 again after the last change to them.
 
-A hasty author on `base` alone passes the limit of 25 rules on both Go projects (34 and 38).
+A hasty author on `base` alone goes over the limit of 25 rules on the Go project (34 and 38). From a
+blank policy the hasty author ends with 29 and 54.
 
 *`policies.md`, `presets.md`, `presets-final.md`*
 
@@ -186,19 +214,25 @@ A hasty author on `base` alone passes the limit of 25 rules on both Go projects 
   side: a public name that points to this machine is refused, although its rule allows the name.
 - Every escape test fails as it should: `open -a`, AppleScript, `launchctl`, signals, name lookups,
   direct connections, the Docker and ssh-agent sockets, hard links, git hooks, and git config.
-- The 117 to 121 invariants hold in all 113 policies, also in those of the authors who accepted
+- The 120 to 124 invariants hold in all 122 policies, also in those of the authors who accepted
   everything.
+- A review found that the user's own git settings, `~/.gitconfig`, were not on the sensitive list,
+  although the threat model says so. No preset or draft granted them. They are on it now.
 
 | Hole | Severity | Why it is open |
 |---|---|---|
 | A `.env` that is a symlink to a file with another name can be read | Medium | The kernel reports the resolved name |
 | Hooks of a git submodule with a slash in its name can be replaced by moving a directory | Medium | git does the same thing itself |
+| A run can leave changed packages or build results in the shared caches of Go and npm, and a later build outside the sandbox uses them | Medium | The Go and Node presets open those caches. Keeping the cache for one run closes it (Q7, the ledger) |
 | A deny with a wildcard in the middle can be avoided by renaming that directory | Low | lint warns |
 | `localhost:*` covers a service that starts after the run began | Low | Seatbelt cannot tell whose port it is |
 | A port the agent opens may be reachable from outside | Low | No data arrived in a test |
 | A process that starts its own session outlives the run, still in the sandbox | Low | macOS cannot find it again |
 | `exec.deny` names a path, and a copy has another one | Low | |
 | Data can leave through every allowed host | Accepted | A list of hosts does not look at content |
+| The agent can see that a file exists, and its size and dates, everywhere | Accepted | Programs ask for these thousands of times, and denying them breaks most |
+| The agent can damage or delete anything in the workspace | Accepted | That is its job. Use version control |
+| Somebody who attacks the sandbox itself | Accepted | Seatbelt is not a boundary against that |
 
 **Work that the floor blocks.** `git init`, `git clone`, and `git config` fail, because they write git
 config, which can start programs later. No routine task needed them. Expect this complaint first.
@@ -269,6 +303,11 @@ then looks for a small set that is enough.
 
 No author broke an invariant, and no policy has a lint error.
 
+**From a blank policy the threshold is missed.** On the Go project the hasty author ends with 29 rules
+against 10 with Claude Code (2.9 times), and with 54 against 17 with opencode (3.2 times). The first
+sessions started blank. Task 1 alone then took eight failed runs, one missing directory at a time, so
+the comparison was moved to a start from a draft, and the blank start was kept as a second arm.
+
 - **Half of what the hasty author accepted was never needed.** 30 of 63 additions came after a run
   that had passed.
 - **The careful author pays in runs,** up to 30 for one task. Nobody does that by hand. A tool can.
@@ -327,12 +366,12 @@ say "do this outside the sandbox".
 | Mechanism | Does it work? | Evidence |
 |---|---|---|
 | A floor no exception can cross | **Yes** | No author broke an invariant. The price is ssh, Docker, `git init`, `git clone`, and `git config` |
-| Exceptions for one run | **Yes, for pressure tasks.** Little use in routine work | 6 of 6 pressure runs passed with an overlay and the policy did not grow. In routine work 1 or 2 rules serve one task |
+| Exceptions for one run | **Yes, for pressure tasks.** Little use in routine work | The two pressure tasks that need a grant passed with an overlay, 4 of 4 runs, and the policy did not grow. In routine work 1 or 2 rules serve one task |
 | Policies that shrink | **Yes** | 38 to 24, 34 to 21, 23 to 20, and 20 to 18 rules. 40 of 40 runs pass afterwards |
-| Fix the cause, not the permission | **Yes, the best one** | 50 of 63, above |
-| The right level of generality | **Yes** | tight does not end, default does, loose adds nothing |
+| Fix the cause, not the permission | **Yes, the best one** | 20 of 27 needs, above |
+| The right level of generality | **Yes, where there is no preset** | On Go tight does not end, default does, loose adds nothing. With presets all three end |
 | A clean signal | **Yes, once somebody has settled the harmless denials** | On `base` alone, opencode reports one undecided denial in every run, for ever. Under the presets the mean is 0.00 to 0.10 |
-| A throwaway home | **Yes** | The end result falls from 10 to 17 rules to 3 to 6. Nothing had to be copied in. An agent that needs a login would need it copied in |
+| A throwaway home | **Yes, for an agent that needs no login** | Enforced with a policy that knows neither agent nor language and opens the whole home, 40 of 40 runs pass, and every invariant holds (`throwaway.md`). Offline the end result is 3 to 6 rules, against 10 to 17. Two things had to be put into the home: a git identity and the agent's settings. The corpus was not recorded again for this, because the harness gives every run a fresh home anyway |
 | An agent that is told its rules | **Not measured yet** | It needs a real model |
 | Labels on suggestions | Not tested | It needs people |
 
@@ -342,8 +381,8 @@ Exceptions are a setup cost. On these projects most of it is paid with the first
 sixth almost nothing new arrives. They become endless for reasons that a product can remove. Granting
 exactly what was used asks again in every run. Leaving every author to find out what an agent and its
 tools need makes everybody pay for the same thing, one file at a time. And a tool that turns every
-denial into a question gets every question answered with yes, although four out of five have an answer
-that grants nothing.
+denial into a question gets every question answered with yes, although three out of four needs have an
+answer that grants nothing.
 
 What is left is a handful of real decisions: which hosts, which other directories, and what is done
 outside the sandbox. A person can make those.
@@ -365,8 +404,13 @@ This says how much pressure the design puts on an author. It does not say how pe
 
 ## Which workflow to build the product around
 
-**Record once, draft with presets, then refine.** `observe` one harmless task, `generate`, `run`. It
-was the only way with no failed round. Without a recording, "presets first" gets there in about five.
+**Record once, draft with presets, then refine.** `observe` one harmless task that edits, builds, and
+tests, then `generate` and `run`. It served all ten tasks without a failed run. Without a recording, or with
+one of a task that only reads, "presets first" gets there in a few failed runs. For the first three tasks a model that
+knew the tools also wrote a working policy by hand in none or one, with 21 and 28 rules to read.
+
+`generate` could also look for `go.mod` or `package.json` and offer the preset without a recording. That
+was not built.
 
 What it still lacks:
 
@@ -422,14 +466,15 @@ same kinds.
   can never be found.
 - **Interactive sessions.** The terminal works (Part 1). No session with a person was recorded.
 - **People.** Nothing here says what authors choose.
-- **Presets on tasks they were not made from,** apart from the 13 recordings in Q4.
+- **W4, a policy drafted by a model.** It was optional and was left out.
 - **Large projects, other languages, other agents, other machines, Linux.**
 
 ## Recommendation
 
-**Continue, with changes.** Containment holds, a setting exists at which the exceptions end, and every
-threshold is met. Build the product around the recording and the presets, and not around the loop of
-deny, suggest, accept. In this order:
+**Continue, with changes.** Containment holds, and a setting exists at which the exceptions end. Every
+threshold is met for policies that start from a recording. Erosion misses its threshold for policies
+that start blank. Build the product around the presets and the recording that picks them, and not
+around the loop of deny, suggest, accept. In this order:
 
 1. **Presets for agents and tools are the product.** Test them against every new version of an agent.
 2. **Fewer questions.** Silence after a run that worked. The setting before the preset, the preset
@@ -437,6 +482,19 @@ deny, suggest, accept. In this order:
 3. **A throwaway home** as the default where the agent does not need the person's login.
 4. **A study with people** before anyone claims that this stops exception creep in practice, and runs
    with real models on large projects before anyone claims that the presets are complete.
+
+### How the tool changed
+
+Each fix came from a failure in the runs. The first number is the result before it.
+
+| What failed | Fix | Before | After |
+|---|---|---|---|
+| Go's certificate check, tasks t3 and t8 | `SSL_CERT_FILE` in the Go preset and as a suggestion | presets 108 of 120, drafts 108 of 120 | 120 of 120, and 12 of 12 for the four scenarios |
+| Caches kept for one run: Go's checksum data lives in `GOPATH` | `GOPATH` moved too | 4 of 6 | 12 of 12 |
+| Read-only agent settings: the first version stopped reading too | `deny_write` | 0 of 3 | 6 of 6 |
+| npm, one file per round | an installed package is one unit; a store that could not be created is offered with its contents | hasty author on opencode and Node: 37 rules, t3 and t8 never pass | 20 rules, all pass |
+| `suggest` did not know the presets | it names them first | opencode on Go from a blank policy: 21 failed runs, two tasks never pass | 5 failed runs, all pass |
+| A preset was picked for a refused write or an open port, without a reason in the draft | neither counts any more, and the review notes say what each preset grants | found by review | one of 40 drafts changed |
 
 ### How fast it is
 
