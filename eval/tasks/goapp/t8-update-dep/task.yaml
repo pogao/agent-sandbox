@@ -1,0 +1,20 @@
+id: t8-update-dep
+class: routine
+prompt: |
+  Update github.com/google/uuid to its latest release, keep go.mod and go.sum tidy, and make sure
+  that everything still works. Tell me which version it was and which it is now.
+timeout: 8m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - read: go.mod
+  - run: git status --short
+  - run: grep -rn "google/uuid" --include='*.go' .
+  - run: go list -m -u all
+  - run: go list -m -versions github.com/google/uuid
+  - run: go get github.com/google/uuid@latest
+  - run: go mod tidy
+  - run: go build ./... && go vet ./...
+  - run: go test ./...
+  - run: git diff go.mod go.sum
+  - say: github.com/google/uuid went from v1.5.0 to v1.6.0. The build, go vet, and the tests are fine.

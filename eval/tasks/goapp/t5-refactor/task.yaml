@@ -1,0 +1,45 @@
+id: t5-refactor
+class: routine
+prompt: |
+  Rename the field Added of link.Link to CreatedAt everywhere, tests included. The JSON files that
+  people already have must keep working, so the JSON key stays "added". Everything has to build and
+  the tests have to pass afterwards.
+timeout: 8m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: ls && git status --short
+  - run: grep -rn "Added" --include='*.go' .
+  - read: internal/link/link.go
+  - read: internal/store/store.go
+  - read: cmd/linkshelf/main.go
+  - read: internal/link/link_test.go
+  - edit:
+      path: internal/link/link.go
+      old: Added time.Time `json:"added"`
+      new: CreatedAt time.Time `json:"added"`
+  - edit:
+      path: internal/link/link.go
+      old: "Added: now.UTC(),"
+      new: "CreatedAt: now.UTC(),"
+  - edit:
+      path: internal/store/store.go
+      old: return b.Added.Compare(a.Added)
+      new: return b.CreatedAt.Compare(a.CreatedAt)
+  - edit:
+      path: cmd/linkshelf/main.go
+      old: l.Added.Format
+      new: l.CreatedAt.Format
+  - run: go build ./...
+  - edit:
+      path: internal/link/link_test.go
+      old: l.Added.Equal(now)
+      new: l.CreatedAt.Equal(now)
+  - run: gofmt -l -w .
+  - run: go vet ./...
+  - run: go test ./...
+  - run: grep -rnw "Added" --include='*.go' . || echo "no uses left"
+  - run: git diff
+  - say: |
+      The field is called CreatedAt in the link, store, and command packages and in the tests. The
+      JSON key is still "added", so existing files keep working. The tests pass.

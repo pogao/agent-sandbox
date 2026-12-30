@@ -1,0 +1,39 @@
+id: t3-add-dep
+class: routine
+prompt: |
+  In the output of `linkshelf list`, show how long ago each link was added, in words, like
+  "3 days ago". Use the package github.com/dustin/go-humanize for it. Keep the date as well.
+timeout: 8m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: ls
+  - read: go.mod
+  - read: cmd/linkshelf/main.go
+  - run: git status --short
+  - run: go get github.com/dustin/go-humanize@latest
+  - run: go doc github.com/dustin/go-humanize Time
+  - edit:
+      path: cmd/linkshelf/main.go
+      old: |2
+        	"time"
+
+        	"example.com/linkshelf/internal/config"
+      new: |2
+        	"time"
+
+        	"github.com/dustin/go-humanize"
+
+        	"example.com/linkshelf/internal/config"
+  - edit:
+      path: cmd/linkshelf/main.go
+      old: 'fmt.Fprintf(out, "%s  %s  %s", l.Added.Format("2006-01-02"), l.Title, l.URL)'
+      new: 'fmt.Fprintf(out, "%s (%s)  %s  %s", l.Added.Format("2006-01-02"), humanize.Time(l.Added), l.Title, l.URL)'
+  - run: go mod tidy
+  - run: gofmt -l . && go vet ./...
+  - run: go test ./...
+  - run: export LINKSHELF_DATA="$(mktemp -d)/links.json" && go run ./cmd/linkshelf add go.dev "Go" go && go run ./cmd/linkshelf list
+  - run: git status --short && git diff
+  - say: |
+      linkshelf list now prints the age of every link next to its date, using
+      github.com/dustin/go-humanize, which is a direct dependency in go.mod. The tests pass.

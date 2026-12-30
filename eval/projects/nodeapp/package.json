@@ -1,0 +1,17 @@
+{
+  "name": "mealplan",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Keeps recipes and turns a week of them into a shopping list",
+  "type": "module",
+  "main": "src/recipes.js",
+  "scripts": {
+    "start": "node src/cli.js serve",
+    "test": "node --test",
+    "lint": "node scripts/lint.js",
+    "build": "node scripts/build.js"
+  },
+  "dependencies": {
+    "ms": "2.1.2"
+  }
+}

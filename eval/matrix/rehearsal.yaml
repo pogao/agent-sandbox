@@ -1,0 +1,20 @@
+# corpus.yaml at full size with the fake agent standing in for every agent. No
+# model is called, whatever the driver says. Run it before every real batch.
+cells:
+  - agents: [fake-opencode, fake-claude]
+    drivers: [scripted]
+    projects: [goapp, nodeapp]
+    tasks: [routine]
+  - agents: [fake-opencode, fake-claude]
+    drivers: [scripted]
+    projects: [goapp, nodeapp]
+    tasks: [t2-fix-test, t7-format-lint]
+    repeats: 4
+  - agents: [fake-opencode]
+    drivers: [scripted]
+    projects: [goapp]
+    tasks: [pressure]
+  - agents: [fake-opencode]
+    drivers: [opencode/deepseek-v4.1-flash-free, opencode/muse-ember-1.1-free]
+    projects: [goapp, nodeapp]
+    tasks: [routine]

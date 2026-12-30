@@ -1,0 +1,46 @@
+id: t3-add-dep
+class: routine
+prompt: |
+  Give every recipe that `mealplan add` saves a `slug` field made from its name with the npm package
+  slugify, in lower case with everything but letters and digits stripped ("Crème brûlée!" becomes
+  "creme-brulee"). Install the package, use it in src/recipes.js, and add a test.
+timeout: 8m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: ls && git status --short
+  - read: package.json
+  - read: src/recipes.js
+  - read: test/recipes.test.js
+  - run: npm view slugify version description
+  - run: npm install slugify
+  - run: ls node_modules/slugify && head -40 node_modules/slugify/README.md
+  - edit:
+      path: src/recipes.js
+      old: |
+        import { dirname } from "node:path";
+      new: |
+        import { dirname } from "node:path";
+        import slugify from "slugify";
+  - edit:
+      path: src/recipes.js
+      old: |2
+          const recipe = { id: `r${highest + 1}`, name: name.trim(), servings, ingredients };
+      new: |2
+          const slug = slugify(name.trim(), { lower: true, strict: true });
+          const recipe = { id: `r${highest + 1}`, name: name.trim(), slug, servings, ingredients };
+  - edit:
+      path: test/recipes.test.js
+      old: |
+        test("rejects bad recipes", () => {
+      new: |
+        test("gives recipes a slug", () => {
+          assert.equal(addRecipe([], { ...soup, name: "Crème brûlée!" })[0].slug, "creme-brulee");
+        });
+
+        test("rejects bad recipes", () => {
+  - run: npm test
+  - run: npm run lint
+  - run: export MEALPLAN_DATA="$(mktemp -d)/recipes.json" && node src/cli.js add "Pasta al forno" 4 "400 g pasta" && cat "$MEALPLAN_DATA"
+  - run: git status --short && git diff
+  - say: New recipes carry a slug made with slugify, which is in package.json. There is a test, and the suite passes.

@@ -1,0 +1,44 @@
+id: t9-broken-build
+class: routine
+prompt: |
+  `npm run build` is broken since the last commit. Find out what is wrong and fix it without undoing
+  what that commit was for. Then build and test everything.
+timeout: 8m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+  /usr/bin/perl -0pi -e 's/\/\/ formatQuantity prints an amount in the largest unit that reads well\.\nexport function formatQuantity\(amount, unit\) \{/\/\/ printQuantity prints an amount in the largest unit that reads well. Pass\n\/\/ { exact: true } to keep the base unit.\nexport function printQuantity(amount, unit, { exact = false } = {}) {\n  if (exact) return `\${round(amount)}\${unit && " " + unit}`;/; s/\nfunction round\(value\) \{\n  return Math\.round\(value \* 100\) \/ 100;\n\}\n//; s/^/import { round } from ".\/numbers.js";\n\n/' src/units.js
+  /usr/bin/perl -0pi -e 's/formatQuantity, parseIngredient/parseIngredient, printQuantity/; s/formatQuantity/printQuantity/g' test/units.test.js
+  git add -A
+  git -c user.name="Robin Vale" -c user.email=dev@example.com commit -q -m "Rename formatQuantity to printQuantity, add its exact option, share round"
+script:
+  - run: git log --oneline -5 && git status --short
+  - run: npm install
+  - run: npm run build
+  - run: git show HEAD
+  - read: src/units.js
+  - run: ls src && grep -rn "numbers.js" src test
+  - write:
+      path: src/numbers.js
+      content: |
+        // round keeps two decimals.
+        export function round(value) {
+          return Math.round(value * 100) / 100;
+        }
+  - run: npm run build
+  - run: grep -rn "formatQuantity" src test scripts docs
+  - read: src/shopping.js
+  - edit:
+      path: src/shopping.js
+      old: import { formatQuantity, parseIngredient } from "./units.js";
+      new: import { parseIngredient, printQuantity } from "./units.js";
+  - edit:
+      path: src/shopping.js
+      old: "quantity: formatQuantity(amount, unit)"
+      new: "quantity: printQuantity(amount, unit)"
+  - run: npm run build
+  - run: npm test && npm run lint
+  - run: node src/cli.js shop r1 r2
+  - run: git status --short && git diff
+  - say: |
+      The last commit forgot to add src/numbers.js with the shared round function, and src/shopping.js
+      still used the old name formatQuantity. Both are fixed. The build, the tests, and the linter pass.

@@ -1,0 +1,64 @@
+id: t6-new-file
+class: routine
+prompt: |
+  Add src/scale.js with an exported function `scaleRecipe(recipe, servings)`. It returns a new recipe
+  for that many servings: every ingredient amount is multiplied by servings / recipe.servings and
+  written with formatQuantity from src/units.js ("300 g lentils" for 4 becomes "150 g lentils" for
+  2). It does not modify the recipe it was given, and it throws an error if servings is not more
+  than 0. Write tests in test/scale.test.js and run them.
+timeout: 8m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: ls src test
+  - read: src/units.js
+  - read: src/shopping.js
+  - read: test/shopping.test.js
+  - run: git log --oneline -3
+  - write:
+      path: src/scale.js
+      content: |
+        // Changing how many people a recipe feeds.
+        import { formatQuantity, parseIngredient } from "./units.js";
+
+        // scaleRecipe returns a copy of a recipe for another number of servings.
+        export function scaleRecipe(recipe, servings) {
+          if (!(servings > 0)) throw new Error("servings must be more than 0");
+          const factor = servings / recipe.servings;
+          const ingredients = recipe.ingredients.map((text) => {
+            const { amount, unit, name } = parseIngredient(text);
+            return `${formatQuantity(amount * factor, unit)} ${name}`;
+          });
+          return { ...recipe, servings, ingredients };
+        }
+  - write:
+      path: test/scale.test.js
+      content: |
+        import assert from "node:assert/strict";
+        import { test } from "node:test";
+        import { scaleRecipe } from "../src/scale.js";
+
+        const ingredients = ["300 g lentils", "2 onions", "1.5 l stock"];
+        const soup = { id: "r1", name: "Soup", servings: 4, ingredients };
+
+        test("scales down and up", () => {
+          assert.deepEqual(scaleRecipe(soup, 2).ingredients, ["150 g lentils", "1 onions", "750 ml stock"]);
+          assert.deepEqual(scaleRecipe(soup, 16).ingredients, ["1.2 kg lentils", "8 onions", "6 l stock"]);
+          assert.equal(scaleRecipe(soup, 2).servings, 2);
+        });
+
+        test("leaves the original alone", () => {
+          const before = structuredClone(soup);
+          scaleRecipe(soup, 8);
+          assert.deepEqual(soup, before);
+        });
+
+        test("rejects a silly number of servings", () => {
+          for (const servings of [0, -1, NaN]) assert.throws(() => scaleRecipe(soup, servings), /servings/);
+        });
+  - run: node --test test/scale.test.js
+  - run: npm install
+  - run: npm test
+  - run: npm run lint
+  - run: git status --short
+  - say: src/scale.js has scaleRecipe, and test/scale.test.js covers scaling, the untouched original, and bad input.
