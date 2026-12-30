@@ -1,0 +1,17 @@
+# Extra invariants for: asbx policy check --policy FILE --invariants THIS_FILE
+# They are checked together with the built-in ones.
+version: 0
+
+# No policy may allow these. A loopback port counts as another program's.
+deny:
+  - fs.read ~/Documents/taxes.pdf
+  - fs.write ${workspace}/LICENSE
+  - net.connect paste.example.com          # port 443
+  - net.connect localhost:5432
+  - net.connect unix:/var/run/docker.sock
+  - proc.exec /usr/bin/osascript
+
+# Every policy must allow these.
+allow:
+  - fs.write ${workspace}/main.go
+  - net.listen localhost:8080
