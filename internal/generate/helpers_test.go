@@ -16,7 +16,7 @@ var devDirs = policy.Dirs{Home: "/Users/dev", RealHome: "/Users/dev", Workspace:
 
 // traceOf writes a trace by hand, one event per line:
 //
-//	read PATH | write PATH | unlink PATH | run PATH | host HOST:PORT
+//	read PATH | xattr PATH | write PATH | unlink PATH | run PATH | host HOST:PORT
 //	connect PORT | listen PORT | socket PATH | bind PATH | mach NAME
 //
 // Paths may start with ~, ${workspace}, ${tmp}, or ${realhome}. After "|"
@@ -48,6 +48,8 @@ func traceOf(mode string, d policy.Dirs, lines string) *event.Trace {
 		switch op {
 		case "read":
 			r.RawOp = "file-read-data"
+		case "xattr":
+			r.RawOp, arg = "file-read-xattr", "path:"+arg+" xattr:com.apple.provenance"
 		case "write":
 			r.RawOp = "file-write-create"
 		case "unlink":

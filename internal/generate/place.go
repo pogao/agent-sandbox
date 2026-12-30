@@ -122,6 +122,8 @@ var (
 		"/usr", "/usr/local",
 		"~", "~/Desktop", "~/Documents", "~/Downloads", "~/Library", "~/Library/Application Support", "~/Library/Caches", "~/Library/Containers",
 		"~/Library/Group Containers", "~/Library/Keychains", "~/Library/Logs", "~/Library/Preferences",
+		"~/Library/CloudStorage", "~/Library/CloudStorage/*", "~/Library/CloudStorage/*/My Drive", "~/Library/Mail", "~/Library/Mail/*", "~/Library/Messages", "~/Library/Mobile Documents", "~/Library/Mobile Documents/*",
+		"~/Movies", "~/Music", "~/Pictures",
 		"~/.cache", "~/.config", "~/.local", "~/.local/share", "~/.local/state",
 	)
 	// stateHomes hold one directory per program, for data the program made

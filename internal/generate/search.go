@@ -31,22 +31,7 @@ type process struct {
 // with a given name for what several of them read, so a file that a search and
 // a later process of the same name read counts for the search.
 func SearchOf(t *event.Trace) Search {
-	vars := variables(policy.Dirs{Home: t.Home, RealHome: t.RealHome, Workspace: t.Workspace, Tmp: t.Tmp})
-	places := map[process]map[string]bool{}
-	for _, r := range t.Records {
-		if event.KindOf(r.RawOp) != event.FSRead || !strings.HasPrefix(r.Arg, "/") || r.Proc == "" {
-			continue
-		}
-		at := locate(vars, r.Arg)
-		if at.own() {
-			continue
-		}
-		p := process{r.Proc, r.PID}
-		if places[p] == nil {
-			places[p] = map[string]bool{}
-		}
-		places[p][at.area()] = true
-	}
+	places := areasRead(t, variables(policy.Dirs{Home: t.Home, RealHome: t.RealHome, Workspace: t.Workspace, Tmp: t.Tmp}))
 	s := Search{only: map[eventKey]bool{}}
 	searched := func(r event.Record) bool { return len(places[process{r.Proc, r.PID}]) >= wide }
 	for p, in := range places {
@@ -71,12 +56,47 @@ func SearchOf(t *event.Trace) Search {
 	return s
 }
 
+// areasRead lists where each process read, outside the run's own directories.
+func areasRead(t *event.Trace, vars []variable) map[process]map[string]bool {
+	out := map[process]map[string]bool{}
+	for _, r := range t.Records {
+		if event.KindOf(r.RawOp) != event.FSRead || !strings.HasPrefix(r.Arg, "/") || r.Proc == "" {
+			continue
+		}
+		at := locate(vars, r.Arg)
+		if at.own() {
+			continue
+		}
+		p := process{r.Proc, r.PID}
+		if out[p] == nil {
+			out[p] = map[string]bool{}
+		}
+		out[p][at.area()] = true
+	}
+	return out
+}
+
 // Only reports a read that nothing but searches made.
 func (s Search) Only(e event.Event) bool { return s.only[eventKey{e.Kind, e.Target, e.Verdict}] }
 
-// area is the place a path belongs to. Two levels tell /Applications/A.app from
-// /Applications/B.app, and keep what a package manager installs in one place.
-func (p place) area() string { return place{p.root, p.segs[:min(2, len(p.segs))]}.String() }
+// area is the part of the disk that one rule could open for a path: the first
+// directory that may be granted whole, or the file, if there is none. Names that
+// one pattern would cover are one area. A search is what no small number of
+// rules could answer.
+func (p place) area() string {
+	if len(p.segs) == 0 {
+		return p.String()
+	}
+	n := 1
+	for n < len(p.segs) && isOneOf(ceilings, place{p.root, p.segs[:n]}) {
+		n++
+	}
+	name, _ := volatile(p.segs[n-1])
+	if name = digitRun.ReplaceAllString(name, "*"); !anchored(name) {
+		name = p.segs[n-1] // no rule would say "*" there
+	}
+	return place{p.root, p.segs[:n-1]}.child(name).String()
+}
 
 // Areas lists where paths of a run lie, each area once. Those in the home come
 // first, because a task is more likely to need them.

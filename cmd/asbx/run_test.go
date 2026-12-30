@@ -45,16 +45,16 @@ func TestDenialReport(t *testing.T) {
 
 	search := &event.Trace{Header: event.Header{Mode: "enforce", Home: "/Users/dev", ExitCode: 1}}
 	for i := range 50 {
-		search.Records = append(search.Records, event.Record{RawOp: "file-read-data", Arg: fmt.Sprintf("/Library/Part%d", i), Verdict: event.Deny, Count: 1, Proc: "find\nasbx: forged"})
+		search.Records = append(search.Records, event.Record{RawOp: "file-read-data", Arg: fmt.Sprintf("/Library/Part%c%c", 'A'+i/26, 'a'+i%26), Verdict: event.Deny, Count: 1, Proc: "find\nasbx: forged"})
 	}
 	search.Records = append(search.Records, event.Record{RawOp: "file-read-data", Arg: "/Users/dev/.toolrc", Verdict: event.Deny, Count: 1, Proc: "find\nasbx: forged"})
 	got := denialReport(p, search, "trace.jsonl", "policy.yaml", nil, nil, "")
-	for _, want := range []string{"searched the disk and was refused in 51 places: ~/.toolrc, /Library/Part0", "and 43 more", "if the denials above do not explain"} {
+	for _, want := range []string{"searched the disk and was refused in 51 places: ~/.toolrc, /Library/PartAa", "and 43 more", "if the denials above do not explain"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("after a search, want %q in\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "\nasbx: forged") || strings.Contains(got, "Part49") {
+	if strings.Contains(got, "\nasbx: forged") || strings.Contains(got, "PartBx") {
 		t.Errorf("a search is not summed up in one line:\n%s", got)
 	}
 	search.ExitCode = 0

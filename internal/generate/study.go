@@ -58,6 +58,7 @@ type access struct {
 	run   int
 	at    place // for paths, programs, and Unix sockets
 	procs []string
+	dir   bool // a program that opens nothing but directories was at it
 }
 
 type run struct {
@@ -122,9 +123,10 @@ func (s *study) accesses() []*access {
 	var out []*access
 	for i := range s.runs {
 		r := &s.runs[i]
-		procs := processes(r.Trace)
+		procs, dirs := processes(r.Trace), directories(r.Trace)
 		for _, e := range r.Events() {
-			a := &access{Event: e, run: i, procs: procs[eventKey{e.Kind, e.Target, e.Verdict}]}
+			k := eventKey{e.Kind, e.Target, e.Verdict}
+			a := &access{Event: e, run: i, procs: procs[k], dir: dirs[k]}
 			switch e.Kind {
 			case event.FSRead, event.FSWrite, event.ProcExec:
 				a.at = locate(r.vars, e.Target)
@@ -165,6 +167,22 @@ func processes(t *event.Trace) map[eventKey][]string {
 			k := eventKey{e.Kind, e.Target, e.Verdict}
 			out[k] = append(out[k], proc)
 		}
+	}
+	return out
+}
+
+// listers open or make directories, and never a file in them.
+var listers = []string{"du", "fd", "find", "ls", "mkdir", "tree"}
+
+// directories finds the events that were about a directory. The attributes that
+// ls -l@ reads can be those of a file.
+func directories(t *event.Trace) map[eventKey]bool {
+	records := slices.DeleteFunc(slices.Clone(t.Records), func(r event.Record) bool {
+		return !slices.Contains(listers, r.Proc) || r.RawOp == "file-read-xattr"
+	})
+	out := map[eventKey]bool{}
+	for _, e := range (&event.Trace{Header: t.Header, Records: records}).Events() {
+		out[eventKey{e.Kind, e.Target, e.Verdict}] = true
 	}
 	return out
 }

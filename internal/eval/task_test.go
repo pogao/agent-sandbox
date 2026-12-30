@@ -109,6 +109,7 @@ func TestMatrices(t *testing.T) {
 	for name, want := range map[string]int{
 		"local.yaml":       1 + 2*(2*2+5*5) + 20, // t1; two arms of two routine and five pressure tasks; the corpus
 		"local-draft.yaml": 20,
+		"local-once.yaml":  3 * 3,
 	} {
 		local := load(name)
 		if len(local) != want {

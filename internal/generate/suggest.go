@@ -117,7 +117,8 @@ func Suggest(doc *policy.Document, in []Input, o Options) (*Advice, error) {
 }
 
 // options builds the ladder around one proposal: narrower ones that cover the
-// same events, the proposal itself, and one step wider.
+// same events, the proposal itself, a refused directory with what is in it, and
+// one step wider.
 func (s *study) options(p Proposal, base []*policy.Policy, need []*access) Suggestion {
 	var ladder [][]Proposal
 	if p.Why != "" {
@@ -126,6 +127,9 @@ func (s *study) options(p Proposal, base []*policy.Policy, need []*access) Sugge
 		}
 	}
 	ladder = append(ladder, []Proposal{p})
+	if c, ok := s.contents(p, need); ok {
+		ladder = append(ladder, []Proposal{c})
+	}
 	if w, ok := s.wider(p, base, need); ok {
 		ladder = append(ladder, []Proposal{w})
 	}
@@ -189,6 +193,35 @@ func (s *study) again(p Proposal, t Thresholds) []Proposal {
 	return out
 }
 
+// contents offers a directory with what is in it, when the run was refused the
+// directory. Nothing in the trace can show the files that it would have used
+// next, and a rule for the directory alone leads to the next refusal.
+func (s *study) contents(p Proposal, need []*access) (Proposal, bool) {
+	c := Proposal{Section: p.Section, Why: "the directory with what is in it"}
+	if p.Section != "filesystem.read" && p.Section != "filesystem.write" || p.Why != "" {
+		return c, false
+	}
+	at := parsePlace(p.Pattern)
+	write := p.Section == "filesystem.write"
+	dir := write && holdsPrograms(at.last()) || slices.ContainsFunc(p.from, func(a *access) bool { return a.dir })
+	if at.own() || !dir || s.isCeiling(at) || !s.clearOfFloor(at.child("**"), write) {
+		return c, false
+	}
+	c.Pattern = at.child("**").String()
+	c.from = s.granted(c, need)
+	return c, true
+}
+
+func (s *study) granted(p Proposal, need []*access) []*access {
+	var out []*access
+	for _, a := range need {
+		if s.grants(p, a) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // wider offers the next larger thing that still has a meaning: the directory
 // around a path, or the domain around several hosts.
 func (s *study) wider(p Proposal, base []*policy.Policy, need []*access) (Proposal, bool) {
@@ -229,11 +262,7 @@ func (s *study) wider(p Proposal, base []*policy.Policy, need []*access) (Propos
 		}
 		w.Pattern, w.Why = dir.child("**").String(), "the directory around it"
 	}
-	for _, a := range need {
-		if s.grants(w, a) {
-			w.from = append(w.from, a)
-		}
-	}
+	w.from = s.granted(w, need)
 	return w, true
 }
 

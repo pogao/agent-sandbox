@@ -317,7 +317,8 @@ Three details exist to resist exception creep (§1.3), and each is part of what 
   not covered by any rule (nobody has decided yet). Only the second kind asks for the author's
   attention. A known-harmless denial can be settled once with an explicit deny rule.
 - **Every suggestion is labelled** with its lint severity, whether it widens an existing rule, and
-  how many of the given traces need it. The narrowest addition is offered first.
+  how many of the given traces need it. The narrowest addition is offered first. A directory that was
+  refused is also offered with what is in it, because the trace cannot show the files behind it.
 - **`usage` is the way policies shrink.** A trace *needs* a rule if removing the rule would change
   at least one decision for that trace. Rules needed by no trace are candidates for removal; rules
   needed by exactly one are candidates for an overlay. `usage` reports; it never edits.
