@@ -360,10 +360,11 @@ filesystem:
 	type use struct{ needed, matched []bool }
 	got := map[string]use{}
 	for _, events := range [][]event.Event{read("/a/x", "/a/b/y"), read("/a/x", "/once/z")} {
-		n := NeedOf(p, events)
+		n := NewUse(len(p.AllowRules()))
+		n.Add(p, events)
 		for i, r := range p.AllowRules() {
 			u := got[r.Text]
-			got[r.Text] = use{append(u.needed, n.Needed[i]), append(u.matched, n.Matched[i])}
+			got[r.Text] = use{append(u.needed, n.Needed()[i]), append(u.matched, n.Matched()[i])}
 		}
 	}
 	for text, want := range map[string]use{
@@ -375,5 +376,43 @@ filesystem:
 		if g := got[text]; !slices.Equal(g.needed, want.needed) || !slices.Equal(g.matched, want.matched) {
 			t.Errorf("%s: needed %v matched %v, want %v %v", text, g.needed, g.matched, want.needed, want.matched)
 		}
+	}
+}
+
+// Rules can cover for each other, so not everything that is unneeded on its own
+// can go at once.
+func TestSpareRules(t *testing.T) {
+	p := load(t, `version: 0
+extends: [base]
+filesystem:
+  read: [/a/x, /a/*, /twin/x, /tw*/x]
+  write: [~/go, ~/go/bin, ~/go/pkg/**, ~/lone]
+`)
+	u := NewUse(len(p.AllowRules()))
+	u.Add(p, []event.Event{
+		{Kind: event.FSRead, Target: "/a/x"}, {Kind: event.FSRead, Target: "/a/y"}, {Kind: event.FSRead, Target: "/twin/x"},
+		{Kind: event.FSWrite, Target: p.Dirs.Home + "/go", RawOp: event.OpCreate}, // on the way to ~/go/pkg
+		{Kind: event.FSWrite, Target: p.Dirs.Home + "/go/pkg/m", RawOp: event.OpCreate},
+		{Kind: event.FSWrite, Target: p.Dirs.Home + "/lone", RawOp: event.OpCreate},
+		{Kind: event.FSWrite, Target: p.Dirs.Home + "/go/bin", RawOp: event.OpCreate},
+	})
+	spare := u.Spare(func(int) bool { return true })
+	var got []string
+	twins := 0
+	for i, r := range p.AllowRules() {
+		switch {
+		case r.Text == "/twin/x" || r.Text == "/tw*/x":
+			if spare[i] {
+				twins++
+			}
+		case spare[i]:
+			got = append(got, r.Text)
+		}
+	}
+	if want := []string{"/a/x", "~/go"}; !slices.Equal(got, want) || twins != 1 {
+		t.Errorf("spare: %v and %d of the twins, want %v and one", got, twins, want)
+	}
+	if none := u.Spare(func(int) bool { return false }); slices.Contains(none, true) {
+		t.Error("a rule that is no candidate was picked")
 	}
 }

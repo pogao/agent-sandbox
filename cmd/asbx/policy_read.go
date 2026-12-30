@@ -27,7 +27,8 @@ func policyUsage(args []string) error {
 		return err
 	}
 	var rules []policy.Rule
-	var needed, matched [][]string
+	var all *policy.Use
+	var needed [][]string
 	for _, path := range traces {
 		t, err := event.ReadFile(path)
 		if err != nil {
@@ -39,18 +40,20 @@ func policyUsage(args []string) error {
 		}
 		if rules == nil {
 			rules = p.AllowRules()
-			needed, matched = make([][]string, len(rules)), make([][]string, len(rules))
+			all, needed = policy.NewUse(len(rules)), make([][]string, len(rules))
 		}
-		n := policy.NeedOf(p, t.Events())
-		for i := range rules {
-			if n.Needed[i] {
+		one := policy.NewUse(len(rules))
+		one.Add(p, t.Events())
+		all.Add(p, t.Events())
+		for i, yes := range one.Needed() {
+			if yes {
 				needed[i] = append(needed[i], path)
-			}
-			if n.Matched[i] {
-				matched[i] = append(matched[i], path)
 			}
 		}
 	}
+	matched := all.Matched()
+	own := func(i int) bool { return !strings.HasPrefix(rules[i].Origin.File, "preset:") }
+	spare := all.Spare(own)
 	section := func(title string, pick func(i int) (string, bool)) {
 		first := true
 		for i, r := range rules {
@@ -64,21 +67,35 @@ func policyUsage(args []string) error {
 		}
 	}
 	section("Not used by any trace (candidates for removal):", func(i int) (string, bool) {
-		return "", len(matched[i]) == 0
+		return "", own(i) && !matched[i]
 	})
-	section("Redundant: another rule covers everything they match:", func(i int) (string, bool) {
-		return "", len(matched[i]) > 0 && len(needed[i]) == 0
+	section("Can go, all of them together: other rules cover what they were used for:", func(i int) (string, bool) {
+		return "", spare[i]
 	})
 	section("Needed by exactly one trace (candidates for an overlay):", func(i int) (string, bool) {
-		if len(needed[i]) != 1 || len(traces) == 1 {
+		if !own(i) || spare[i] || len(needed[i]) != 1 || len(traces) == 1 {
 			return "", false
 		}
 		return needed[i][0], true
 	})
 	section("Needed:", func(i int) (string, bool) {
 		n := len(needed[i])
-		return fmt.Sprintf("by %d of %d traces", n, len(traces)), n > 1 || n == 1 && len(traces) == 1
+		note := fmt.Sprintf("by %d of %d traces", n, len(traces))
+		if n == 0 {
+			note = "unless another rule for the same thing stays"
+		}
+		return note, own(i) && matched[i] && !spare[i] && (n != 1 || len(traces) == 1)
 	})
+	used, preset := 0, 0
+	for i := range rules {
+		if !own(i) {
+			preset++
+			if matched[i] {
+				used++
+			}
+		}
+	}
+	fmt.Printf("Presets: the traces use %d of their %d rules.\n", used, preset)
 	return nil
 }
 

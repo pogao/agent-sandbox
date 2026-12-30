@@ -1,0 +1,10 @@
+# Does a policy still work after it lost every rule that "asbx policy usage"
+# calls unused or spare? Write the policies first, with eval/shrink.py.
+cells:
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp, nodeapp]
+    tasks: [routine]
+    mode: enforce
+    arm: shrunk
+    policy: runs/authors/draft-{agent}-{project}-accept-all/shrunk.yaml
