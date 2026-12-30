@@ -43,6 +43,15 @@ func policySuggest(args []string) error {
 	if err != nil {
 		return err
 	}
+	for _, t := range in {
+		p, err := resolve(doc, traceDirs(t.Trace))
+		if err != nil {
+			return err
+		}
+		if hint := presetHint(p, t.Trace); hint != "" {
+			fmt.Printf("# %s: %s\n", t.Name, hint)
+		}
+	}
 	fmt.Print(adv.YAML(*pick == "general"))
 	fmt.Fprint(os.Stderr, adv.Review())
 	return nil
