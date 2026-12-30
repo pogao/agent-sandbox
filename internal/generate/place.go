@@ -131,9 +131,19 @@ var (
 	// adds names that no earlier run could have shown.
 	packageDirs = places("~/go/pkg", "~/.npm", "~/.bun/install/cache", "~/.cargo/registry", "~/.cargo/git", "~/.gradle/caches", "~/.m2/repository",
 		"~/.yarn/berry/cache", "~/Library/pnpm/store")
+	// installDirs hold one directory per installed package. A program loads its
+	// files one after the other, so a denied run shows only the first of them.
+	installDirs = places("/opt/homebrew/Cellar", "/opt/homebrew/lib/node_modules", "/opt/homebrew/lib/node_modules/@*",
+		"/usr/local/Cellar", "/usr/local/lib/node_modules", "/usr/local/lib/node_modules/@*")
 	// machineDirs have children named after the account, at random.
 	machineDirs = places("/private/var/folders", "/private/var/folders/*")
 )
+
+// isPackage reports the directory of one installed package.
+func isPackage(p place) bool {
+	parent, ok := p.parent()
+	return ok && !strings.ContainsAny(p.last(), "*@") && isOneOf(installDirs, parent)
+}
 
 func isOneOf(list []place, p place) bool {
 	return slices.ContainsFunc(list, func(c place) bool { return c.root == p.root && overlap(c.segs, p.segs) })

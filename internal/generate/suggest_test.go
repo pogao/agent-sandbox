@@ -51,6 +51,12 @@ func TestSuggestOptions(t *testing.T) {
 			write ~/.config/tool/sub/b | node | denied
 			write ~/.config/tool/sub/c | node | denied`,
 			[]string{"low write ~/.config/tool/sub/a + write ~/.config/tool/sub/b + write ~/.config/tool/sub/c < [medium write ~/.config/tool/sub/**] < medium write ~/.config/tool/**"}},
+		{"one file of an installed package", `read /opt/homebrew/lib/node_modules/npm/lib/cli.js | node | denied`,
+			[]string{"low read /opt/homebrew/lib/node_modules/npm/lib/cli.js < [low read /opt/homebrew/lib/node_modules/npm/**] < medium read /opt/homebrew/lib/node_modules/**"}},
+		{"a package with a scope", `read /opt/homebrew/lib/node_modules/@acme/tool/cli.js | node | denied`,
+			[]string{"low read /opt/homebrew/lib/node_modules/@acme/tool/cli.js < [low read /opt/homebrew/lib/node_modules/@acme/tool/**] < medium read /opt/homebrew/lib/node_modules/@acme/**"}},
+		{"writing to an installed package stays exact", `write /opt/homebrew/lib/node_modules/npm/lib/cli.js | node | denied`,
+			[]string{"[low write /opt/homebrew/lib/node_modules/npm/lib/cli.js] < medium write /opt/homebrew/lib/node_modules/npm/lib/**"}},
 		{"a state directory", `write ~/.cache/tool/models.json | node | denied`,
 			[]string{"low write ~/.cache/tool/models.json < [medium write ~/.cache/tool/**]"}},
 		{"a random name is never offered as it is", `write ~/.config/tool/session-0f2b8c9e-1d5a-4c3b-9e8f-7a6b5c4d3e2f.json | node | denied`,

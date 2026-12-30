@@ -188,6 +188,8 @@ func (g *grower) collapse(n *node, at place, fams []*family) string {
 		return "a directory for temporary files"
 	case g.StateDirs && isOneOf(packageDirs, at):
 		return "a store of downloaded packages"
+	case !g.write && g.StateDirs && isPackage(at):
+		return "one installed package"
 	case g.write && g.StateDirs && isOneOf(stateHomes, parent):
 		return "a directory where one program keeps its own data"
 	case slices.ContainsFunc(fams, func(f *family) bool { return !f.leaf() && strings.Contains(f.pattern, "*") && !anchored(f.pattern) }):

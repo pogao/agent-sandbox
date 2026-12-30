@@ -25,7 +25,6 @@ The backend's fixed baseline does not cover these. Most programs do without them
 Each covers paths or hosts that no trace used, so that the next run does not fail on a new name. Narrow the ones that say too much. What the agent writes to a shared cache is used later by programs outside the sandbox; env.set can move a cache into ${tmp} instead (GOCACHE, GOMODCACHE, npm_config_cache), and then it needs no entry.
 
 - filesystem.read: ~/go/pkg/**, severity medium  [6 events in 2 of 2 traces by compile, go; a store of downloaded packages]
-- filesystem.read: /opt/homebrew/Cellar/go/1.27.5/libexec/**, severity medium  [10 events in 2 of 2 traces by compile, go; 4 entries of it were used]
 - filesystem.write: ~/.cache/opencode/**, severity medium  [6 events in 2 of 2 traces by opencode; a directory where one program keeps its own data]
 - filesystem.write: ~/.config/opencode/**, severity medium  [14 events (8 writes) in 2 of 2 traces by opencode; 3 entries of it were used]
 - filesystem.write: ~/.local/share/opencode/**, severity medium  [20 events (18 writes) in 2 of 2 traces by git, opencode; a directory where one program keeps its own data]

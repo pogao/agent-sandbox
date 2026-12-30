@@ -13,8 +13,8 @@ filesystem:
     - /Library/Developer/CommandLineTools/usr/bin/git  # 2 events in 2 of 2 traces by git
     - /Library/Developer/CommandLineTools/usr/share/git-core/gitconfig  # 2 events in 2 of 2 traces by git
     - /Library/Preferences/com.apple.networkd.plist  # 2 events in 2 of 2 traces by opencode
-    - /opt/homebrew/Cellar/go/1.27.5/libexec/**  # 10 events in 2 of 2 traces by compile, go; 4 entries of it were used
-    - /opt/homebrew/Cellar/opencode/2.6.7/bin/opencode  # 2 events in 2 of 2 traces by opencode
+    - /opt/homebrew/Cellar/go/**  # 10 events in 2 of 2 traces by compile, go; one installed package
+    - /opt/homebrew/Cellar/opencode/**  # 2 events in 2 of 2 traces by opencode; one installed package
     - /opt/homebrew/etc/gitconfig  # 2 events in 2 of 2 traces by git
   write:
     - ${workspace}/**  # 14 events (8 writes) in 2 of 2 traces by git, go, opencode; the whole workspace

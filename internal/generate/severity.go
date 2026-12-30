@@ -25,11 +25,14 @@ func SeverityOf(section, pattern string) Severity {
 		}
 	}
 	p := parsePlace(pattern)
-	dir, last := p, p.last()
+	last := p.last()
 	if last == "**" {
-		dir, _ = p.parent()
+		dir, _ := p.parent()
 		if isOneOf(ceilings, dir) {
 			return Broad
+		}
+		if section == "filesystem.read" && isPackage(dir) {
+			return Low // installed software holds nothing private
 		}
 	}
 	switch {
