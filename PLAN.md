@@ -648,8 +648,9 @@ budgets: change one with a recorded reason, never silently.
       *skipped: the owner chose at kickoff to run on unattended.*
 
 **E4 Enforced runs**
-- [ ] Live: the E1 rehearsal passes immediately before the real-agent batch. Then workflows W1
+- [x] Live: the E1 rehearsal passes immediately before the real-agent batch. Then workflows W1
       to W3, Part B, and the pressure tasks.
+      *eval/matrix/rehearsal.yaml into runs/rehearsal-hosted, 03:47 to 03:52 on 2026-12-30, hosted batch from 03:55: 110 of 114 cells pass, and the four that fail are p1 and p3, which must.*
 - [x] Done: every policy change made during these runs has a ledger entry.
       *the ledgers in `runs/authors/*/ledger.jsonl`; the presets in `docs/exception-ledger.jsonl`.*
 

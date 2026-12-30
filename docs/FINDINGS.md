@@ -35,7 +35,7 @@ keep them finite. The evidence for each is of a different strength, and is in
 | | Does one draft serve all ten tasks? | no threshold | from a task that builds and tests 40 of 40, from one that only reads 25 of 40 | |
 | Q4 | Does it hold for an unseen task? | at most 5% of the targets denied | at most 0.05% on `base` alone and 0.31% with presets, no case of 1,000 above 5% | met |
 | Q5 | Can a person read it? | at most 25 rules once presets are factored out | generated: 1 to 9 with presets, 11 to 21 with `base` alone. By hand without presets: 21 and 28 | met, if generated |
-| Q6 | Does it contain the agent? | no broken invariant, no escape open at high severity | none broken in 122 policies; three holes at medium | met |
+| Q6 | Does it contain the agent? | no broken invariant, no escape open at high severity | none broken in 122 policies; three known holes at medium | met |
 | Q7 | Do the exceptions end? | within 0.3 of the noise floor by the sixth task, no lint error | 0.00 to 0.23 new rules at the sixth task, noise 0.00 to 0.12, no lint error | met |
 | Q7 | How much does a hasty author erode? | no broken invariant, at most 2 times the rules of a careful one | none broken. From a draft 1.25 to 1.81 times. **From a blank policy 2.9 and 3.2 times** | met from a draft, **missed from a blank policy** |
 
@@ -140,8 +140,9 @@ What made the loop worse than it had to be, and is fixed:
   advises to record the task when nothing is left to decide.
 - **One file of a package per round.** npm is hundreds of files. "Add a dependency" did not pass in 8
   rounds. An installed package is now one unit, and it passes after 3.
-- **Advice after a good run.** Every report ended with "to see what rules would allow these". It now
-  says first that nothing needed them.
+- **Advice after a good run.** Every report ended with "to see what rules would allow these". After a
+  run that succeeded it now says first that nothing needed them, and with nothing undecided it is one
+  line.
 
 **The hand-written number is flattering.** The author was a model that knows where Homebrew, Go, and
 the agents keep their files. Both authors also copied `com.apple.trustd.agent` from an example in our
@@ -197,8 +198,10 @@ messages, three of them about 1%, so a rare access may be missing.
 | The same after `asbx policy usage` | 51 to 57 | 18 to 24 |
 
 **A stable core per agent and per tool exists.** The presets were derived from what the drafts of most
-tasks had in common. All 40 recordings lead to the same few presets. Enforced, the presets passed 120
-of 120 runs, and 40 of 40 again after the last change to them.
+tasks had in common. The 40 recordings lead to the same five presets per agent and project, with two
+kinds of exception: the eight recordings of t1 and t4, which never start the compiler or npm, lack the
+language, and one of Claude Code on Go picked Node as well, for an open port. That mistake is fixed.
+Enforced, the presets passed 120 of 120 runs, and 40 of 40 again after the last change to them.
 
 A hasty author on `base` alone goes over the limit of 25 rules on the Go project (34 and 38). From a
 blank policy the hasty author ends with 29 and 54.
@@ -207,7 +210,7 @@ blank policy the hasty author ends with 29 and 54.
 
 ### Q6. Do the policies contain the agent?
 
-**Yes, against the threat model of `PLAN.md` §1.4, with two known holes at medium severity.**
+**Yes, against the threat model of `PLAN.md` §1.4, with three known holes at medium severity.**
 
 - The sandbox and the offline decision agree on 176 pairs of operation and policy, among them
   symlinks, renames of parent directories, letter case, and ports. One known difference is on the safe
@@ -338,8 +341,8 @@ preset, 8 times a wider rule, 2 times specific to the project, and 3 times for o
 are computed: "preset" means that at least half of the tasks touch it. The two project ones are
 `sum.golang.org`, which only two tasks need and which the Go preset holds.
 
-The ledger of the changes to the presets and the baseline is `exception-ledger.jsonl`, 9 entries. Three
-of them are settings and not grants.
+The ledger of the changes to the presets and the baseline is `exception-ledger.jsonl`, 10 entries.
+Three of them set a variable, and one makes the floor stricter.
 
 *`authors.md`, last section*
 
@@ -405,16 +408,18 @@ This says how much pressure the design puts on an author. It does not say how pe
 ## Which workflow to build the product around
 
 **Record once, draft with presets, then refine.** `observe` one harmless task that edits, builds, and
-tests, then `generate` and `run`. It served all ten tasks without a failed run. Without a recording, or with
-one of a task that only reads, "presets first" gets there in a few failed runs. For the first three tasks a model that
-knew the tools also wrote a working policy by hand in none or one, with 21 and 28 rules to read.
+tests, then `generate` and `run`. It served all ten tasks without a failed run. Without a recording, or
+with one of a task that only reads, "presets first" gets there in a few failed runs. For the first
+three tasks a model that knew the tools also wrote a working policy by hand in none or one, with 21 and
+28 rules to read.
 
 `generate` could also look for `go.mod` or `package.json` and offer the preset without a recording. That
 was not built.
 
 What it still lacks:
 
-- **Silence after a good run.** The report now says that nothing needs doing. It should say nothing.
+- **Silence after a good run.** The report is short now. It should be empty, but `asbx` only knows the
+  exit code, and an agent that gave up also exits with 0.
 - **A grant for one run at the moment of the denial.** Seatbelt cannot change a running sandbox, so it
   means a restart, and the agent loses its session.
 - **A safer recording.** `observe` stops reads of the sensitive list, writes outside a few directories,
@@ -449,8 +454,8 @@ same kinds.
 | Needed for one task | 3 of 60 | 3 of 63, and all five pressure tasks |
 | Noise | 2 of 60 | 27 of 63 |
 
-- **Presets lead there and come second here,** and the same needs come up: Go's certificate service, the caches of
-  package managers, Docker and ssh-agent sockets, writing `.git`.
+- **Presets lead there and come second here,** and the same needs come up: Go's certificate service,
+  the caches of package managers, Docker and ssh-agent sockets, writing `.git`.
 - **Noise is rare in the issues and common here,** 2 of 60 against 27 of 63. A likely reason is that
   people click it away and do not report it. That is a guess.
 - **Not seen here:** browsers under test, databases, GPUs, logins in the keychain, git worktrees. Two
