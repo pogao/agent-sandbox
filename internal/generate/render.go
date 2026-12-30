@@ -31,10 +31,19 @@ func (d *Draft) YAML() string {
 		entries = append(entries, entry{Proposal: r, comment: r.comment(len(d.study.runs))})
 	}
 	writeEntries(&b, entries)
+	if len(d.EnvPass)+len(d.EnvSet) > 0 {
+		b.WriteString("\nenv:\n")
+	}
 	if len(d.EnvPass) > 0 {
-		b.WriteString("\nenv:\n  pass:  # set during the recording; whether they were used cannot be seen\n")
+		b.WriteString("  pass:  # set during the recording; whether they were used cannot be seen\n")
 		for _, name := range d.EnvPass {
 			fmt.Fprintf(&b, "    - %s\n", scalar(name))
+		}
+	}
+	if len(d.EnvSet) > 0 {
+		b.WriteString("  set:\n")
+		for _, p := range d.EnvSet {
+			fmt.Fprintf(&b, "    %s  # %s\n", p.line(), oneLine(p.comment(len(d.study.runs))))
 		}
 	}
 	return b.String()
@@ -57,7 +66,7 @@ func writeEntries(b *strings.Builder, entries []entry) {
 		for _, l := range e.before {
 			fmt.Fprintf(b, "    # %s\n", oneLine(l))
 		}
-		fmt.Fprintf(b, "    - %s", scalar(e.Pattern))
+		b.WriteString("    " + e.line())
 		if e.comment != "" {
 			fmt.Fprintf(b, "  # %s", oneLine(e.comment))
 		}
@@ -66,6 +75,14 @@ func writeEntries(b *strings.Builder, entries []entry) {
 			fmt.Fprintf(b, "    # %s\n", oneLine(l))
 		}
 	}
+}
+
+// line is the entry as a policy file writes it: an item of a list, or a pair.
+func (p Proposal) line() string {
+	if name, value, ok := strings.Cut(p.Pattern, "="); ok && p.Section == "env.set" {
+		return name + ": " + scalar(value)
+	}
+	return "- " + scalar(p.Pattern)
 }
 
 var (

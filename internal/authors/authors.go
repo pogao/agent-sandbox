@@ -401,7 +401,11 @@ func (s *Session) write(name string, rules []analyze.Rule) error {
 			var lines []string
 			for _, r := range rules {
 				if r.Section == name+"."+key {
-					lines = append(lines, "    - "+strconv.Quote(r.Pattern)+"\n")
+					line := "- " + strconv.Quote(r.Pattern)
+					if name, value, ok := strings.Cut(r.Pattern, "="); ok && r.Section == "env.set" {
+						line = name + ": " + strconv.Quote(value)
+					}
+					lines = append(lines, "    "+line+"\n")
 				}
 			}
 			if len(lines) == 0 {
@@ -418,5 +422,6 @@ func (s *Session) write(name string, rules []analyze.Rule) error {
 	section("filesystem", "read", "write")
 	section("network", "allow")
 	section("exec", "allow")
+	section("env", "set")
 	return os.WriteFile(filepath.Join(s.Dir, name), []byte(b.String()), 0o644)
 }

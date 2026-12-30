@@ -20,7 +20,11 @@ func recording(task string, repeat int, paths ...string) Recording {
 
 func bench(t *testing.T) *Bench {
 	t.Helper()
-	b, err := NewBench("tight", "base")
+	base, err := Presets("base")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := NewBench("tight", base)
 	if err != nil {
 		t.Fatal(err)
 	}

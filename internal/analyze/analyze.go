@@ -62,9 +62,8 @@ func (r Recording) Resolve(doc *policy.Document) (*policy.Policy, error) {
 	return resolve(doc, r.Trace)
 }
 
-// Bench replays recordings against policies that start from the same presets.
+// Bench replays recordings against policies that start from the same document.
 type Bench struct {
-	Extends []string
 	Setting string
 	base    *policy.Document
 
@@ -72,15 +71,12 @@ type Bench struct {
 	known map[string][]Rule
 }
 
-func NewBench(setting string, extends ...string) (*Bench, error) {
-	doc, err := loadPresets(extends)
-	if err != nil {
-		return nil, err
-	}
+// NewBench starts every policy from a document, such as one of Presets.
+func NewBench(setting string, start *policy.Document) (*Bench, error) {
 	if _, ok := generate.Settings[setting]; !ok {
 		return nil, fmt.Errorf("unknown setting %q", setting)
 	}
-	return &Bench{Extends: extends, Setting: setting, base: doc, known: map[string][]Rule{}}, nil
+	return &Bench{Setting: setting, base: start, known: map[string][]Rule{}}, nil
 }
 
 func (b *Bench) options() generate.Options {
@@ -347,6 +343,8 @@ func (b *Bench) Reach(recs []Recording) (map[Rule][]string, error) {
 func Kind(r Rule) string {
 	p := r.Pattern
 	switch {
+	case r.Section == "env.set":
+		return "setting"
 	case strings.HasPrefix(p, "unix:"):
 		return "local socket"
 	case strings.HasPrefix(p, "localhost"):
@@ -378,8 +376,9 @@ func SortedRules(m map[Rule][]string) []Rule {
 	return out
 }
 
-func loadPresets(extends []string) (*policy.Document, error) {
-	return policy.Loader{Presets: presets.FS}.LoadPresets(extends...)
+// Presets merges presets by name.
+func Presets(names ...string) (*policy.Document, error) {
+	return policy.Loader{Presets: presets.FS}.LoadPresets(names...)
 }
 
 // group runs functions on all processors and keeps the first error.

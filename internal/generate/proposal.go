@@ -14,7 +14,7 @@ import (
 // Proposal is one allow entry that a trace gives a reason for.
 type Proposal struct {
 	Section string // as in policy.Rule: "filesystem.read", "network.allow", ...
-	Pattern string // as a policy file writes it
+	Pattern string // as a policy file writes it; NAME=value for "env.set"
 	// Why says on what grounds the pattern covers more than what was seen. It
 	// is empty for an exact entry.
 	Why  string
@@ -131,6 +131,9 @@ func Add(doc *policy.Document, rules []Proposal) *policy.Document {
 			out.NetAllow = append(out.NetAllow, text)
 		case "exec.allow":
 			out.ExecAllow = append(out.ExecAllow, text)
+		case "env.set":
+			name, value, _ := strings.Cut(r.Pattern, "=")
+			out.EnvSet = append(slices.Clip(out.EnvSet), policy.Setting{Name: policy.Text{Value: name, Origin: text.Origin}, Value: policy.Text{Value: value, Origin: text.Origin}})
 		}
 	}
 	return &out
@@ -148,4 +151,4 @@ func inOrder(rules []Proposal) {
 	})
 }
 
-var sections = []string{"filesystem.read", "filesystem.write", "network.allow", "exec.allow"}
+var sections = []string{"filesystem.read", "filesystem.write", "network.allow", "exec.allow", "env.set"}

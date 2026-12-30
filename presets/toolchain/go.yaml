@@ -9,3 +9,9 @@ network:
   allow:
     - proxy.golang.org
     - sum.golang.org
+env:
+  set:
+    # Otherwise Go asks a system service to check certificates. The sandbox
+    # denies that service, because it can be made to fetch any address.
+    # Needs Go 1.27 or later.
+    SSL_CERT_FILE: /etc/ssl/cert.pem

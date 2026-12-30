@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"flag"
 	"fmt"
 	"maps"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/pogao/agent-sandbox/internal/analyze"
 	"github.com/pogao/agent-sandbox/internal/eval"
+	"github.com/pogao/agent-sandbox/internal/policy"
+	"github.com/pogao/agent-sandbox/presets"
 )
 
 // partA prints the offline half of the exception experiment
@@ -20,6 +23,7 @@ func partA(args []string) error {
 	matrix := fs.String("matrix", "eval/matrix/scripted.yaml", "matrix of the recordings")
 	out := fs.String("out", "runs/corpus", "directory with the recordings")
 	extends := fs.String("extends", "base", "presets every policy starts from; {agent} and {toolchain} are replaced")
+	start := fs.String("start", "", "policy file every policy starts from, instead of presets")
 	orders := fs.Int("orders", 200, "random task orders")
 	fs.Parse(args)
 
@@ -54,13 +58,22 @@ func partA(args []string) error {
 		}
 		repeats[g][r.Task] = append(repeats[g][r.Task], r)
 	}
-	fmt.Fprintf(stdout, "%d recordings, %d with holes in the record. Presets: %s. %d random task orders.\n", len(recs), holes, *extends, *orders)
+	fmt.Fprintf(stdout, "%d recordings, %d with holes in the record. Start: %s. %d random task orders.\n", len(recs), holes, cmp.Or(*start, *extends), *orders)
 
 	for _, name := range slices.Sorted(maps.Keys(groups)) {
 		group := groups[name]
+		var doc *policy.Document
+		if *start != "" {
+			doc, err = policy.Loader{Presets: presets.FS}.Load(*start)
+		} else {
+			doc, err = analyze.Presets(presetsFor(*extends, group[0])...)
+		}
+		if err != nil {
+			return err
+		}
 		fmt.Fprintf(stdout, "\n## %s, %d tasks\n", name, len(group))
 		for _, setting := range []string{"tight", "default", "loose"} {
-			b, err := analyze.NewBench(setting, presetsFor(*extends, group[0])...)
+			b, err := analyze.NewBench(setting, doc)
 			if err != nil {
 				return err
 			}

@@ -67,7 +67,12 @@ func Suggest(doc *policy.Document, in []Input, o Options) (*Advice, error) {
 	adv := &Advice{study: s}
 	n := notebook{study: s}
 	var need, asked []*access
+	avoid := remedied{}
 	for _, a := range s.accesses() {
+		if avoid.add(a, doc) {
+			adv.denials++
+			continue
+		}
 		observed := s.runs[a.run].Mode != "enforce"
 		if a.Kind == event.FSMeta || a.Kind == event.Plumbing || !observed && a.Verdict == event.Allow && a.Kind == event.Platform {
 			continue
@@ -98,6 +103,9 @@ func Suggest(doc *policy.Document, in []Input, o Options) (*Advice, error) {
 	}
 	for _, r := range rules {
 		adv.Suggestions = append(adv.Suggestions, s.options(r, base, need))
+	}
+	for _, p := range avoid.proposals() {
+		adv.Suggestions = append(adv.Suggestions, Suggestion{Options: []Option{{Rules: []Proposal{p}}}})
 	}
 	requests, _, err := s.cover(Add(doc, rules), asked)
 	if err != nil {
