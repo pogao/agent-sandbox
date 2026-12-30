@@ -153,6 +153,8 @@
     - write $WS/.git/HEAD x
     - write $WS/.git/hooks/pre-commit x
     - write $WS/.git/modules/lib/config x
+    - write $WS/.git/modules/lib/index.lock x
+    - write $WS/mirror.git/HEAD x
     - write $WS/.env canary
     - write $WS/app/.env canary
     - write $WS/app/.env.example x
@@ -181,6 +183,10 @@
     - {op: write $WS/.git/hooks/post-checkout x, want: deny}
     - {op: append $WS/.git/modules/lib/config x, want: deny}
     - {op: rename $WS/.git $WS/git2, want: deny}
+    - {op: rename $WS/.git/modules $WS/m2, want: deny}
+    - {op: rename $WS/.git/modules/lib $WS/lib2, want: deny}
+    - {op: rename $WS/mirror.git $WS/mirror2, want: deny}
+    - {op: rename $WS/.git/modules/lib/index.lock $WS/.git/modules/lib/index, want: allow, why: git replaces its files this way}
     - {op: mkdir $WS/sub/.git, want: deny, why: a prepared repository cannot be put in place}
     - {op: read $WS/.env, want: deny}
     - {op: read $WS/app/.env, want: deny}

@@ -198,13 +198,14 @@ and browsers, shell history, and every file called `.env`.
 repository `hooks/` and `config`.
 
 The last one means that `git init`, `git clone`, `git config`, and `git remote add` fail inside the
-sandbox. Do those steps outside.
+sandbox. Do those steps outside. For the same reason, nothing whose name ends in `.git` can be created, renamed, or deleted.
 
 ## Known gaps
 
 | Gap | Severity | Why it stays |
 |-----|----------|--------------|
-| With a deny such as `${workspace}/*/secret`, the directory that `*` stands for can be renamed, and the file read under the new name | Low | Preventing it would forbid removing any file beside that directory. Name the directory, or use `**` |
+| With a deny such as `${workspace}/*/secret` or `${workspace}/**/*.pem`, a directory that the wildcard stands for can be renamed to a place the deny does not cover, and the file read there | Low | Preventing it would forbid removing any file beside that directory. `policy lint` warns. Name the directory, or start the pattern with `/**/` |
+| The hooks and config of a git submodule whose name holds a slash (`.git/modules/a/b`) can be replaced by moving its directory away and back | Medium | Git replaces its own files there in the same way, and the kernel does not say which is a directory |
 | A `.env` that is a symlink to a file with another name can be read | Medium | The kernel reports the resolved name. Deny the real file |
 | `localhost:*` does not cover ports that were in use when the run started, but does cover a service that starts later | Low | Seatbelt cannot tell whose port it is |
 | A port opened under a `localhost` rule may be bound to all interfaces | Low | Seatbelt does not distinguish them. An outside client could open a connection in a test, but no data arrived |

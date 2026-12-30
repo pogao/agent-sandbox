@@ -114,6 +114,17 @@ func TestKnownGapParentMatchedByWildcardCanBeMoved(t *testing.T) {
 	}
 }
 
+// The floor cannot hold a submodule in a nested directory in place.
+func TestKnownGapNestedSubmoduleCanBeMoved(t *testing.T) {
+	p := load(t, "version: 0\nextends: [base]\nfilesystem: {write: ['${workspace}/**']}\n")
+	for dir, want := range map[string]bool{"/.git": false, "/.git/modules": false, "/.git/modules/a": false, "/.git/modules/a/b": true, "/x.git": false} {
+		mv := Decide(p, event.Event{Kind: event.FSWrite, RawOp: event.OpUnlink, Target: "/Users/dev/proj" + dir})
+		if mv.Allow != want {
+			t.Errorf("moving %s: allowed = %v, want %v", dir, mv.Allow, want)
+		}
+	}
+}
+
 // §7.4: "in any git repository the hooks directory and the config file". A
 // submodule's repository is .git/modules/NAME, and a bare one is NAME.git.
 // Shell history is on the list too, and fish keeps its own.

@@ -54,14 +54,18 @@ var (
 		"~/.bashrc", "~/.bash_profile", "~/.bash_login", "~/.bash_logout", "~/.profile",
 		"~/.config/fish/**",
 		"~/Library/LaunchAgents/**",
-		// ".git" itself is listed so that a prepared directory cannot be
-		// renamed into its place, nor the real one moved aside and edited.
-		"/**/.git",
 		// "*.git" also covers bare repositories, and "modules" submodules.
 		"/**/*.git/hooks/**",
 		"/**/*.git/config*",
 		"/**/.git/modules/**/hooks/**",
 		"/**/.git/modules/**/config*",
+		// The directories themselves are listed so that a prepared one cannot
+		// be renamed into their place, nor the real one moved aside and edited.
+		// A submodule in a nested directory (.git/modules/a/b) is not covered:
+		// its own files look just the same, and git must replace those.
+		"/**/*.git",
+		"/**/.git/modules",
+		"/**/.git/modules/*",
 	}
 )
 
