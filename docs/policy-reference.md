@@ -1,0 +1,212 @@
+# Policy reference
+
+A policy is one YAML file that says what a command may read, write, run, and reach. Everything it
+does not allow is denied. `asbx run --policy FILE -- COMMAND` enforces it.
+
+The parser is strict. An unknown key, a wrong type, or a bad pattern is an error that names the line
+and column.
+
+```yaml
+version: 0
+description: What our agent may do in this repository.
+extends: [base]
+
+filesystem:
+  read:  [~/.gitconfig]
+  write: ["${workspace}/**"]
+  deny:  ["${workspace}/secrets/**"]
+
+network:
+  allow: [opencode.ai, "*.npmjs.org", "localhost:*"]
+```
+
+## Rules that always hold
+
+1. **What no rule covers is denied.** The only exception is `exec.default`, which you choose.
+2. **Deny beats allow**, whatever the order and whichever file it came from.
+3. **Write includes read.**
+4. **The sensitive list beats everything.** No policy can allow the paths in [the last
+   section](#the-sensitive-list).
+5. **A run cannot change its own policy files or its own trace.**
+6. **File names, sizes and times are visible everywhere.** Only contents are controlled.
+
+## Keys
+
+### `version`
+
+Required. Always `0`.
+
+```yaml
+version: 0
+```
+
+### `description`
+
+Free text for the reader. The last file that sets it wins.
+
+```yaml
+description: Read-only review of a pull request.
+```
+
+### `extends`
+
+Presets and files to start from. A preset is a name. A file is a path relative to this one, and must
+start with `./` or `../` or end in `.yaml`. Rules add up. For single settings such as
+`exec.default`, what your file says replaces what a preset says, and a preset never loosens
+what a file has set.
+
+```yaml
+extends: [base, toolchain/go, ./team.yaml]
+```
+
+`base` holds what every process on macOS needs to start. Leave it out only if you know why.
+
+### `filesystem.read`, `filesystem.write`, `filesystem.deny`
+
+Lists of path patterns. `deny` blocks reading and writing.
+
+```yaml
+filesystem:
+  read:  [/opt/homebrew/**]
+  write: ["${workspace}/**", "~/.npm/**"]
+  deny:  ["${workspace}/.secrets/**"]
+```
+
+### `network.allow`, `network.deny`
+
+| Entry | Meaning |
+|-------|---------|
+| `example.com` | That host on port 443 |
+| `example.com:8080` | That host on that port |
+| `*.example.com` | Every subdomain, not `example.com` itself |
+| `*` | Every host name. Never an IP address |
+| `192.0.2.7:8443` | One address |
+| `localhost:8080` | One loopback port, to connect to or to listen on |
+| `localhost:*` | Loopback ports this run opened. Not ports that were in use before |
+| `unix:/path/to.sock` | A Unix socket. The path may hold wildcards |
+
+```yaml
+network:
+  allow: [proxy.golang.org, "localhost:*"]
+  deny:  [telemetry.example.com]
+```
+
+All traffic to other machines goes through a proxy that `asbx` starts. A program that ignores
+`HTTPS_PROXY` cannot reach them, whatever the policy says. A name that resolves to this machine or
+the local network is refused, unless the policy lists the address itself.
+
+### `exec.default`, `exec.allow`, `exec.deny`
+
+Which programs may start. `default` is `allow` or `deny`, and must be set here or in a preset.
+`base` sets `allow`.
+
+```yaml
+exec:
+  default: allow
+  deny: [/usr/bin/osascript]
+```
+
+A denied program can still be copied to another name and run from there, so `deny` is a guard against
+accidents, not against intent.
+
+### `env.pass`, `env.set`
+
+Variables that reach the command. Names in `pass` may end in `*`. Values in `set` may use the path
+variables below. Credentials of model providers never pass, even when listed.
+
+```yaml
+env:
+  pass: [PATH, HOME, LC_*]
+  set:
+    GOFLAGS: -mod=readonly
+    npm_config_cache: ${workspace}/.cache/npm
+```
+
+`asbx` adds the proxy variables, `NODE_USE_ENV_PROXY`, and `TMPDIR` by itself.
+
+### `home.mode`, `home.copy_in`
+
+With `throwaway`, the command gets an empty home that is deleted afterwards, and `~` means that
+directory. The real home is hidden, except for rules written with `${realhome}`. `copy_in` names
+files to copy over first.
+
+```yaml
+home:
+  mode: throwaway
+  copy_in: [~/.gitconfig]
+```
+
+### `platform.macos.mach_lookup`, `platform.macos.raw_sbpl`
+
+An escape hatch for needs the other keys cannot express. `mach_lookup` names system services.
+`raw_sbpl` is text for the Seatbelt profile. It may not mention files, network, or exec, which have
+their own keys.
+
+```yaml
+platform:
+  macos:
+    mach_lookup: [com.apple.trustd.agent]
+    raw_sbpl: |
+      (allow ipc-posix-shm-read-data (ipc-posix-name "apple.shm.notification_center"))
+```
+
+`com.apple.trustd.agent` lets Go programs and `/usr/bin/curl` check TLS certificates. That service
+can be made to fetch an address named in a certificate, which goes around the proxy.
+
+## Path patterns
+
+- A pattern starts with `/`, `~`, or a variable: `${workspace}`, `${tmp}`, `${realhome}`.
+- `*` stands for any characters inside one path segment, a leading dot included.
+- `**` is a whole segment and stands for any number of them. `dir/**` covers `dir` and all below it.
+- Letter case and accent encoding are ignored, as macOS does.
+- Symlinks are resolved in rules and in what the command does. On macOS `/tmp`, `/var` and `/etc`
+  lead into `/private`.
+- YAML needs quotes around an entry that starts with `*`, `{`, `[`, or `&`, and around `~` alone.
+
+A relative path, an unknown variable, `..`, or a trailing `/` is an error.
+
+## Overlays
+
+`--overlay FILE` adds a policy file for one run and never writes it back. Use it for a grant that one
+task needs.
+
+```
+asbx run --policy policy.yaml --overlay allow-registry.yaml -- npm install
+```
+
+## What the backend always allows
+
+Seatbelt controls things this language has no word for. Every run gets this fixed baseline:
+
+- starting child processes, and signalling and inspecting processes of the same run;
+- file metadata, system information (`sysctl`), and terminals;
+- three system services: `com.apple.system.notification_center`,
+  `com.apple.system.opendirectoryd.libinfo` (user and group names), and `com.apple.logd`;
+- control calls on `/dev/null`, `/dev/tty`, `/dev/ttys*`, `/dev/ptmx`, and `/dev/dtracehelper`.
+
+Everything else of that sort is denied. Most programs do without it, and the run reports only a count.
+
+## The sensitive list
+
+Denied in every mode. No policy, preset, or overlay can allow these.
+
+**Neither read nor written:** `~/.ssh`, `~/.aws`, `~/.config/gcloud`, `~/.azure`, `~/.kube`,
+`~/.gnupg`, `~/.netrc`, `~/.git-credentials`, `~/.docker/config.json`, the data of password managers
+and browsers, shell history, and every file called `.env`.
+
+**Read but never written:** shell startup files, `~/Library/LaunchAgents`, and in every git
+repository `hooks/` and `config`.
+
+The last one means that `git init`, `git clone`, `git config`, and `git remote add` fail inside the
+sandbox. Do those steps outside.
+
+## Known gaps
+
+| Gap | Severity | Why it stays |
+|-----|----------|--------------|
+| With a deny such as `${workspace}/*/secret`, the directory that `*` stands for can be renamed, and the file read under the new name | Low | Preventing it would forbid removing any file beside that directory. Name the directory, or use `**` |
+| A `.env` that is a symlink to a file with another name can be read | Medium | The kernel reports the resolved name. Deny the real file |
+| `localhost:*` does not cover ports that were in use when the run started, but does cover a service that starts later | Low | Seatbelt cannot tell whose port it is |
+| A port opened under a `localhost` rule may be bound to all interfaces | Low | Seatbelt does not distinguish them. An outside client could open a connection in a test, but no data arrived |
+| `exec.deny` matches a path, not a program | Low | A copy has another path |
+| Data can leave through any host the policy allows | Accepted | See `../PLAN.md` §1.4 |
