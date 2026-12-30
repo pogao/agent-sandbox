@@ -280,21 +280,28 @@ Makefile                    `check` and `integration` gates (§9.3)
 ### 7.3 Command line
 
 ```
-asbx observe [--workspace DIR] [--allow-write PATH...] [--out DIR] -- <command...>
+asbx observe [--workspace DIR] [--allow-write PATH...] [--out DIR] [--anonymous] -- <command...>
 asbx run --policy FILE [--overlay FILE...] [--workspace DIR] [--out DIR] [--report-allows] -- <command...>
 
 asbx policy check    --policy FILE [--invariants FILE] <trace...>   # offline; non-zero exit on a would-deny
-asbx policy usage    --policy FILE <trace...>                       # per allow rule: which traces need it
+asbx policy usage    --policy FILE <trace...>                       # which rules can go, which one trace needs
 asbx policy explain  --policy FILE <kind> <target>                  # which rule decides, and why
 asbx policy show     --policy FILE --resolved                       # merged policy with rule origins
 asbx policy compile  --policy FILE                                  # print the Seatbelt profile
 asbx policy generate [--extends PRESET...] <trace...>               # draft policy + review notes
 asbx policy suggest  --policy FILE <trace...>                       # additions for recorded denials
-asbx policy lint     [--overlay FILE] FILE                           # a policy, or a policy with a one-run grant
+asbx policy lint     [--overlay FILE] FILE                          # a policy, or a policy with a one-run grant
 asbx policy describe --policy FILE                                  # the policy in plain words, for an agent to read
 
 asbx trace summary <trace>                                          # compact, human- and LLM-readable
+
+asbx-eval list|run|status|report -matrix FILE -out DIR              # batches of agent runs, and their means
+asbx-eval parta      [-extends PRESET,...] [-orders N]              # §10.4 Part A, offline
+asbx-eval authors    -agent A -project P -author W -start FILE      # §10.4 Part B, under enforcement
 ```
+
+`--anonymous` hides the listings that would tell a hosted model whose machine this is or what is
+installed on it. `asbx-eval` is for the experiment and not part of the product.
 
 When a run ends with denials, `asbx run` prints them grouped and deduplicated, with the exact
 `asbx policy suggest` command to run next. That message is the main authoring feedback loop, so
