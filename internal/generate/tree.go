@@ -158,11 +158,31 @@ func (g *grower) walk(n *node, at place, why string) {
 	g.emitFile(at, n.hits, why)
 	for _, f := range fams {
 		if child := at.child(f.pattern); f.leaf() {
-			g.emitFile(child, f.node().hits, f.why)
+			hits := f.node().hits
+			if reason := g.neverCreated(child, hits); reason != "" && g.emit(child.child("**"), hits, reason) {
+				continue
+			}
+			g.emitFile(child, hits, f.why)
 		} else {
 			g.walk(f.node(), child, f.why)
 		}
 	}
+}
+
+// neverCreated recognizes a directory that a run was not allowed to create, and
+// says why it is granted whole. What the run wanted to put into it cannot show
+// before the directory exists.
+func (g *grower) neverCreated(at place, hits []*access) string {
+	if !g.write || !g.StateDirs || !slices.ContainsFunc(hits, func(a *access) bool { return a.Verdict == event.Deny }) {
+		return ""
+	}
+	if isOneOf(packageDirs, at) {
+		return "a store of downloaded packages"
+	}
+	if parent, _ := at.parent(); isOneOf(stateHomes, parent) && !strings.ContainsAny(at.last(), ".*") {
+		return "a directory where one program keeps its own data"
+	}
+	return ""
 }
 
 // collapse decides whether a directory is granted whole, and says why.
