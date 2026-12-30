@@ -48,6 +48,10 @@ type Header struct {
 	Start    time.Time `json:"start"`
 	End      time.Time `json:"end"`
 	ExitCode int       `json:"exit_code"`
+	// Heartbeats were sent through the log beside the run. HeartbeatsLost of
+	// them never arrived, which estimates the share of records that is missing.
+	Heartbeats     int `json:"heartbeats,omitempty"`
+	HeartbeatsLost int `json:"heartbeats_lost,omitempty"`
 	// Incomplete says why the record of events may be missing some.
 	Incomplete string `json:"incomplete,omitempty"`
 }

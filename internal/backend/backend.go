@@ -55,6 +55,9 @@ type Result struct {
 	Start, End time.Time
 	// Startup is the delay before the command started.
 	Startup time.Duration
+	// Heartbeats were logged beside the run, and HeartbeatsLost never arrived.
+	// Their ratio estimates the share of Records that is missing.
+	Heartbeats, HeartbeatsLost int
 	// Incomplete says why Records may be missing something.
 	Incomplete string
 }
