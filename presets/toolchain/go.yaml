@@ -1,0 +1,11 @@
+version: 0
+description: The Go toolchain and modules from the public proxy.
+filesystem:
+  write:
+    - ~/go/pkg/**
+    - ~/Library/Caches/go-build/**
+    - ~/Library/Application Support/go/telemetry/**
+network:
+  allow:
+    - proxy.golang.org
+    - sum.golang.org

@@ -29,6 +29,15 @@ type Evidence struct {
 	Procs  []string
 }
 
+// Events returns what the traces show for a proposal.
+func (p Proposal) Events() []event.Event {
+	var out []event.Event
+	for _, a := range p.from {
+		out = append(out, a.Event)
+	}
+	return out
+}
+
 func (p Proposal) Severity() Severity { return SeverityOf(p.Section, p.Pattern) }
 
 func (p Proposal) Evidence() Evidence {

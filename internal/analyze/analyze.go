@@ -52,6 +52,16 @@ type Rule struct{ Section, Pattern string }
 
 func (r Rule) String() string { return r.Section + " " + r.Pattern }
 
+// Document is a policy that holds nothing but the rule.
+func (r Rule) Document() *policy.Document {
+	return generate.Add(&policy.Document{ExecDefault: policy.Text{Value: "deny"}}, []generate.Proposal{{Section: r.Section, Pattern: r.Pattern}})
+}
+
+// Resolve gives a policy document the directories of the recorded run.
+func (r Recording) Resolve(doc *policy.Document) (*policy.Policy, error) {
+	return resolve(doc, r.Trace)
+}
+
 // Bench replays recordings against policies that start from the same presets.
 type Bench struct {
 	Extends []string

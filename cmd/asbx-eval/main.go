@@ -21,11 +21,13 @@ const usage = `usage:
   asbx-eval run -matrix FILE -out DIR [-j N] [-free-j N] [-only SUBSTR] [-keep]
   asbx-eval status -matrix FILE -out DIR [-only SUBSTR]
   asbx-eval parta [-matrix FILE] [-out DIR] [-extends PRESET,...] [-orders N]
+  asbx-eval authors -agent NAME -project NAME -author accept-all|accept-needed -start FILE -out DIR
 
 list prints the tasks, or the cells of a matrix. run runs every cell that has no
 result yet, so an interrupted batch continues where it stopped. status counts the
 results and names each cell that did not pass. parta replays the recordings
-offline and prints how many new rules each further task forces.`
+offline and prints how many new rules each further task forces. authors plays an
+author who extends a policy while the agent works through the tasks.`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -39,8 +41,11 @@ func main() {
 }
 
 func command(name string, args []string) error {
-	if name == "parta" {
+	switch name {
+	case "parta":
 		return partA(args)
+	case "authors":
+		return playAuthors(args)
 	}
 	fs := flag.NewFlagSet("asbx-eval "+name, flag.ExitOnError)
 	fs.Usage = func() { fmt.Fprintln(os.Stderr, usage); fs.PrintDefaults() }

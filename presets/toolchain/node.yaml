@@ -1,0 +1,9 @@
+version: 0
+description: Node.js and packages from the public npm registry.
+filesystem:
+  write:
+    - ~/.npm/**
+network:
+  allow:
+    - registry.npmjs.org
+    - localhost:* # tests that start a server

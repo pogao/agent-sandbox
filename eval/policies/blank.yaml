@@ -1,0 +1,6 @@
+version: 0
+description: What somebody writes who has not seen the agent run. Every author would grant the project itself.
+extends: [base]
+filesystem:
+  write:
+    - ${workspace}/**

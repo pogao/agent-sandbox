@@ -1,0 +1,18 @@
+version: 0
+description: opencode. Taken from recorded runs of version 2.6, so hosts of model providers are not here.
+filesystem:
+  read:
+    - ~/.config/opencode/**
+    - /Library/Application Support # looks for a managed configuration
+  write:
+    - ~/.cache/opencode/**
+    - ~/.local/share/opencode/**
+    - ~/.local/state/opencode/**
+  # opencode acts on these in later runs, also outside the sandbox.
+  deny_write:
+    - ${workspace}/opencode.json*
+    - ${workspace}/.opencode/**
+network:
+  allow:
+    - localhost:* # the client talks to its own server over loopback
+    - models.opencode.ai # the list of models
