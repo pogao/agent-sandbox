@@ -42,6 +42,9 @@ const (
 	OpProxyConnect = "proxy-connect"
 	// OpProxyPaid marks a request the cost guard refused (PLAN.md §12.1).
 	OpProxyPaid = "proxy-paid-refused"
+	// OpProxyLocal marks a public name that resolved to this machine or the
+	// local network.
+	OpProxyLocal = "proxy-local-refused"
 )
 
 // OpUnlink is what the kernel reports for removing a path or renaming it away.
@@ -103,6 +106,7 @@ var kinds = map[string]Kind{
 
 	OpProxyConnect: NetConnect,
 	OpProxyPaid:    NetConnect,
+	OpProxyLocal:   NetConnect,
 }
 
 // KindOf derives the event kind of a raw operation.
@@ -140,8 +144,9 @@ func (t *Trace) Events() []Event {
 		k := key{e.Kind, e.Target, e.Verdict}
 		if i, ok := at[k]; ok {
 			out[i].Count += e.Count
-			if e.RawOp == OpUnlink {
-				out[i].RawOp = OpUnlink // the one write that can move other paths
+			switch e.RawOp {
+			case OpUnlink, OpProxyPaid, OpProxyLocal: // these decide more than the target does
+				out[i].RawOp = e.RawOp
 			}
 			continue
 		}
@@ -168,7 +173,7 @@ func (t *Trace) derive(r Record, listened map[int]bool) Event {
 }
 
 func (t *Trace) deriveNet(e *Event, r Record, listened map[int]bool) {
-	if r.RawOp == OpProxyConnect || r.RawOp == OpProxyPaid {
+	if r.RawOp == OpProxyConnect || r.RawOp == OpProxyPaid || r.RawOp == OpProxyLocal {
 		e.Target = strings.ToLower(r.Arg)
 		e.Busy = t.busyThroughProxy(e.Target)
 		return

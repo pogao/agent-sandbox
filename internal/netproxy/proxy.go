@@ -196,6 +196,10 @@ func (p *Proxy) admit(ctx context.Context, target string) (string, error) {
 	}
 	for _, a := range addrs {
 		if local(a) && (p.cfg.AllowLiteral == nil || !p.cfg.AllowLiteral(target)) {
+			if _, err := netip.ParseAddr(host); err != nil {
+				p.record(event.OpProxyLocal, target, event.Deny)
+				return "", &refusalError{http.StatusForbidden, host + " leads to this machine or the local network"}
+			}
 			return deny("%s is an address on this machine or the local network", host)
 		}
 	}

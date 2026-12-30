@@ -157,6 +157,12 @@ func (p *Policy) decideExec(e event.Event) Decision {
 }
 
 func (p *Policy) decideNet(e event.Event) Decision {
+	switch e.RawOp {
+	case event.OpProxyPaid:
+		return Decision{Reason: ByFloor, Rule: "floor paid model providers", Origin: Origin{File: "built-in cost guard"}}
+	case event.OpProxyLocal:
+		return Decision{Reason: ByDefault, Note: "this name leads to this machine or the local network; list the address itself if that is meant"}
+	}
 	for _, r := range p.NetDeny {
 		if r.Host.Match(e.Target, e.Busy) {
 			return by(ByDeny, r)

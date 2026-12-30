@@ -1,7 +1,6 @@
 package seatbelt
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -11,9 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"slices"
-	"strconv"
-	"strings"
 	"syscall"
 	"time"
 
@@ -143,29 +139,4 @@ func stopGroup(pgid int) {
 		}
 	}
 	syscall.Kill(-pgid, syscall.SIGKILL)
-}
-
-// BusyPorts lists the TCP ports something on this machine is listening on.
-func BusyPorts() ([]int, error) {
-	out, err := exec.Command("/usr/sbin/netstat", "-an", "-p", "tcp").Output()
-	if err != nil {
-		return nil, fmt.Errorf("listing ports in use: %w", err)
-	}
-	return parseNetstat(string(out)), nil
-}
-
-func parseNetstat(out string) []int {
-	var ports []int
-	sc := bufio.NewScanner(strings.NewReader(out))
-	for sc.Scan() {
-		f := strings.Fields(sc.Text())
-		if len(f) < 6 || f[5] != "LISTEN" {
-			continue
-		}
-		if p, err := strconv.Atoi(f[3][strings.LastIndexByte(f[3], '.')+1:]); err == nil {
-			ports = append(ports, p)
-		}
-	}
-	slices.Sort(ports)
-	return slices.Compact(ports)
 }
