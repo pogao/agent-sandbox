@@ -281,6 +281,9 @@ var nameServices = []string{"com.apple.system.opendirectoryd.libinfo", "com.appl
 // the programs installed on it.
 var telltales = []string{"/Users", "/Volumes", "/Applications", "/Library/Application Support", "/opt/homebrew/Cellar", "/opt/homebrew/Caskroom", "/opt/homebrew/opt", "/opt/homebrew/bin"}
 
+// Telltale says whether --anonymous hides the listing of a directory.
+func Telltale(dir string) bool { return slices.Contains(telltales, dir) }
+
 // observeDevices may be written in observe mode besides AllowWrite.
 var observeDevices = []string{"/dev/**"}
 

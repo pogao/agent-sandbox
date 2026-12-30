@@ -35,4 +35,10 @@ func TestDenialReport(t *testing.T) {
 			t.Errorf("%s: want %q and not %q in\n%s", tt.name, tt.want, tt.not, got)
 		}
 	}
+
+	hidden := &event.Trace{Header: event.Header{Mode: "enforce", Anonymous: true},
+		Records: []event.Record{{RawOp: "file-read-data", Arg: "/Applications", Verdict: event.Deny, Count: 1, Proc: "ls"}}}
+	if got := denialReport(p, hidden, "trace.jsonl", "policy.yaml", nil, nil, ""); !strings.Contains(got, "hidden by --anonymous") || strings.Contains(got, "not covered") {
+		t.Errorf("a listing that --anonymous hides is not put down to it:\n%s", got)
+	}
 }

@@ -1,10 +1,10 @@
 #!/bin/bash
-# Workflow W4: a free hosted model writes the policy from the policy reference
-# and the summary of one recording, and sees nothing else of asbx.
-# usage: eval/w4.sh draft [WINDOWS]   asks the model, waiting at the shared limit
-#        eval/w4.sh enforce           lints the drafts and runs all ten tasks under them
+# Workflow W4: a local model writes the policy from the policy reference and the
+# summary of one recording, and sees nothing else of asbx.
+# usage: eval/w4.sh draft      asks the model
+#        eval/w4.sh enforce    lints the drafts and runs all ten tasks under them
 set -eu
-model=opencode/deepseek-v4.1-flash-free
+model=lmstudio/google/gemma-4-26b-a4b-qat
 dir=$PWD/runs/w4 repeats=2
 
 prepare() {
@@ -51,17 +51,8 @@ YAML
 }
 
 draft() {
-	windows=$1
 	prepare
-	while :; do
-		bin/asbx-eval-free run -eval "$dir/eval" -matrix "$dir/draft.yaml" -out "$dir/drafts" -root /private/tmp/asbx-free -asbx bin/asbx-free -free-j 1 -retries 0 2>&1 | grep '^\[' | cut -c1-160 || true
-		ms=$(grep -rhoE 'retryAfterMs[^0-9]*[0-9]+' $(grep -lE '"status": *"not-run"' "$dir"/drafts/*/result.json | xargs -n1 dirname) /dev/null | grep -oE '[0-9]+$' | tail -1) || true
-		[ -n "$ms" ] || break
-		[ "$windows" -gt 0 ] || { echo "gave up"; exit 3; }
-		windows=$((windows - 1))
-		echo "$(date +%H:%M) the limit is reached; waiting $((ms / 60000)) minutes"
-		sleep $((ms / 1000 + 60))
-	done
+	bin/asbx-eval run -eval "$dir/eval" -matrix "$dir/draft.yaml" -out "$dir/drafts" -root /private/tmp/asbx-w4 -asbx bin/asbx -free-j 1 -retries 0
 }
 
 enforce() {
@@ -90,7 +81,7 @@ YAML
 
 case ${1:-} in
 prepare) prepare ;; # only writes the tasks, to look at them
-draft) draft "${2:-4}" ;;
+draft) draft ;;
 enforce) enforce ;;
 *) sed -n 2,5p "$0"; exit 2 ;;
 esac

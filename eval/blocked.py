@@ -8,7 +8,7 @@ usage: eval/blocked.py [BATCH ...]   prints Markdown for runs/BATCH
 import collections, json, pathlib, re, sys
 
 NAMES = [(r"tmp\.\w+", "tmp.*"), (r"\d{4,6}\.sock", "*.sock"), (r":\d{4,5}\b", ":PORT"), (r"go-build\d+", "go-build*")]
-batches = sys.argv[1:] or ["final", "one-draft", "w2-presets", "w2", "presets", "presets-final", "shrunk", "throwaway", "redirect", "heldout", "heldout-advice"]
+batches = sys.argv[1:] or ["final", "one-draft", "w2-presets", "w2", "presets", "presets-final", "shrunk", "throwaway", "redirect", "heldout", "heldout-advice", "local"]
 
 
 def undecided(text):
@@ -31,9 +31,9 @@ print("| batch | arm | runs | pass | of these with an undecided refusal |\n|---|
 seen = collections.defaultdict(collections.Counter)
 for batch in batches:
     rows = collections.defaultdict(lambda: [0, 0, 0])
-    for file in sorted(pathlib.Path("runs", batch).glob("*/result.json")):
+    for file in sorted(pathlib.Path("runs", batch).glob("*_enforce_*/result.json")):
         name = file.parent.name
-        arm = re.sub(r"_r\d+$", "", name.split("_enforce_")[-1]) if "_enforce_" in name else "?"
+        arm = re.sub(r"_r\d+$", "", name.split("_enforce_")[-1])
         row = rows[arm]
         row[0] += 1
         if json.loads(file.read_text())["status"] != "pass":
@@ -41,7 +41,7 @@ for batch in batches:
         row[1] += 1
         refused = undecided((file.parent / "agent.err").read_text(errors="replace"))
         row[2] += bool(refused)
-        for what in set(refused):
+        for what in sorted(set(refused)):
             seen[batch][what, name.split("_")[0], name.split("_")[2]] += 1
     for arm, row in sorted(rows.items()):
         print(f"| {batch} | {arm} | {row[0]} | {row[1]} | {row[2]} |")

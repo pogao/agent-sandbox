@@ -46,6 +46,9 @@ type Header struct {
 	// model. BusyPorts were already in use when the run started.
 	PlumbingPorts []int `json:"plumbing_ports,omitempty"`
 	BusyPorts     []int `json:"busy_ports,omitempty"`
+	// Anonymous says that the run hid the names of accounts and programs,
+	// whatever the policy allows.
+	Anonymous bool `json:"anonymous,omitempty"`
 
 	Start    time.Time `json:"start"`
 	End      time.Time `json:"end"`

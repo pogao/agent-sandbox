@@ -31,6 +31,7 @@ batch pressure pressure pressure
 batch once once pressure
 batch shrunk shrunk shrunk
 batch told told told
+batch local local local
 {
 	echo "# The two authors (docs/evaluation.md §10.4, part B)"
 	echo
@@ -55,6 +56,7 @@ eval/policies.sh >"$out/policies.md"
 eval/repeat-runs.sh >"$out/repeat-runs.md"
 python3 eval/blocked.py >"$out/blocked.md"
 [ -d runs/free ] && eval/held-out.sh >"$out/held-out.md"
+[ -d runs/local ] && eval/held-out.sh runs/local >"$out/held-out-local.md"
 [ -z "$all" ] && exit
 $ev parta >"$out/parta-base.md"
 $ev parta -orders 50 -extends 'base,toolchain/homebrew,toolchain/apple,toolchain/git,toolchain/{toolchain},agent/{agent}' >"$out/parta-presets.md"

@@ -231,7 +231,7 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 			Mode: string(mode), Backend: be.Name(), OS: osVersion(), Commit: commit(),
 			Executable: s.argv[0], Agent: s.agent, AgentVersion: s.agentVersion, Driver: s.driver, Labels: s.labelM,
 			Home: s.dirs.Home, RealHome: s.dirs.RealHome, Workspace: s.dirs.Workspace, Tmp: s.dirs.Tmp,
-			PolicyHash: policyHash, EnvNames: names, EnvWithheld: s.withheld, PlumbingPorts: ports, BusyPorts: s.busy,
+			PolicyHash: policyHash, EnvNames: names, EnvWithheld: s.withheld, PlumbingPorts: ports, BusyPorts: s.busy, Anonymous: s.anonymous,
 			Start: res.Start, End: res.End, ExitCode: res.ExitCode,
 			Heartbeats: res.Heartbeats, HeartbeatsLost: res.HeartbeatsLost, Incomplete: res.Incomplete,
 		},

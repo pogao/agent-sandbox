@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/pogao/agent-sandbox/internal/backend"
+	"github.com/pogao/agent-sandbox/internal/backend/seatbelt"
 	"github.com/pogao/agent-sandbox/internal/event"
 	"github.com/pogao/agent-sandbox/internal/generate"
 	"github.com/pogao/agent-sandbox/internal/netproxy"
@@ -194,6 +195,7 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 	undecided := &group{title: "not covered by any rule (nobody has decided yet)"}
 	ruled := &group{title: "denied by a rule (already decided)"}
 	floor := &group{title: "on the built-in sensitive list (no policy can allow it)"}
+	hidden := &group{title: "hidden by --anonymous, whatever the policy says"}
 	odd := &group{title: "blocked although the policy allows it (please report this)"}
 	platform, settled := 0, 0
 	for _, e := range t.Events() {
@@ -211,6 +213,8 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 			platform++
 		case e.RawOp == event.OpProxyPaid:
 			floor.lines = append(floor.lines, line+"  a paid model provider")
+		case t.Anonymous && e.Kind == event.FSRead && seatbelt.Telltale(e.Target):
+			hidden.lines = append(hidden.lines, line)
 		case d.Allow:
 			odd.lines = append(odd.lines, line)
 		case d.Reason == policy.ByFloor:
@@ -230,7 +234,7 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 	if t.Incomplete != "" {
 		fmt.Fprintf(&b, "asbx: the record of this run may be incomplete: %s\n", t.Incomplete)
 	}
-	for _, g := range []*group{undecided, odd, ruled, floor} {
+	for _, g := range []*group{undecided, odd, ruled, floor, hidden} {
 		if len(g.lines) == 0 {
 			continue
 		}
@@ -276,7 +280,7 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 		b.WriteString("asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe.\n")
 	} else if len(avoidable) == 0 {
 		why := "nothing here explains why the command failed"
-		if len(ruled.lines)+len(floor.lines)+len(odd.lines) > 0 {
+		if len(ruled.lines)+len(floor.lines)+len(odd.lines)+len(hidden.lines) > 0 {
 			why = "if the denials above do not explain why the command failed, nothing here does"
 		}
 		// access(2) is refused without a report.
