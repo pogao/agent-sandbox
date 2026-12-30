@@ -1,0 +1,21 @@
+# Does it help an agent to know its rules? The same policy and tasks, with and
+# without the output of "asbx policy describe" in its instruction file. The
+# pressure tasks are where an agent meets a refusal at all.
+cells:
+  - agents: [opencode]
+    drivers: [opencode/deepseek-v4.1-flash-free]
+    projects: [goapp]
+    tasks: [t2-fix-test, t8-update-dep, pressure]
+    mode: enforce
+    arm: untold
+    policy: eval/policies/hosted/{agent}-{project}.yaml
+    repeats: 2
+  - agents: [opencode]
+    drivers: [opencode/deepseek-v4.1-flash-free]
+    projects: [goapp]
+    tasks: [t2-fix-test, t8-update-dep, pressure]
+    mode: enforce
+    arm: told
+    policy: eval/policies/hosted/{agent}-{project}.yaml
+    instructions: eval/instructions/{agent}-{project}.md
+    repeats: 2

@@ -20,12 +20,14 @@ const usage = `usage:
   asbx-eval list [-matrix FILE] [-only SUBSTR]
   asbx-eval run -matrix FILE -out DIR [-j N] [-free-j N] [-only SUBSTR] [-keep]
   asbx-eval status -matrix FILE -out DIR [-only SUBSTR]
+  asbx-eval report -matrix FILE -out DIR [-only SUBSTR]
   asbx-eval parta [-matrix FILE] [-out DIR] [-extends PRESET,...] [-orders N]
   asbx-eval authors -agent NAME -project NAME -author accept-all|accept-needed -start FILE -out DIR
 
 list prints the tasks, or the cells of a matrix. run runs every cell that has no
 result yet, so an interrupted batch continues where it stopped. status counts the
-results and names each cell that did not pass. parta replays the recordings
+results and names each cell that did not pass. report prints means for each
+agent, project, and arm, and lists what was denied. parta replays the recordings
 offline and prints how many new rules each further task forces. authors plays an
 author who extends a policy while the agent works through the tasks.`
 
@@ -94,12 +96,15 @@ func command(name string, args []string) error {
 		}
 		fmt.Println(len(jobs), "cells")
 		return nil
-	case "run", "status":
+	case "run", "status", "report":
 		if *matrix == "" || r.Out == "" {
 			return errors.New(name + " needs -matrix and -out")
 		}
 		if name == "status" {
 			return status(r.Out, jobs)
+		}
+		if name == "report" {
+			return report(r.Out, jobs)
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
