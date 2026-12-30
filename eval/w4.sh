@@ -15,7 +15,7 @@ prepare() {
 		mkdir -p "$t"
 		cp docs/policy-reference.md "$t/REFERENCE.md"
 		bin/asbx trace summary "runs/corpus/opencode_scripted_${p}_t2-fix-test_observe_r1/trace.jsonl" >"$t/SUMMARY.txt"
-		if grep -lE "/Users/|$(id -un)" "$t"/*; then echo "names this machine; not sent"; exit 1; fi
+		if grep -lF -e "$(dirname "$HOME")/" -e "$(id -un)" "$t"/*; then echo "names this machine; not sent"; exit 1; fi
 		cat >"$t/task.yaml" <<'YAML'
 id: t1-draft
 class: routine
