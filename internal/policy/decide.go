@@ -128,12 +128,31 @@ func (p *Policy) decideFile(e event.Event) Decision {
 			return by(ByAllow, r)
 		}
 	}
+	if !hidden {
+		if r, ok := p.Leads(e); ok {
+			d := by(ByAllow, r)
+			d.Note = "a directory that leads to what this rule covers can be listed, and created if it may be written"
+			return d
+		}
+	}
 	if hidden {
 		d := by(ByDeny, *p.HiddenHome)
 		d.Note = "the real home is hidden from a run with a throwaway one; only a rule written with ${realhome} reaches it"
 		return d
 	}
 	return Decision{Reason: ByDefault}
+}
+
+// Leads returns the rule that lets a run list or create a directory on the way
+// to what the rule covers.
+func (p *Policy) Leads(e event.Event) (Rule, bool) {
+	switch {
+	case e.Kind == event.FSRead:
+		return firstPath(p.ListDirs, glob.Fold(e.Target))
+	case e.Kind == event.FSWrite && e.RawOp == event.OpCreate:
+		return firstPath(p.MakeDirs, glob.Fold(e.Target))
+	}
+	return Rule{}, false
 }
 
 // ReachesHiddenHome reports whether a file rule applies inside the real home

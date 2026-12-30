@@ -210,12 +210,10 @@ func TestIntegrationProfileInjection(t *testing.T) {
 	if err := os.MkdirAll(evil, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(w.root+"/out/private", []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	w.setup(group{Setup: []string{"write $OUT/private x", "mkdir $OUT/other"}})
 	w.dirs.Workspace = evil
 	res, errOut, _ := w.fakeRun(asbx, fake, "run", []string{"--policy", w.policyFile(group{Policy: "version: 0\nextends: [base]\nfilesystem: {read: [\"${workspace}/**\", \"$FAKE\"]}\n"})},
-		"read $OUT/private", "list $OUT")
+		"read $OUT/private", "write $OUT/private x", "list $OUT/other")
 	for op, r := range res {
 		if r.OK {
 			t.Errorf("%s succeeded\n%s", op, errOut)

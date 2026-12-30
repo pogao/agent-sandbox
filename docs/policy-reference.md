@@ -29,6 +29,10 @@ network:
    section](#the-sensitive-list).
 5. **A run cannot change its own policy files or its own trace.**
 6. **File names, sizes and times are visible everywhere.** Only contents are controlled.
+7. **A file rule covers the way there.** The directories that lead to a path of a rule can be listed,
+   and created if the rule is for writing. That opens nothing else in them: `~/.cache/tool/**` lets a
+   run see the names in `~` and make a missing `~/.cache`, and no more. Directories that a wildcard
+   stands for are not included.
 
 ## Keys
 

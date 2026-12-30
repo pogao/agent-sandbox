@@ -50,6 +50,10 @@ const (
 // OpUnlink is what the kernel reports for removing a path or renaming it away.
 const OpUnlink = "file-write-unlink"
 
+// OpCreate is what the kernel reports for making a new file or directory, also
+// when something else is renamed to that name.
+const OpCreate = "file-write-create"
+
 // Record is one distinct raw observation. It never holds file contents,
 // argument strings, or environment values.
 type Record struct {
@@ -147,6 +151,10 @@ func (t *Trace) Events() []Event {
 			switch e.RawOp {
 			case OpUnlink, OpProxyPaid, OpProxyLocal: // these decide more than the target does
 				out[i].RawOp = e.RawOp
+			default:
+				if out[i].RawOp == OpCreate { // the one write that may be allowed alone
+					out[i].RawOp = e.RawOp
+				}
 			}
 			continue
 		}

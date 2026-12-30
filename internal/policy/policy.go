@@ -47,6 +47,11 @@ type Policy struct {
 	Dirs        Dirs
 
 	Read, Write, Deny []Rule
+	// ListDirs are the directories that lead to a path of Read or Write, and
+	// MakeDirs those that lead to a path of Write. A rule is no use without
+	// them: agents list the directories above a file, and create the missing
+	// ones. Neither reaches anything else in those directories.
+	ListDirs, MakeDirs []Rule
 	// Protected paths cannot be written: the policy files in use, and every
 	// symlink on the way to them or to a denied path.
 	Protected []Rule
@@ -107,6 +112,8 @@ func (rv Resolver) Resolve(d *Document) (*Policy, error) {
 		ThrowawayHome:    d.HomeMode.Value == "throwaway",
 		RawSBPL:          d.RawSBPL,
 	}
+	p.ListDirs = dedupe(append(leading(p.Read), leading(p.Write)...))
+	p.MakeDirs = dedupe(leading(p.Write))
 	for _, m := range d.MachLookup {
 		p.MachLookup = append(p.MachLookup, Rule{Section: "platform.macos.mach_lookup", Text: m.Value, Origin: m.Origin})
 	}
@@ -193,6 +200,20 @@ func pin(rule Rule) []Rule {
 	var out []Rule
 	for _, a := range rule.Path.Ancestors() {
 		out = append(out, Rule{Section: rule.Section, Text: rule.Text, Origin: rule.Origin, Path: a})
+	}
+	return out
+}
+
+// leading lists the directories that lead to what the rules cover, as far as
+// the rules name them.
+func leading(rules []Rule) []Rule {
+	var out []Rule
+	for _, r := range rules {
+		for _, a := range r.Path.Ancestors() {
+			if a.Literal() {
+				out = append(out, r.at(a)...)
+			}
+		}
 	}
 	return out
 }

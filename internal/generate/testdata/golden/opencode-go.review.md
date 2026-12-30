@@ -1,6 +1,6 @@
 # Review notes
 
-2 traces, 136 distinct events that a policy decides: 14 covered by base, 120 by the draft's 24 rules, 2 left for you below.
+2 traces, 136 distinct events that a policy decides: 14 covered by base, 120 by the draft's 23 rules, 2 left for you below.
 
 ## On the built-in sensitive list
 
@@ -32,8 +32,6 @@ They lie in a directory the draft makes writable as a whole. If one of them is c
 
 - ~/.config/opencode/AGENTS.md
 - ~/.config/opencode/opencode.json
-- ~/.local/share/opencode/auth.json
-- ~/Library/Caches/go-build/README
 
 ## Files that may hold credentials
 

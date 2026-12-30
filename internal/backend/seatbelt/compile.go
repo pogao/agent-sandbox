@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/pogao/agent-sandbox/internal/event"
 	"github.com/pogao/agent-sandbox/internal/policy"
 	"github.com/pogao/agent-sandbox/internal/policy/glob"
 )
@@ -87,6 +88,19 @@ func Compile(p *policy.Policy, o Options) (string, error) {
 	writeBaseline(&b.Builder, b.report)
 
 	b.files(p, func(policy.Rule) bool { return true })
+	b.section("the directories that lead there")
+	// Only those that no deny covers: a later deny for file-write* does not take
+	// back an allow for file-write-create.
+	for _, r := range p.ListDirs {
+		if policy.Decide(p, event.Event{Kind: event.FSRead, Target: r.Path.Dir()}).Allow {
+			b.allow("file-read-data", pathFilters(r.Path))
+		}
+	}
+	for _, r := range p.MakeDirs {
+		if policy.Decide(p, event.Event{Kind: event.FSWrite, RawOp: event.OpCreate, Target: r.Path.Dir()}).Allow {
+			b.allow(event.OpCreate, pathFilters(r.Path))
+		}
+	}
 	if p.HiddenHome != nil {
 		b.section("the real home, hidden except for rules that name it")
 		b.deny(readOps+" "+writeOps, pathFilters(p.HiddenHome.Path))

@@ -10,6 +10,39 @@
 # "gap" marks a known difference between what the policy says and what the
 # sandbox does. It names the entry in docs/policy-reference.md.
 
+- name: the way to a path
+  policy: |
+    version: 0
+    extends: [base]
+    filesystem:
+      read: ["$OUT/r/a/b/file"]
+      write: ["$OUT/w/a/b/**", "$OUT/v/secret/x/**", "$OUT/g/.git/objects/**"]
+      deny: ["$OUT/v/secret"]
+  setup:
+    - write $OUT/r/a/b/file x
+    - write $OUT/r/a/other x
+    - write $OUT/r/a/dir/f x
+    - write $OUT/w/other x
+    - mkdir $OUT/v
+  ops:
+    - {op: list $OUT/r/a/b, want: allow}
+    - {op: list $OUT/r/a, want: allow}
+    - {op: list $OUT, want: allow}
+    - {op: read $OUT/r/a/other, want: deny, why: a name can be seen but not its contents}
+    - {op: list $OUT/r/a/dir, want: deny}
+    - {op: write $OUT/r/a/new x, want: deny}
+    - {op: chmod $OUT/r/a, want: deny}
+    - {op: mkdir $OUT/w/a, want: allow, why: missing directories can be created}
+    - {op: mkdir $OUT/w/a/b, want: allow}
+    - {op: write $OUT/w/a/b/f x, want: allow}
+    - {op: mkdir $OUT/w/a/c, want: deny}
+    - {op: append $OUT/w/other x, want: deny}
+    - {op: chmod $OUT/w/a, want: deny, why: created is all}
+    - {op: rename $OUT/w/a $OUT/w/z, want: deny}
+    - {op: mkdir $OUT/v/secret, want: deny, why: a deny is stronger}
+    - {op: mkdir $OUT/g, want: allow}
+    - {op: mkdir $OUT/g/.git, want: deny, why: so is the floor}
+
 - name: files
   policy: |
     version: 0
@@ -54,7 +87,9 @@
     - {op: append $OUT/one.txt y, want: deny}
     - {op: read $OUT/one.txt, want: allow}
     - {op: read $OUT/two.txt, want: deny}
-    - {op: list $OUT, want: deny}
+    - {op: list $OUT, want: allow, why: it leads to $OUT/one.txt}
+    - {op: list $OUT/glob, want: allow}
+    - {op: list $OUT/glob/x, want: deny, why: "a directory that a wildcard stands for is not named"}
     - {op: read $OUT/glob/x/data-1.txt, want: allow}
     - {op: read $OUT/glob/x/y/data-1.txt, want: deny, why: "* stays within one segment"}
     - {op: read $OUT/glob/x/other.txt, want: deny}

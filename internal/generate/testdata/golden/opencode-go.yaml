@@ -5,7 +5,6 @@ extends: [base]
 
 filesystem:
   read:
-    - "~"  # 2 events in 2 of 2 traces by opencode
     - ~/.CFUserTextEncoding  # 2 events in 2 of 2 traces by opencode
     - ~/.config/git/ignore  # 2 events in 2 of 2 traces by git
     - ~/.gitconfig  # 2 events in 2 of 2 traces by git

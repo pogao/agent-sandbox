@@ -12,6 +12,8 @@ filesystem:
     - /private/etc/**
     - /private/var/db/timezone/**
     - /dev/**
+    # Read by the system library when any process starts to log.
+    - /Library/Preferences/Logging/**
   write:
     - /dev/null
     - /dev/tty

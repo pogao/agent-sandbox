@@ -210,7 +210,8 @@ var credentialName = regexp.MustCompile(`(?i)(?:^|[._-])(?:auth|credentials?|sec
 func credentials(need []*access) []string {
 	items := map[string]bool{}
 	for _, a := range need {
-		if (a.Kind == event.FSRead || a.Kind == event.FSWrite) && !a.at.own() && credentialName.MatchString(a.at.last()) {
+		installed := a.at.root == "" && len(a.at.segs) > 0 && slices.Contains([]string{"opt", "usr", "System", "Applications"}, a.at.segs[0])
+		if (a.Kind == event.FSRead || a.Kind == event.FSWrite) && !a.at.own() && !installed && credentialName.MatchString(a.at.last()) {
 			items[a.at.String()+by(a.procs)] = true
 		}
 	}
@@ -228,7 +229,11 @@ func (n *notebook) readOnly(rules []Proposal, need []*access) []string {
 	}
 	var dirs []glob.Pattern
 	for _, p := range rules {
-		if p.Section == "filesystem.write" && !parsePlace(p.Pattern).own() && strings.Contains(p.Pattern, "*") {
+		at := parsePlace(p.Pattern)
+		dir, _ := at.parent()
+		above, _ := dir.parent()
+		// Data that a program made itself is not configuration.
+		if p.Section == "filesystem.write" && !at.own() && !isOneOf(stateHomes, above) && !isOneOf(packageDirs, dir) && strings.Contains(p.Pattern, "*") {
 			if pat, err := glob.Parse(rooted(p.Pattern)); err == nil {
 				dirs = append(dirs, pat)
 			}

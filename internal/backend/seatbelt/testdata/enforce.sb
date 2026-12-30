@@ -26,6 +26,7 @@
 (allow file-read-data file-read-xattr file-map-executable (subpath "/private/etc"))
 (allow file-read-data file-read-xattr file-map-executable (subpath "/private/var/db/timezone"))
 (allow file-read-data file-read-xattr file-map-executable (subpath "/dev"))
+(allow file-read-data file-read-xattr file-map-executable (subpath "/Library/Preferences/Logging"))
 (allow file-read-data file-read-xattr file-map-executable (literal "/Users/dev/.gitconfig"))
 (allow file-read-data file-read-xattr file-map-executable (regex "^/opt/[^/][^/]*/lib$") (regex "^/opt/[^/][^/]*/lib/.*$"))
 
@@ -37,6 +38,23 @@
 (allow file-read-data file-read-xattr file-map-executable file-write* (literal "/dev/dtracehelper"))
 (allow file-read-data file-read-xattr file-map-executable file-write* (subpath "/private/tmp/run"))
 (allow file-read-data file-read-xattr file-map-executable file-write* (subpath "/work/my \"app\""))
+
+; the directories that lead there
+(allow file-read-data (literal "/Library"))
+(allow file-read-data (literal "/private"))
+(allow file-read-data (literal "/private/var"))
+(allow file-read-data (literal "/private/var/db"))
+(allow file-read-data (literal "/Library/Preferences"))
+(allow file-read-data (literal "/Users"))
+(allow file-read-data (literal "/Users/dev"))
+(allow file-read-data (literal "/opt"))
+(allow file-read-data (literal "/dev"))
+(allow file-read-data (literal "/private/tmp"))
+(allow file-read-data (literal "/work"))
+(allow file-write-create (literal "/dev"))
+(allow file-write-create (literal "/private"))
+(allow file-write-create (literal "/private/tmp"))
+(allow file-write-create (literal "/work"))
 
 ; exec
 (allow process-exec* (subpath "/usr/bin"))

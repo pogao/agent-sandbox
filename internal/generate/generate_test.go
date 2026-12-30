@@ -326,7 +326,7 @@ func TestGenerateStaysOutOfOtherProjects(t *testing.T) {
 	dirs := devDirs
 	dirs.Workspace = "/Users/dev/repos/proj"
 	d := draft(t, setting("loose"), traceOf("observe", dirs, "read ~/repos/a/x\nread ~/repos/b/x\nread ~/repos/c/x\nread ~/repos/c/y\nread ~/repos"))
-	want := []string{"read ~/repos", "read ~/repos/a/x", "read ~/repos/b/x", "read ~/repos/c/**"}
+	want := []string{"read ~/repos/a/x", "read ~/repos/b/x", "read ~/repos/c/**"}
 	if got := rulesOf(d.Rules); !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}

@@ -209,7 +209,7 @@ func (r *Runner) attempt(ctx context.Context, j Job, t Task) (res Result, retry 
 
 	run := AgentRun{
 		Agent: j.Agent,
-		Home: d.home, Workspace: d.ws, Tmp: d.tmp, Prompt: strings.TrimSpace(t.Prompt), MCP: t.MCP,
+		Home:  d.home, Workspace: d.ws, Tmp: d.tmp, Prompt: strings.TrimSpace(t.Prompt), MCP: t.MCP,
 	}
 	if j.free() {
 		run.Driver.Model = j.Driver

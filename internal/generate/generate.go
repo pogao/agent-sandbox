@@ -52,6 +52,7 @@ func Generate(presets *policy.Document, extends []string, in []Input, o Options)
 			d.stats.events++
 		}
 		switch t, detail := s.sort(a, base[a.run]); {
+		case t == covered && a.Kind == event.Platform:
 		case t == covered:
 			d.stats.presets++
 		case t != grantable:
@@ -133,9 +134,27 @@ func (s *study) cover(doc *policy.Document, need []*access) ([]Proposal, []*poli
 	rules = append(rules, s.files("filesystem.read", s.Thresholds, reads)...)
 	rules = append(rules, s.files("exec.allow", Thresholds{WholeDirs: s.WholeDirs}, execs)...)
 	rules = append(rules, s.network(nets)...)
+	if rules, err = s.withoutLeading(doc, rules); err != nil {
+		return nil, nil, err
+	}
 	inOrder(rules)
 	p, err = s.resolve(doc, rules)
 	return rules, p, err
+}
+
+// withoutLeading drops the rules for directories that only lead to what other
+// rules cover. A file rule already lets a run list and create those.
+func (s *study) withoutLeading(doc *policy.Document, rules []Proposal) ([]Proposal, error) {
+	p, err := s.resolve(doc, rules)
+	if err != nil {
+		return nil, err
+	}
+	// What leads to a dropped directory also leads to what lies behind it, so
+	// one look at the complete policy is enough.
+	return slices.DeleteFunc(rules, func(r Proposal) bool {
+		return strings.HasPrefix(r.Section, "filesystem.") && !strings.Contains(r.Pattern, "*") &&
+			!slices.ContainsFunc(r.from, func(a *access) bool { _, ok := p[a.run].Leads(a.Event); return !ok })
+	}), nil
 }
 
 func (s *study) files(section string, t Thresholds, accesses []*access) []Proposal {
