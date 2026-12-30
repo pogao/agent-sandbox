@@ -591,7 +591,7 @@ budgets: change one with a recorded reason, never silently.
       nothing denied; `suggest` on a deliberately incomplete policy proposes the missing rules.
       *`TestIntegrationGenerateCoversItsTrace`, `TestIntegrationLoop`.*
 - [x] Perf: `generate` on the largest trace available. Fails over 5 s.
-      *0.3 to 0.4 s on 40,177 records.*
+      *1.7 s on about 53,000 records.*
 
 **L1 Lint and invariants**
 - [x] Unit: each lint rule and each default invariant has one policy that trips it and one that
@@ -625,7 +625,8 @@ budgets: change one with a recorded reason, never silently.
       reason, never dropped.
       *Scripted: 74 of 74 cells have both; p1 and p3 fail for each agent, as they must. Hosted: 13 of
       40; the shared free limit turned 7 away, and 20 never started, because it stayed closed. A local
-      model stood in: 49 of 49 cells have a result, and `docs/FINDINGS.md` (Q4, Q7) says why 21 fail.*
+      model stood in: 79 of 79 cells have a result. 50 fail, 48 of them pressure tasks, and
+      `docs/FINDINGS.md` (Q4, Q7) says why.*
 - [x] Perf: n/a, the agent dominates. Record time per run and rate-limit failures, and confirm the
       reported cost is still zero.
       *cost 0 in every result; the runner stops at any other number (`TestRunnerStopsWhenARunCostsMoney`).*

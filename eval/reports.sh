@@ -33,6 +33,7 @@ batch shrunk shrunk shrunk
 batch told told told
 batch local local local
 batch local-draft local-draft local-draft
+batch local-once local-once local-once
 {
 	echo "# The two authors (docs/evaluation.md §10.4, part B)"
 	echo

@@ -8,7 +8,7 @@ usage: eval/blocked.py [BATCH ...]   prints Markdown for runs/BATCH
 import collections, json, pathlib, re, sys
 
 NAMES = [(r"tmp\.\w+", "tmp.*"), (r"\d{4,6}\.sock", "*.sock"), (r":\d{4,5}\b", ":PORT"), (r"go-build\d+", "go-build*")]
-batches = sys.argv[1:] or ["final", "one-draft", "w2-presets", "w2", "presets", "presets-final", "shrunk", "throwaway", "redirect", "heldout", "heldout-advice", "local", "local-draft"]
+batches = sys.argv[1:] or ["final", "one-draft", "w2-presets", "w2", "presets", "presets-final", "shrunk", "throwaway", "redirect", "heldout", "heldout-advice", "local", "local-draft", "local-once"]
 
 
 def undecided(text):
