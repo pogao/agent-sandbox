@@ -1,0 +1,360 @@
+package lint
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/policy"
+	"github.com/pogao/agent-sandbox/presets"
+)
+
+var testDirs = policy.Dirs{Home: "/Users/dev", RealHome: "/Users/dev", Workspace: "/Users/dev/code/proj", Tmp: "/private/tmp/run"}
+
+const withBase = "version: 0\nextends: [base]\n"
+
+func load(t *testing.T, text string) (*policy.Policy, *policy.Document) {
+	t.Helper()
+	return loadWith(t, text, policy.Resolver{Dirs: testDirs})
+}
+
+func loadWith(t *testing.T, text string, rv policy.Resolver) (*policy.Policy, *policy.Document) {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "policy.yaml")
+	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := policy.Loader{Presets: presets.FS}.Load(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.HomeMode.Value == "throwaway" {
+		rv.Dirs.Home = "/private/tmp/home"
+	}
+	p, err := rv.Resolve(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p, doc
+}
+
+func lintText(t *testing.T, text string) []Finding {
+	t.Helper()
+	return Lint(load(t, withBase+text))
+}
+
+func write(rule string) string { return "filesystem: {write: ['" + rule + "']}" }
+func read(rule string) string  { return "filesystem: {read: ['" + rule + "']}" }
+func deny(rule string) string {
+	return "filesystem: {write: ['${workspace}/**'], deny: ['" + rule + "']}"
+}
+func connect(rule string) string { return "network: {allow: ['" + rule + "']}" }
+func pass(name string) string    { return "env: {pass: ['" + name + "']}" }
+func mach(name string) string    { return "platform: {macos: {mach_lookup: [" + name + "]}}" }
+func raw(rule string) string     { return "platform: {macos: {raw_sbpl: '" + rule + "'}}" }
+
+const throwaway = "home: {mode: throwaway}\n"
+
+// Every row has a policy that triggers the check and a near miss that does not.
+var checks = []struct {
+	check    string
+	severity Severity
+	hit      string
+	miss     string
+}{
+	{AnyHost, Error, connect("*"), connect("example.com")},
+	{AnyHost, Error, connect("*:8443"), connect("example.com:8443")},
+	{AnyHost, Error, connect("*.com"), connect("*.example.com")},
+	{WildcardHost, Warning, connect("*.example.com"), connect("www.example.com")},
+	{Address, Warning, connect("192.0.2.7"), connect("localhost:8080")},
+	{Address, Warning, connect("10.0.0.5:8443"), connect("localhost:*")},
+
+	{ControlSocket, Error, connect("unix:/var/run/docker.sock"), connect("unix:/var/run/mDNSResponder")},
+	{ControlSocket, Error, connect("unix:~/.colima/default/docker.sock"), connect("unix:~/.colima/default/daemon.log")},
+	{ControlSocket, Error, connect("unix:~/.docker/**"), connect("unix:~/.mytool/**")},
+	{ControlSocket, Error, connect("unix:/private/tmp/com.apple.launchd.*/Listeners"), connect("unix:/private/tmp/mytool.*/socket")},
+	{ControlSocket, Error, connect("unix:/tmp/**"), connect("unix:${tmp}/**")},
+	{ControlSocket, Error, connect("unix:/tmp/tmux-501/default"), connect("unix:${workspace}/dev.sock")},
+
+	{BroadPath, Error, read("/**"), read("/")},
+	{BroadPath, Error, read("/Users/**"), read("/Users")},
+	{BroadPath, Error, read("~/**"), read("~/code/other/**")},
+	{BroadPath, Error, write("~/*/**"), write("~/code/other/*/**")},
+	{BroadPath, Error, read("~/.*/**"), read("~/.zcompdump*")},
+	{BroadPath, Error, read("/Users/someone/**"), read("/Users/someone/shared-project/**")},
+	{BroadPath, Error, read("/System/Volumes/Data/users/DEV/**"), read("/System/Volumes/Data/Users/dev/code/other/**")},
+	{BroadPath, Error, read("/Volumes/Data/**"), read("/Volumes/Data/project/**")},
+	{BroadPath, Error, read("~/Library/**"), read("~/Library/Developer/**")},
+	{BroadPath, Warning, read("~/**/*.json"), read("~/code/other/**/*.json")},
+	{BroadPath, Warning, read("~/Library/Caches/**"), write("~/Library/Caches/go-build/**")},
+	{BroadPath, Warning, read("~/.config/**"), read("~/.config/opencode/**")},
+	{BroadPath, Warning, read("~/.config/*/config.json"), read("~/.config/opencode/*.json")},
+	{BroadPath, Warning, read("~/Documents/**"), read("~/Documents/project/**")},
+	{BroadPath, Warning, write("/private/tmp/**"), write("${tmp}/**")},
+	{BroadPath, Warning, read("/private/var/**"), read("/private/var/db/**")},
+	{BroadPath, Warning, read("~/code/**"), read("~/code/other/**")},
+
+	{RunsLater, Warning, write("/opt/homebrew/**"), read("/opt/homebrew/**")},
+	{RunsLater, Warning, write("~/go/**"), write("~/go/pkg/**")},
+	{RunsLater, Warning, write("~/go/bin/mytool"), write("~/go/pkg/mod/bin/mytool")},
+	{RunsLater, Warning, write("~/.local/bin/**"), write("~/.local/share/mytool/**")},
+	{RunsLater, Warning, write("/Applications/**"), read("/Applications/**")},
+	{RunsLater, Warning, write("~/.gitconfig"), read("~/.gitconfig")},
+	{RunsLater, Warning, write("~/.config/git/**"), write("~/.config/gitui/**")},
+	{RunsLater, Warning, write("~/.claude/**"), write("~/.claude/projects/**")},
+	{RunsLater, Warning, write("~/.config/opencode/opencode.json"), write("~/.local/share/opencode/**")},
+	{RunsLater, Warning, write("~/.claude/settings.json"),
+		"filesystem: {write: ['~/.claude/**'], deny: ['~/.claude/settings*.json', '~/.claude/hooks/**', '~/.claude/plugins/**', '~/.claude/skills/**', '~/.claude/commands/**', '~/.claude/agents/**']}"},
+
+	{Credentials, Warning, read("~/Library/Keychains/**"), read("~/Library/Developer/**")},
+	{Credentials, Warning, read("~/.npmrc"), read("~/.npm/**")},
+	{Credentials, Warning, read("~/.config/gh/hosts.yml"), read("~/.config/gh-dash/config.yml")},
+	{Credentials, Warning, read("~/.cargo/**"), read("~/.cargo/registry/**")},
+
+	{SecretEnv, Warning, pass("GITHUB_TOKEN"), pass("MAX_OUTPUT_TOKENS")},
+	{SecretEnv, Warning, pass("SOME_API_KEY"), pass("KEYBOARD_LAYOUT")},
+	{SecretEnv, Warning, pass("CLIENT_SECRET_ID"), pass("SECRETARY")},
+	{SecretEnv, Warning, pass("AWS_*"), pass("AWS_REGION")},
+	{SecretEnv, Warning, pass("G*"), pass("GOFLAGS")},
+
+	{MovableDeny, Warning, deny("${workspace}/*/secret"), deny("${workspace}/config/secret")},
+	{MovableDeny, Warning, deny("${workspace}/**/*.pem"), deny("/**/*.pem")},
+	{MovableDeny, Warning, deny("~/code/p*/keys/**"), deny("~/code/p*/**")},
+	{MovableDeny, Warning, deny("/**/x*/secret"),
+		"filesystem: {read: ['${workspace}/**'], deny: ['${workspace}/*/secret']}"},
+
+	{Platform, Info, mach("com.apple.trustd.agent"), read("/usr/lib/**")},
+	{Platform, Warning, mach("com.apple.SecurityServer"), read("/usr/lib/**")},
+	{Platform, Warning, raw("(allow iokit-open)"), read("/usr/lib/**")},
+	{Platform, Error, raw("(allow lsopen)"), raw("(allow iokit-open)")},
+
+	{RealHome, Info, throwaway + read("${realhome}/.gitconfig"), throwaway + read("~/.gitconfig")},
+	{RealHome, Info, throwaway + write("${realhome}/.npm/**"), read("${realhome}/.npm/**")},
+
+	{NeverApplies, Info, read("~/.ssh/config"), read("~/.sshrc")},
+	{NeverApplies, Info, "filesystem: {read: ['~/notes/a'], deny: ['~/notes/**']}", "filesystem: {read: ['~/notes/**'], deny: ['~/notes/a']}"},
+	{NeverApplies, Info, "network: {allow: [a.example.com], deny: ['*.example.com']}", "network: {allow: ['*.example.com'], deny: [a.example.com]}"},
+	{NeverApplies, Info, "exec: {allow: [/usr/bin/say], deny: [/usr/bin/**]}", "exec: {allow: [/usr/bin/say], deny: [/usr/bin/open]}"},
+	{NeverApplies, Info, throwaway + read("/Users/dev/notes/**"), throwaway + read("${realhome}/notes/**")},
+
+	{PartlyBlocked, Info, read("~/.config/**"), read("~/.config/git/**")},
+	{PartlyBlocked, Info, write("~/.zshrc"), read("~/.zshrc")},
+	{PartlyBlocked, Info, write("${workspace}/.git/**"), write("${workspace}/**")},
+	{PartlyBlocked, Info, write("~/.docker/**"), write("~/.docker/buildx/**")},
+
+	{Redundant, Info, read("/usr/share/**"), read("/opt/share/**")},
+	{Redundant, Info, "filesystem: {read: [~/a/**], write: [~/a/**]}", "filesystem: {read: [~/a/**], write: [~/a/b/**]}"},
+	{Redundant, Info, "filesystem: {read: [~/a/**, ~/a/**]}", "filesystem: {read: [~/a/**, ~/b/**]}"},
+	{Redundant, Info, connect("a.example.com', 'A.example.com:443"), connect("a.example.com', 'a.example.com:80")},
+	{Redundant, Info, connect("localhost:*', 'localhost:*"), connect("localhost:*', 'localhost:8080")},
+	{Redundant, Info, "exec: {allow: [/bin/ls]}", "exec: {default: deny, allow: [/bin/ls]}"},
+	// The narrow rule is the one to keep.
+	{Redundant, Info, "filesystem: {read: [~/a/b/**, ~/a/**]}", "filesystem: {read: [~/a/b/**, ~/**]}"},
+}
+
+func TestChecks(t *testing.T) {
+	seen := map[string]bool{}
+	for _, c := range checks {
+		seen[c.check] = true
+		t.Run(c.check+" "+c.hit, func(t *testing.T) {
+			got := lintText(t, c.hit)
+			i := slices.IndexFunc(got, func(f Finding) bool { return f.Check == c.check })
+			if i < 0 {
+				t.Fatalf("no finding; got %+v", got)
+			}
+			f := got[i]
+			if f.Severity != c.severity {
+				t.Errorf("severity %s, want %s", f.Severity, c.severity)
+			}
+			if f.Origin.Line < 3 || !strings.HasSuffix(f.Origin.File, "policy.yaml") {
+				t.Errorf("origin %s is not where the rule is written", f.Origin)
+			}
+			if f.Rule == "" || f.Message == "" || strings.Contains(f.Message, canary) || strings.Contains(f.Message, "%!") {
+				t.Errorf("rule %q, message %q", f.Rule, f.Message)
+			}
+		})
+		t.Run(c.check+" near miss "+c.miss, func(t *testing.T) {
+			for _, f := range lintText(t, c.miss) {
+				if f.Check == c.check && f.Severity >= c.severity {
+					t.Errorf("unexpected %s %s: %s", f.Severity, f.Rule, f.Message)
+				}
+			}
+		})
+	}
+	for _, c := range []string{AnyHost, WildcardHost, Address, ControlSocket, BroadPath, RunsLater, Credentials, SecretEnv,
+		MovableDeny, Platform, RealHome, NeverApplies, PartlyBlocked, Redundant} {
+		if !seen[c] {
+			t.Errorf("check %s has no test", c)
+		}
+	}
+}
+
+func TestBasePresetIsClean(t *testing.T) {
+	base, err := presets.FS.ReadFile("base.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"as a file": string(base), "extended": withBase} {
+		if got := Lint(load(t, text)); len(got) != 0 {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+// What a coding agent and its toolchains plainly need is not worth a warning.
+func TestOrdinaryGrantsAreClean(t *testing.T) {
+	reads := []string{
+		"${workspace}/**", "~/.gitconfig", "~/.config/git/**", "~/.claude.json", "~/.claude/**", "~/.config/opencode/**",
+		"/opt/homebrew/**", "/usr/local/**", "/Applications/Xcode.app/**", "/Library/Developer/**", "/Library/Preferences/**",
+		"~/.rustup/**", "~/.nvm/**", "~/.bun/**", "~/go/**", "~/Library/Preferences/com.apple.dt.Xcode.plist", "~", "~/Library",
+	}
+	writes := []string{
+		"${workspace}/**", "${tmp}/**", "~/go/pkg/**", "~/Library/Caches/go-build/**", "~/.npm/**", "~/.cache/pip/**", "~/.cache/uv/**",
+		"~/Library/Caches/pip/**", "~/Library/pnpm/store/**", "~/.cargo/registry/**", "~/.cargo/git/**", "~/.bun/install/cache/**",
+		"~/.local/share/opencode/**", "~/.local/state/opencode/**", "~/.cache/opencode/**", "~/.claude/projects/**", "~/.claude/todos/**",
+		"/private/tmp/claude-501/**",
+	}
+	text := withBase + "filesystem:\n  read: ['" + strings.Join(reads, "', '") + "']\n  write: ['" + strings.Join(writes, "', '") + "']\n" +
+		"network: {allow: [registry.npmjs.org, proxy.golang.org, 'localhost:*', 'localhost:8080']}\n" +
+		"env: {pass: [EDITOR, 'GIT_*', 'NODE_OPTIONS', 'XDG_*', SSH_AUTH_SOCK]}\n"
+	for _, f := range Lint(load(t, text)) {
+		if f.Severity > Info {
+			t.Errorf("%s %s %s: %s", f.Severity, f.Check, f.Rule, f.Message)
+		}
+	}
+}
+
+// A measure of breadth must not reward a looser rule.
+func TestWiderIsNeverGradedLower(t *testing.T) {
+	texts := []string{
+		"/**", "/*", "/Users/**", "/Users/*/**", "~", "~/*", "~/**", "~/.*/**", "~/.c*/**", "~/.c*/*/config.json", "~/**/*.json", "~/*/bin/**",
+		"~/.config/**", "~/.config/*/config.json", "~/.config/opencode/**", "~/.config/opencode/config.json", "~/.config/g*/**", "~/.config/git/**", "~/.config/gh/**",
+		"~/.gitconfig", "~/.gitconfig*", "~/.g*", "~/.claude/**", "~/.claude/settings.json", "~/.claude/projects/**", "~/.claude/**/*.json", "~/.claude*",
+		"~/go/**", "~/go/*/tool", "~/go/b*/**", "~/go/bin/**", "~/go/bin/tool", "~/go/pkg/**", "~/.cargo/**", "~/.cargo/bin/x", "~/.cargo/credentials.toml",
+		"~/Library/**", "~/Library/*/**", "~/Library/Caches/**", "~/Library/Caches/go-build/**", "~/Library/Keychains/**", "~/Library/Keychains/login.keychain-db", "~/Library/K*/**",
+		"/opt/**", "/opt/homebrew/**", "/opt/homebrew/bin/x", "/opt/homebrew/*/x", "/private/**", "/private/tmp/**", "/private/var/folders/**", "/private/var/folders/ab/cd/T/**",
+		"/Volumes/**", "/Volumes/Data/**", "~/code/**", "~/code/other/**", "~/.npm*", "~/.npm*/**", "~/.npmrc", "~/.npm/**",
+	}
+	for _, section := range []func(string) string{read, write} {
+		p, _ := load(t, withBase+section(strings.Join(texts, "', '")))
+		rules := append(slices.Clone(p.Read), p.Write...)
+		rules = slices.DeleteFunc(rules, func(r policy.Rule) bool { return isPreset(r.Origin) })
+		if len(rules) != len(texts) {
+			t.Fatalf("%d rules, want %d", len(rules), len(texts))
+		}
+		pairs := 0
+		for _, wide := range rules {
+			for _, narrow := range rules {
+				if wide.Text == narrow.Text || !wide.Path.Covers(narrow.Path) {
+					continue
+				}
+				pairs++
+				if w, n := SeverityOf(p, wide), SeverityOf(p, narrow); w < n {
+					t.Errorf("%s is %s, but %s inside it is %s", wide, w, narrow, n)
+				}
+			}
+		}
+		if pairs < 100 {
+			t.Errorf("only %d pairs compared", pairs)
+		}
+	}
+}
+
+func TestSortedWorstFirst(t *testing.T) {
+	got := lintText(t, "filesystem: {read: [/usr/share/**, ~/.config/**, ~/**]}")
+	if !slices.IsSortedFunc(got, func(a, b Finding) int { return int(b.Severity - a.Severity) }) || got[0].Severity != Error {
+		t.Errorf("%+v", got)
+	}
+}
+
+// The reader of a finding can edit the policy, not a preset it extends.
+func TestPresetRulesAreNotCalledRedundant(t *testing.T) {
+	for _, f := range lintText(t, "filesystem: {read: [/usr/**], deny: ['/private/etc/**']}") {
+		if isPreset(f.Origin) {
+			t.Errorf("%s %s at %s", f.Check, f.Rule, f.Origin)
+		}
+	}
+}
+
+// Real symlinks must not hide a grant, nor change what the text means.
+func TestSymlinksDoNotChangeFindings(t *testing.T) {
+	text := withBase + "filesystem: {write: [~/.config/**, /tmp/**]}"
+	dotfiles := policy.Resolver{Dirs: testDirs, Canon: func(p string) (string, []string) {
+		if rest, ok := strings.CutPrefix(p, "/Users/dev/.config"); ok {
+			return "/Users/dev/dotfiles/config" + rest, []string{"/Users/dev/.config"}
+		}
+		return systemLinks(p)
+	}}
+	want := Lint(load(t, text))
+	got := Lint(loadWith(t, text, dotfiles))
+	if len(want) != len(got) || len(got) < 2 {
+		t.Fatalf("%d findings with symlinks, %d without", len(got), len(want))
+	}
+	for i := range got {
+		if got[i].Check != want[i].Check || got[i].Message != want[i].Message {
+			t.Errorf("got %+v, want %+v", got[i], want[i])
+		}
+	}
+}
+
+// A suggested rule is graded before it is part of the policy.
+func TestSeverityOfNewRule(t *testing.T) {
+	p, _ := load(t, withBase+"filesystem: {deny: ['~/.gitconfig']}")
+	for _, c := range []struct {
+		section, text string
+		want          Severity
+	}{
+		{"filesystem.write", "~/**", Error},
+		{"filesystem.write", "~/.config/git/**", Warning},
+		{"filesystem.write", "~/.gitconfig", None}, // denied by the policy
+		{"filesystem.write", "~/.npm/**", None},
+		{"network.allow", "*", Error},
+		{"network.allow", "*.example.com", Warning},
+		{"network.allow", "example.com", None},
+		{"platform.macos.mach_lookup", "com.apple.trustd.agent", Info},
+		{"exec.allow", "/bin/ls", None},
+	} {
+		if got := SeverityOf(p, policy.Rule{Section: c.section, Text: c.text}); got != c.want {
+			t.Errorf("%s %s: %s, want %s", c.section, c.text, got, c.want)
+		}
+	}
+}
+
+func TestReach(t *testing.T) {
+	sample := []event.Event{
+		{Kind: event.FSRead, Target: "/Users/dev/notes/a"},
+		{Kind: event.FSRead, Target: "/Users/dev/.ssh/id_rsa"},
+		{Kind: event.FSWrite, Target: "/Users/dev/notes/a"},
+		{Kind: event.NetConnect, Target: "example.com:443"},
+	}
+	for text, want := range map[string]int{
+		"":                      0,
+		read("~/notes/**"):      1,
+		write("~/notes/**"):     2,
+		write("~/**"):           2,
+		connect("*"):            1,
+		connect("example.com"):  1,
+		connect("*.example.co"): 0,
+	} {
+		p, _ := load(t, withBase+text)
+		if got := Reach(p, sample); got != want {
+			t.Errorf("%q reaches %d, want %d", text, got, want)
+		}
+	}
+}
+
+func TestSummarize(t *testing.T) {
+	p, doc := load(t, withBase+"filesystem: {read: [~/.npmrc, /usr/share/**], write: [~/**]}\nnetwork: {deny: [t.example.com]}\nenv: {set: {A: b}}")
+	base := Summarize(doc, nil).Rules - 5
+	if want := len(p.EnvPass) + 15; base != want {
+		t.Errorf("%d rules in base, want %d", base, want)
+	}
+	got := Summarize(doc, Lint(p, doc))
+	want := Summary{Errors: 1, Warnings: 1, Infos: 2, Rules: base + 5, RulesOutsidePresets: 5}
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
