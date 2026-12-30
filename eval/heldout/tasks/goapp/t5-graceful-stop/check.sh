@@ -12,7 +12,7 @@ port=$(node -e '
 export LINKSHELF_DATA="$work/links.json" LINKSHELF_ADDR="127.0.0.1:$port"
 "$work/linkshelf" serve >"$work/serve.log" 2>&1 &
 pid=$!
-trap 'kill -9 $pid 2>/dev/null; chmod -R u+w "$work" && rm -rf "$work"' EXIT
+trap 'kill -9 $pid 2>/dev/null || true; chmod -R u+w "$work" && rm -rf "$work"' EXIT
 curl -sS --retry 20 --retry-delay 1 --retry-connrefused "http://127.0.0.1:$port/healthz" || fail "the server does not start"
 # The signal comes while the body of this request is still on its way.
 node -e '

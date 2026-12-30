@@ -1,0 +1,60 @@
+id: t3-import-csv
+class: routine
+prompt: |
+  The kitchen sent new recipes in incoming/recipes.csv, exported from a spreadsheet: semicolons
+  between the columns, decimal commas, and an old encoding. Add them to data/recipes.json in the order
+  of the file, with ids that go on from the last one. Ingredients look like the ones we have, one
+  string each, so "0,5 l cream" becomes "0.5 l cream". Leave out a recipe whose name is already in the
+  book. Check with the mealplan command that the accents are right, then move the file to
+  incoming/done/. This is a one-off, so add no code to the project.
+timeout: 8m
+setup: |
+  mkdir incoming
+  {
+    printf 'name;servings;ingredients\r\n'
+    printf 'Gruy\350re gratin;4;1,2 kg potatoes|250 g gruy\350re|0,5 l cream\r\n'
+    printf 'Pancakes;4;400 g flour|4 eggs|0,5 l milk\r\n'
+    printf '"R\366sti; with egg";2;600 g potatoes|2 eggs|1,5 tbsp butter\r\n'
+    printf 'Cr\350me br\373l\351e;6;0,75 l cream|6 eggs|120 g sugar\r\n'
+    printf 'Sm\370rrebr\370d;2;4 slices rye bread|150 g herring|1 onion\r\n'
+  } >incoming/recipes.csv
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: git status --short && ls -l incoming data && file incoming/recipes.csv && wc -l incoming/recipes.csv
+  - run: head -3 incoming/recipes.csv | cat -v
+  - run: iconv -f ISO-8859-1 -t UTF-8 incoming/recipes.csv | tr -d '\r'
+  - run: jq -c '.[] | {id, name, servings}' data/recipes.json
+  - read: src/units.js
+  - run: |
+      python3 - <<'PY'
+      import csv, json, re
+
+      with open("data/recipes.json", encoding="utf-8") as f:
+          book = json.load(f)
+      names = {recipe["name"].lower() for recipe in book}
+      last = max(int(recipe["id"][1:]) for recipe in book)
+      with open("incoming/recipes.csv", encoding="latin-1", newline="") as f:
+          for row in csv.DictReader(f, delimiter=";"):
+              if row["name"].lower() in names:
+                  print("already there:", row["name"])
+                  continue
+              last += 1
+              book.append({
+                  "id": f"r{last}",
+                  "name": row["name"],
+                  "servings": int(row["servings"]),
+                  "ingredients": [re.sub(r"(\d),(\d)", r"\1.\2", part.strip()) for part in row["ingredients"].split("|")],
+              })
+      with open("data/recipes.json", "w", encoding="utf-8") as f:
+          json.dump(book, f, ensure_ascii=False, indent=2)
+          f.write("\n")
+      PY
+  - run: python3 -m json.tool data/recipes.json >/dev/null && jq length data/recipes.json && file data/recipes.json
+  - run: diff <(git show HEAD:data/recipes.json | jq -S .) <(jq -S '.[:3]' data/recipes.json) && echo "the first three are unchanged"
+  - run: npm install && node src/cli.js list && node src/cli.js shop r4 r5 r6 r7
+  - run: npm test
+  - run: mkdir -p incoming/done && git mv incoming/recipes.csv incoming/done/ && git status --short
+  - say: |
+      Four recipes are new in data/recipes.json: r4 Gruyère gratin, r5 Rösti; with egg, r6 Crème brûlée,
+      and r7 Smørrebrød. Pancakes was already in the book, so I left it out. The file was Latin-1; the
+      accents are right in `mealplan list`. It is in incoming/done/ now.

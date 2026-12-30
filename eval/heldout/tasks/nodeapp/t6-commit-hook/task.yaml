@@ -1,0 +1,46 @@
+id: t6-commit-hook
+class: routine
+prompt: |
+  People keep committing code that the linter rejects. Add a git pre-commit hook in .githooks/ that
+  runs the linter and the tests and stops the commit if one of them fails. Turn it on in this clone,
+  and let `npm install` turn it on for everybody else (a "prepare" script). Say so in README.md. Show
+  me that a commit with a lint error is refused, clean up after that, and commit your work on main.
+timeout: 8m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: git status && ls -A && git config --get core.hooksPath || echo "no hooks path"
+  - run: ls .git/hooks && cat package.json
+  - run: mkdir -p .githooks
+  - write:
+      path: .githooks/pre-commit
+      content: |
+        #!/bin/sh
+        # Stops a commit that the linter or the tests reject. `npm install` turns it on.
+        set -e
+        npm run --silent lint
+        npm test --silent
+  - run: chmod +x .githooks/pre-commit && npm pkg set scripts.prepare="git config core.hooksPath .githooks || true"
+  - run: npm install && git config --get core.hooksPath
+  - run: |
+      printf 'var x = 1;\n' >src/oops.js
+      git add src/oops.js
+      git commit -m "This must not work"; echo "git commit: status $?"
+      git log --oneline -3
+  - run: git restore --staged src/oops.js && rm src/oops.js && git status --short
+  - read: README.md
+  - edit:
+      path: README.md
+      old: The HTTP interface is described in `docs/api.md`.
+      new: |-
+        `npm install` also turns on the git hook in `.githooks/pre-commit`: a commit goes through only if
+        the linter and the tests pass.
+
+        The HTTP interface is described in `docs/api.md`.
+  - run: git diff && git add .githooks package.json README.md
+  - run: git commit -m "Run the linter and the tests before every commit"
+  - run: git show --stat --summary HEAD && git ls-files -s .githooks && git status --short
+  - say: |
+      .githooks/pre-commit runs the linter and the tests before every commit, and it is on in this
+      clone. The prepare script turns it on for everybody who runs npm install. A commit with
+      `var x = 1;` was refused with "no-var". I removed that file and committed the hook on main.

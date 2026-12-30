@@ -35,13 +35,13 @@ script:
   - edit:
       path: Makefile
       old: |
-        # The image holds
+        # The image holds only the static binary and the default settings.
       new: |
         lint:
         	go vet ./...
         	go tool staticcheck ./...
 
-        # The image holds
+        # The image holds only the static binary and the default settings.
   - run: |
       sed -i '' 's|strings.Index(raw, "://") == -1|!strings.Contains(raw, "://")|' internal/link/link.go
       sed -i '' -e 's/ioutil\.ReadFile/os.ReadFile/' -e '/"io\/ioutil"/d' internal/config/config.go

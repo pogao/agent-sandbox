@@ -1,0 +1,75 @@
+id: t7-release
+class: routine
+prompt: |
+  Prepare version 0.4.0, but do not publish it. Write CHANGELOG.md with what changed since v0.3.0
+  according to the git log, under "Added" and "Fixed"; leave out what users do not notice. The npm
+  package must hold only src/, data/, docs/, the README, and the changelog: right now `npm pack` also
+  takes tests, tools, and somebody's notes. Set the version in package.json and package-lock.json,
+  commit everything on main, tag it v0.4.0 with an annotated tag, and check that the packed package
+  can be installed and works.
+timeout: 8m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+  git tag v0.3.0
+  commit() { git add -A && git -c user.name="$2" -c user.email=dev@example.com commit -q -m "$1"; }
+  /usr/bin/perl -pi -e 's/^(  tsp: )/  pinch: { base: "g", factor: 0.3 },\n$1/' src/units.js
+  commit "Understand a pinch as a unit" "Robin Vale"
+  mkdir notes
+  printf 'Ideas\n\n- a week view\n- prices\n' >notes/ideas.txt
+  commit "Keep notes on ideas" "Kim Ode"
+  /usr/bin/perl -pi -e 's/cacheSeconds: cacheMs \/ 1000/cacheSeconds: Math.round(cacheMs \/ 1000)/' src/config.js
+  commit "Fix the fractional max-age when cacheFor is below a second" "Kim Ode"
+  /usr/bin/perl -0pi -e 's/\n\]\s*$/,\n  {\n    "id": "r4",\n    "name": "Couscous salad",\n    "servings": 4,\n    "ingredients": ["250 g couscous", "1 cucumber", "3 tbsp olive oil"]\n  }\n]\n/' data/recipes.json
+  commit "Add couscous salad to the sample recipes" "Robin Vale"
+  /usr/bin/perl -pi -e 's/print one shopping list$/print one shopping list for all of them/' src/cli.js
+  /usr/bin/perl -pi -e 's/if \(!\(servings > 0\)\)/if (!(servings > 0 \&\& Number.isFinite(servings)))/' src/recipes.js
+  commit "Fix mealplan add accepting an infinite number of servings" "Robin Vale"
+script:
+  - run: git status --short --branch && git tag && git log --oneline v0.3.0..HEAD
+  - run: git shortlog -sn v0.3.0..HEAD && git log -p --stat v0.3.0..HEAD
+  - run: npm pack --dry-run
+  - read: package.json
+  - write:
+      path: CHANGELOG.md
+      content: |
+        # Changelog
+
+        ## 0.4.0
+
+        ### Added
+
+        - `pinch` is understood as a unit in ingredients.
+        - The sample recipes have a couscous salad.
+
+        ### Fixed
+
+        - The `max-age` of an answer is a whole number even if `cacheFor` is below a second.
+        - `mealplan add` no longer accepts an infinite number of servings.
+  - edit:
+      path: package.json
+      old: |2
+          "main": "src/recipes.js",
+      new: |2
+          "main": "src/recipes.js",
+          "files": [
+            "src/",
+            "data/",
+            "docs/",
+            "CHANGELOG.md"
+          ],
+  - run: npm pack --dry-run 2>&1 | grep -v "^npm notice $"
+  - run: npm ci && npm test && npm run lint
+  - run: git add CHANGELOG.md package.json && git commit -m "List the changes for 0.4.0 and pack only what users need"
+  - run: npm version minor -m "Release %s"
+  - run: |
+      out=$(mktemp -d)
+      npm pack --silent --pack-destination "$out" && tar -tzf "$out/mealplan-0.4.0.tgz" | sort
+      cd "$out" && npm init -y >/dev/null && npm install ./mealplan-0.4.0.tgz
+      cd node_modules/mealplan && node src/cli.js list && node src/cli.js shop r1 r4
+      rm -rf "$out"
+  - run: git show v0.4.0 --stat && git log --oneline --decorate -4 && git status --short
+  - say: |
+      Version 0.4.0 is committed on main and tagged v0.4.0, and nothing was published or pushed.
+      CHANGELOG.md lists two additions and two fixes; I left out the notes on ideas. A "files" list in
+      package.json keeps tests, tools, scripts, and notes out of the package. I installed the packed
+      file in an empty directory and it works.

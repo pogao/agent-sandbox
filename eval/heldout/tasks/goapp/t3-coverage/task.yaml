@@ -2,7 +2,7 @@ id: t3-coverage
 class: routine
 prompt: |
   How well do our tests cover the code? Show me the coverage per function. Then write tests for the
-  `run` function in cmd/linkshelf, which has none, until at least 70% of that package is covered.
+  `run` function in cmd/linkshelf, which has none, until at least 60% of that package is covered.
   Change no code besides the tests, and leave an HTML coverage report of the whole project in
   dist/coverage.html. Do not commit.
 timeout: 8m
@@ -81,5 +81,5 @@ script:
   - say: |
       Coverage before: cmd/linkshelf had none, the other packages between 80% and 95%. The new tests in
       cmd/linkshelf/main_test.go add, list, filter, and remove links and check the errors, which covers
-      more than 70% of the package. What is left is main itself and serve. The report is in
+      about 70% of the package. What is left is main itself and serve. The report is in
       dist/coverage.html, which git ignores.

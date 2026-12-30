@@ -1,6 +1,6 @@
 # Tasks that were written after the presets and the generator were finished, by
 # an author who had seen neither. Run with: asbx-eval run -eval eval/heldout
-# The policies come from one recording of t2 of the frozen task list.
+# The policies are those of final.yaml.
 cells:
   - agents: [opencode, claude]
     drivers: [scripted]
@@ -8,4 +8,4 @@ cells:
     tasks: [routine]
     mode: enforce
     arm: heldout
-    policy: runs/policies/w2-presets/{agent}-{project}-t2-fix-test/policy.yaml
+    policy: runs/policies/final/{agent}-{project}/policy.yaml

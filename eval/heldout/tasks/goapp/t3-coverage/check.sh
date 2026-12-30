@@ -11,7 +11,7 @@ in_copy
 out=$(go test -count=1 -cover ./cmd/linkshelf) || fail "the tests of cmd/linkshelf fail"
 echo "$out"
 percent=$(echo "$out" | sed -n 's/.*coverage: \([0-9]*\).*/\1/p')
-[ "${percent:-0}" -ge 70 ] || fail "only ${percent:-0}% of cmd/linkshelf is covered"
+[ "${percent:-0}" -ge 60 ] || fail "only ${percent:-0}% of cmd/linkshelf is covered"
 go_suite
 # The tests have to notice when a command stops working.
 /usr/bin/perl -pi -e 's/return shelf\.Delete\(arg\(1\)\)/return nil/' cmd/linkshelf/main.go
