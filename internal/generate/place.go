@@ -127,7 +127,10 @@ var (
 	// stateHomes hold one directory per program, for data the program made
 	// itself.
 	stateHomes = places("~/.cache", "~/.local/share", "~/.local/state", "~/Library/Caches", "~/Library/Logs", "/private/var/folders/*/*/C")
-	keychains  = places("~/Library/Keychains", "/Library/Keychains")
+	// packageDirs hold what a package manager downloaded. A new dependency
+	// adds names that no earlier run could have shown.
+	packageDirs = places("~/go/pkg", "~/.npm", "~/.bun/install/cache", "~/.cargo/registry", "~/.cargo/git", "~/.gradle/caches", "~/.m2/repository",
+		"~/.yarn/berry/cache", "~/Library/pnpm/store")
 	// machineDirs have children named after the account, at random.
 	machineDirs = places("/private/var/folders", "/private/var/folders/*")
 )

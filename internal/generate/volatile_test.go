@@ -13,6 +13,7 @@ func TestVolatile(t *testing.T) {
 		".tmpQz81Lm":                                           ".tmp*",
 		"settings.json.tmp.4711.1767070000000":                 "settings.json.tmp.*",
 		"settings.json.4711.tmp":                               "settings.json.*.tmp",
+		"v0.1.0.zip1234567890.tmp":                             "v0.1.0.zip*.tmp",
 		"prefs.plist.sb-1a2b3c4d-XyZabc":                       "prefs.plist.sb-*",
 		"3f786850e387550fdab836ed7e6dc881de23001b":             "*",
 		"9b74c9897bac770ffc029102a200c5de3f7868-a":             "*-a",

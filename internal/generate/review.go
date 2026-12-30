@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -165,16 +166,11 @@ func (n *notebook) requests(asked []Proposal) {
 func (n *notebook) rules(rules []Proposal, need []*access) {
 	total := len(n.study.runs)
 	wide := Note{Title: "Entries that reach beyond what was seen",
-		Advice: "Each covers paths or hosts that no trace used, so that the next run does not fail on a new name. Narrow the ones that say too much."}
-	var loopback, secrets []string
+		Advice: "Each covers paths or hosts that no trace used, so that the next run does not fail on a new name. Narrow the ones that say too much. What the agent writes to a shared cache is used later by programs outside the sandbox; env.set can move a cache into ${tmp} instead (GOCACHE, GOMODCACHE, npm_config_cache), and then it needs no entry."}
+	var loopback []string
 	for _, p := range rules {
 		if s := p.Severity(); s != Low {
 			wide.Items = append(wide.Items, fmt.Sprintf("%s: %s, severity %s  [%s]", p.Section, p.Pattern, s, p.comment(total)))
-		}
-		if at := parsePlace(p.Pattern); len(at.segs) > 0 && slices.ContainsFunc(keychains, func(k place) bool {
-			return k.root == at.root && len(at.segs) >= len(k.segs) && overlap(k.segs, at.segs[:len(k.segs)])
-		}) {
-			secrets = append(secrets, p.Section+": "+p.Pattern)
 		}
 		if p.Pattern == "localhost:*" {
 			ports := map[string]bool{}
@@ -193,9 +189,9 @@ func (n *notebook) rules(rules []Proposal, need []*access) {
 			Advice: "They lie in a directory the draft makes writable as a whole. If one of them is configuration that other programs act on, such as hooks or commands to start, replace the directory with narrower entries.",
 			Items:  items})
 	}
-	if len(secrets) > 0 {
-		n.notes = append(n.notes, Note{Title: "Keychain files",
-			Advice: "A keychain holds more than the agent's own login. The files are encrypted, and an agent may keep its own credentials there, so this is allowed but deserves a decision.", Items: secrets})
+	if items := credentials(need); len(items) > 0 {
+		n.notes = append(n.notes, Note{Title: "Files that may hold credentials",
+			Advice: "They are not on the sensitive list, so the draft allows what the runs did. An agent needs its own login; it does not need anybody else's. Remove the entries it can do without, or deny the file.", Items: items})
 	}
 	if len(loopback) > 0 {
 		n.notes = append(n.notes, Note{Title: "Local ports",
@@ -205,6 +201,20 @@ func (n *notebook) rules(rules []Proposal, need []*access) {
 		n.notes = append(n.notes, Note{Title: "Names that may change",
 			Advice: "These look random, but they lie directly in a directory too wide to open up, so the draft names them exactly and the next run may be denied.", Items: sortedKeys(n.study.unstable)})
 	}
+}
+
+var credentialName = regexp.MustCompile(`(?i)(?:^|[._-])(?:auth|credentials?|secrets?|tokens?|passwords?)(?:[._-]|$)|^\.(?:npmrc|pypirc|pgpass)$|^hosts\.yml$|\.(?:pem|key|p12|keychain|keychain-db)$`)
+
+// credentials lists files outside the run's own directories whose names say
+// that they hold a login.
+func credentials(need []*access) []string {
+	items := map[string]bool{}
+	for _, a := range need {
+		if (a.Kind == event.FSRead || a.Kind == event.FSWrite) && !a.at.own() && credentialName.MatchString(a.at.last()) {
+			items[a.at.String()+by(a.procs)] = true
+		}
+	}
+	return sortedKeys(items)
 }
 
 // readOnly lists paths outside the run's own directories that were read and

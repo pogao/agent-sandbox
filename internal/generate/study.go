@@ -27,7 +27,8 @@ type Thresholds struct {
 	// never does that.
 	Subdomains int
 	// StateDirs grants a program's own directory below ~/.cache,
-	// ~/.local/share, and similar, once anything in it is written.
+	// ~/.local/share, and similar, once anything in it is written, and the
+	// store of a package manager once anything in it is used.
 	StateDirs bool
 	// WholeDirs grants ${workspace} and ${tmp} as a whole. The threat model
 	// lets the agent do anything there (PLAN.md §1.4).

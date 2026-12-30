@@ -69,10 +69,14 @@ func randomWords(s string) string {
 		end = w[1]
 		text := s[w[0]:w[1]]
 		switch {
-		case random(text), marker >= 0 && i != marker && randomNearTemp(text, i > marker):
+		case random(text):
+			b.WriteString(hole)
+		case longRun.MatchString(text):
+			b.WriteString(longRun.ReplaceAllString(text, hole))
+		case marker >= 0 && i != marker && randomNearTemp(text, i > marker):
 			b.WriteString(hole)
 		default:
-			b.WriteString(longRun.ReplaceAllString(text, hole))
+			b.WriteString(text)
 		}
 	}
 	return b.String() + s[end:]

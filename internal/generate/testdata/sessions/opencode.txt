@@ -1,0 +1,41 @@
+# What opencode leaves behind in one short session. Written by hand in the
+# notation of traceOf; {kind} is a random name, {kind:x} the same one again.
+run /opt/homebrew/bin/opencode | sandbox-exec
+read /opt/homebrew/Cellar/opencode/2.6.7/bin/opencode | opencode
+read ~ | opencode
+read ~/.config/opencode | opencode
+read ~/.config/opencode/opencode.json | opencode
+read ~/.config/opencode/AGENTS.md | opencode
+write ~/.config/opencode/package.json | opencode
+write ~/.config/opencode/bun.lock | opencode
+write ~/.config/opencode/node_modules/@opencode-ai/plugin/package.json | opencode
+write ~/.config/opencode/node_modules/.cache/{hex16}.npm | opencode
+write ~/.local/share/opencode | opencode
+write ~/.local/share/opencode/log/{stamp}.log | opencode
+write ~/.local/share/opencode/opencode.db | opencode
+write ~/.local/share/opencode/opencode.db-wal | opencode
+write ~/.local/share/opencode/opencode.db-shm | opencode
+write ~/.local/share/opencode/snapshot/{hex40:proj}/HEAD | git
+write ~/.local/share/opencode/snapshot/{hex40:proj}/objects/{hex2}/{hex38} | git
+write ~/.local/share/opencode/snapshot/{hex40:proj}/index.lock | git
+write ~/.local/share/opencode/tool-output/tool_{id} | opencode
+read ~/.local/share/opencode/auth.json | opencode
+write ~/.local/state/opencode/kv.json | opencode
+write ~/.local/state/opencode/locks/{hex16}.lock/meta.json | opencode
+write ~/.cache/opencode/models.json | opencode
+write ~/.cache/opencode/models.json.{pid}.{ms}.tmp | opencode
+write ~/.cache/opencode/version | opencode
+write ${tmp}/.{hex16}-{hex8}.node | opencode
+listen 0 | opencode
+listen {port:srv} | opencode
+connect {port:srv} | opencode
+host opencode.ai:443
+host models.dev:443
+host registry.npmjs.org:443
+read ~/.CFUserTextEncoding | opencode
+read /Library/Preferences/com.apple.networkd.plist | opencode
+mach com.apple.SystemConfiguration.configd | opencode
+mach com.apple.trustd.agent | opencode
+read ${workspace} | opencode
+read ${workspace}/README.md | opencode
+write ${workspace}/src/new{digits6}.txt | opencode

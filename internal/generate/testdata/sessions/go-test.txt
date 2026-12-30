@@ -1,0 +1,21 @@
+# go test ./... with a warm module cache.
+run /opt/homebrew/bin/go | zsh
+read /opt/homebrew/Cellar/go/1.27.5/libexec/VERSION | go
+read /opt/homebrew/Cellar/go/1.27.5/libexec/bin/go | go
+read /opt/homebrew/Cellar/go/1.27.5/libexec/src/fmt/print.go | compile
+read /opt/homebrew/Cellar/go/1.27.5/libexec/src/os/file.go | compile
+read /opt/homebrew/Cellar/go/1.27.5/libexec/pkg/tool/darwin_arm64/compile | go
+read ~/Library/Application Support/go/env | go
+write ~/Library/Application Support/go/telemetry/local/go@go1.27.5-go1.27.5-darwin-arm64-{date}.v1.count | go
+read ~/Library/Application Support/go/telemetry/mode | go
+write ~/Library/Caches/go-build/{hex2}/{hex64}-a | go
+write ~/Library/Caches/go-build/{hex2}/{hex64}-d | go
+write ~/Library/Caches/go-build/{hex2}/{hex64}-d | compile
+read ~/Library/Caches/go-build/README | go
+write ~/Library/Caches/go-build/trim.txt | go
+write ${tmp}/go-build{digits10}/b001/x.test | link
+run ${tmp}/go-build{digits10}/b001/x.test | go
+read ~/go/pkg/mod/cache/download/example.com/lib/@v/v1.2.3.mod | go
+read ~/go/pkg/mod/example.com/lib@v1.2.3/lib.go | compile
+read ~/go/pkg/mod/golang.org/x/text@v0.45.0/unicode/norm/tables.go | compile
+read ${workspace}/go.mod | go

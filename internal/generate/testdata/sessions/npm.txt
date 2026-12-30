@@ -1,0 +1,15 @@
+# npm install and node --test.
+run /opt/homebrew/bin/node | npm
+read /opt/homebrew/Cellar/node/25.1.0/bin/node | node
+read /opt/homebrew/lib/node_modules/npm/package.json | node
+read /opt/homebrew/etc/openssl@3/openssl.cnf | node
+read ~/.npmrc | node
+write ~/.npm/_logs/{stamp}-debug-0.log | node
+write ~/.npm/_cacache/tmp/{hex8} | node
+write ~/.npm/_cacache/index-v5/{hex2}/{hex2}/{hex60} | node
+write ~/.npm/_cacache/content-v2/sha512/{hex2}/{hex2}/{hex124} | node
+write ~/.npm/_update-notifier-last-checked | node
+write ${workspace}/node_modules/.package-lock.json | node
+host registry.npmjs.org:443
+listen {port:t} | node
+connect {port:t} | node

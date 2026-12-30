@@ -254,7 +254,10 @@ func TestGenerateSaysWhatIsWide(t *testing.T) {
 		write ~/.tool/a
 		write ~/.tool/b
 		write ~/.tool/c
-		read ~/Library/Keychains/login.keychain-db
+		read ~/Library/Keychains/login.keychain-db | security
+		read ~/.local/share/agent/auth.json
+		read ~/.npmrc
+		read ~/.config/tokenizer/config.json
 		read ~/0f2b8c9e1d5a4c3b9e8f`))
 	if got := noteItems(d.Notes, "Entries that reach"); len(got) != 1 || !strings.Contains(got[0], "~/.tool/**, severity medium") {
 		t.Errorf("wide entries: %q", got)
@@ -262,8 +265,8 @@ func TestGenerateSaysWhatIsWide(t *testing.T) {
 	if got := noteItems(d.Notes, "Files that were only read"); !slices.Equal(got, []string{"~/.tool/settings.json"}) {
 		t.Errorf("read-only files: %q", got)
 	}
-	if got := noteItems(d.Notes, "Keychain"); len(got) != 1 {
-		t.Errorf("keychain: %q", got)
+	if got, want := noteItems(d.Notes, "Files that may hold"), []string{"~/.local/share/agent/auth.json by node", "~/.npmrc by node", "~/Library/Keychains/login.keychain-db by security"}; !slices.Equal(got, want) {
+		t.Errorf("credentials: %q, want %q", got, want)
 	}
 	if got := noteItems(d.Notes, "Names that may change"); len(got) != 1 {
 		t.Errorf("names that may change: %q", got)

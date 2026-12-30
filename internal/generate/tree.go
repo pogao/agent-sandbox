@@ -131,23 +131,36 @@ func (g *grower) emit(at place, hits []*access, why string) bool {
 	return true
 }
 
+// emitFile proposes a pattern for single paths. If it is aimed at the
+// sensitive list, the paths are named exactly instead.
+func (g *grower) emitFile(at place, hits []*access, why string) {
+	if g.emit(at, hits, why) {
+		return
+	}
+	exact := map[string][]*access{}
+	for _, a := range hits {
+		exact[a.at.String()] = append(exact[a.at.String()], a)
+	}
+	for _, same := range exact {
+		p := place{root: same[0].at.root}
+		for _, seg := range same[0].at.segs {
+			p.segs = append(p.segs, expressible(seg))
+		}
+		g.emit(p, same, "")
+	}
+}
+
 func (g *grower) walk(n *node, at place, why string) {
 	fams := g.families(n, at)
 	if reason := g.collapse(n, at, fams); reason != "" && g.emit(at.child("**"), n.all(), reason) {
 		return
 	}
-	g.emit(at, n.hits, why)
+	g.emitFile(at, n.hits, why)
 	for _, f := range fams {
-		child := at.child(f.pattern)
-		if !f.leaf() {
+		if child := at.child(f.pattern); f.leaf() {
+			g.emitFile(child, f.node().hits, f.why)
+		} else {
 			g.walk(f.node(), child, f.why)
-			continue
-		}
-		if g.emit(child, f.node().hits, f.why) {
-			continue
-		}
-		for _, m := range f.members {
-			g.emit(at.child(expressible(m.name)), m.hits, "")
 		}
 	}
 }
@@ -173,6 +186,8 @@ func (g *grower) collapse(n *node, at place, fams []*family) string {
 		return "a directory made for one run"
 	case slices.Contains(tempWords, strings.TrimLeft(glob.Fold(at.last()), ".")):
 		return "a directory for temporary files"
+	case g.StateDirs && isOneOf(packageDirs, at):
+		return "a store of downloaded packages"
 	case g.write && g.StateDirs && isOneOf(stateHomes, parent):
 		return "a directory where one program keeps its own data"
 	case slices.ContainsFunc(fams, func(f *family) bool { return !f.leaf() && strings.Contains(f.pattern, "*") && !anchored(f.pattern) }):
