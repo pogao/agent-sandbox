@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -252,6 +254,11 @@ func (r *Runner) attempt(ctx context.Context, j Job, t Task) (res Result, retry 
 		return res, false, fmt.Errorf("cost guard: %w", err)
 	}
 	if j.Mode == Enforce {
+		overlay, err := harnessOverlay(cmd.Env, out)
+		if err != nil {
+			return res, false, err
+		}
+		j.Overlays = append(slices.Clone(j.Overlays), overlay)
 		if err := checkPolicy(j, d); err != nil {
 			return notRun("policy", err)
 		}
@@ -405,6 +412,17 @@ func prepareAgent(run AgentRun) (*AgentCommand, error) {
 		}
 	}
 	return cmd, nil
+}
+
+// harnessOverlay lets through the variables that point an agent at its model
+// and its throwaway config. They belong to the experiment, not to the policy.
+func harnessOverlay(env map[string]string, out string) (string, error) {
+	text := "version: 0\nenv:\n  pass:\n"
+	for _, name := range slices.Sorted(maps.Keys(env)) {
+		text += "    - " + name + "\n"
+	}
+	file := filepath.Join(out, "harness.yaml")
+	return file, os.WriteFile(file, []byte(text), 0o644)
 }
 
 func asbxArgs(j Job, d *rundir, out string, port int, argv []string) []string {

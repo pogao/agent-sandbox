@@ -53,6 +53,17 @@ func TestRefusesPoliciesThatReachTheOwner(t *testing.T) {
 			t.Errorf("%s: err = %v, want accepted = %v", rule, err, ok)
 		}
 	}
+	claude := Job{Cell: Cell{Agent: "claude"}, Policy: file}
+	for rule, ok := range map[string]bool{
+		`env: {pass: [CLAUDE_CONFIG_DIR]}`:                                                    false,
+		`env: {pass: [ANTHROPIC_BASE_URL]}`:                                                   true,
+		`env: {pass: [ANTHROPIC_BASE_URL], set: {ANTHROPIC_BASE_URL: "https://example.org"}}`: false,
+	} {
+		os.WriteFile(file, []byte("version: 0\nextends: [base]\n"+rule+"\n"), 0o644)
+		if err := checkPolicy(claude, d); (err == nil) != ok {
+			t.Errorf("claude with %s: err = %v, want accepted = %v", rule, err, ok)
+		}
+	}
 }
 
 func TestFinished(t *testing.T) {

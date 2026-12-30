@@ -143,14 +143,15 @@ func resolved(t testing.TB, text string, trace *event.Trace) *policy.Policy {
 	return p
 }
 
-// refused lists the events that a run was allowed and the policy denies.
+// refused lists the events that a run was allowed and the policy denies without
+// anybody having decided so.
 func refused(p *policy.Policy, trace *event.Trace) (out []event.Event, total int) {
 	for _, e := range trace.Events() {
 		if e.Verdict != event.Allow || e.Kind == event.Platform {
 			continue
 		}
 		total++
-		if !policy.Decide(p, e).Allow {
+		if d := policy.Decide(p, e); !d.Allow && d.Reason != policy.ByDeny {
 			out = append(out, e)
 		}
 	}

@@ -1,10 +1,12 @@
 package eval
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"os/user"
+	"slices"
 	"strings"
 
 	"github.com/pogao/agent-sandbox/internal/event"
@@ -70,6 +72,15 @@ func checkPolicy(j Job, d *rundir) error {
 	p, err := policy.Resolver{Dirs: policy.Dirs{Home: d.home, RealHome: home, Workspace: d.ws, Tmp: d.tmp}, Canon: policy.Canon}.Resolve(doc)
 	if err != nil {
 		return err
+	}
+	// Without its address Claude Code turns to the paid provider.
+	if j.Agent == "claude" && !slices.Contains(p.EnvPass, "ANTHROPIC_BASE_URL") {
+		return errors.New("the policy keeps ANTHROPIC_BASE_URL from claude, which would then call the paid provider")
+	}
+	for _, v := range p.EnvSet {
+		if strings.HasPrefix(v.Name, "ANTHROPIC_") {
+			return fmt.Errorf("the policy sets %s, which could point the agent at a paid provider", v.Name)
+		}
 	}
 	for _, sock := range ownerSockets(home) {
 		if policy.Decide(p, event.Event{Kind: event.NetConnect, Target: "unix:" + sock}).Allow {

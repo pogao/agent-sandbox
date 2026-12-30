@@ -6,6 +6,8 @@ filesystem:
   write:
     - ~/.claude/**
     - ~/Library/Caches/claude-cli-nodejs/**
+  deny:
+    - /private/tmp/cc-socks-* # shared by all runs; it falls back to $TMPDIR
   # Claude Code acts on these in later runs, also outside the sandbox.
   deny_write:
     - ~/.claude/settings*.json

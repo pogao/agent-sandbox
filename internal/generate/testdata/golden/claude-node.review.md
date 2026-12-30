@@ -1,6 +1,6 @@
 # Review notes
 
-2 traces, 110 distinct events that a policy decides: 10 covered by base, 96 by the draft's 19 rules, 4 left for you below.
+2 traces, 110 distinct events that a policy decides: 10 covered by base, 94 by the draft's 18 rules, 6 left for you below.
 
 ## On the built-in sensitive list
 
@@ -8,6 +8,12 @@ No policy can allow these, so nothing is proposed for them. If the task cannot b
 
 - read ~/.zsh_history (denied): ~/.zsh_history  [2 events in 2 of 2 traces by zsh]
 - write ${workspace}/.git/config.lock (denied): /**/*.git/config*  [2 events in 2 of 2 traces by git]
+
+## Denied by a rule
+
+Somebody decided this already, so nothing is proposed. To change the decision, edit the rule that is named.
+
+- read ~/.CFUserTextEncoding: filesystem.deny ${realhome}/.CFUserTextEncoding (preset:base:30:7)  [2 events in 2 of 2 traces by claude]
 
 ## System operations the policy language cannot express
 

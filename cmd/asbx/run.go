@@ -79,9 +79,27 @@ func run(args []string) error {
 	reportPaid(proxy)
 	fmt.Fprint(os.Stderr, denialReport(p, t, s.tracePath(), *file, overlays))
 	if t.ExitCode != 0 {
+		if names := withheld(env); len(names) > 0 {
+			fmt.Fprintf(os.Stderr, "asbx: the command failed, and these variables were kept from it: %s\n", strings.Join(names, ", "))
+		}
 		return exitCode(t.ExitCode)
 	}
 	return nil
+}
+
+// withheld names the variables of this process that the command did not get.
+// A program without one usually does something else instead of failing, so
+// nothing but this points at the policy.
+func withheld(env map[string]string) []string {
+	var names []string
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if _, ok := env[name]; !ok {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 // policyEnv keeps the variables the policy names. Without a rule nothing gets
@@ -171,7 +189,7 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 	ruled := &group{title: "denied by a rule (already decided)"}
 	floor := &group{title: "on the built-in sensitive list (no policy can allow it)"}
 	odd := &group{title: "blocked although the policy allows it (please report this)"}
-	platform := 0
+	platform, settled := 0, 0
 	for _, e := range t.Events() {
 		if e.Verdict != event.Deny {
 			continue
@@ -190,6 +208,8 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 			odd.lines = append(odd.lines, line)
 		case d.Reason == policy.ByFloor:
 			floor.lines = append(floor.lines, line)
+		case d.Reason == policy.ByDeny && strings.HasPrefix(d.Origin.File, "preset:"):
+			settled++
 		case d.Reason == policy.ByDeny:
 			ruled.lines = append(ruled.lines, line+"  by "+d.Rule+" at "+d.Origin.String())
 		default:
@@ -217,6 +237,9 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 			}
 			fmt.Fprintln(&b, "  "+l)
 		}
+	}
+	if settled > 0 {
+		fmt.Fprintf(&b, "asbx: %d denied by a preset, which programs are known to do without\n", settled)
 	}
 	if platform > 0 {
 		fmt.Fprintf(&b, "asbx: %d system operations outside the policy language were denied too; most programs do without them\n", platform)

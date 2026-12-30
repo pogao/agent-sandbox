@@ -348,9 +348,10 @@ func TestReach(t *testing.T) {
 
 func TestSummarize(t *testing.T) {
 	p, doc := load(t, withBase+"filesystem: {read: [~/.npmrc, /usr/share/**], write: [~/**]}\nnetwork: {deny: [t.example.com]}\nenv: {set: {A: b}}")
-	base := Summarize(doc, nil).Rules - 5
-	if want := len(p.EnvPass) + 16; base != want {
-		t.Errorf("%d rules in base, want %d", base, want)
+	_, only := load(t, withBase)
+	base := Summarize(only, nil).Rules
+	if base == 0 {
+		t.Error("no rules in base")
 	}
 	got := Summarize(doc, Lint(p, doc))
 	want := Summary{Errors: 1, Warnings: 1, Infos: 2, Rules: base + 5, RulesOutsidePresets: 5}

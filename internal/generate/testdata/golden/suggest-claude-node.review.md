@@ -1,6 +1,6 @@
 # Review notes
 
-1 trace: 42 events not allowed by the policy. 18 suggestions would cover 36 of them; the rest are below.
+1 trace: 42 events not allowed by the policy. 17 suggestions would cover 35 of them; the rest are below.
 
 ## On the built-in sensitive list
 
@@ -8,6 +8,12 @@ No policy can allow these, so nothing is proposed for them. If the task cannot b
 
 - read ~/.zsh_history (denied): ~/.zsh_history  [1 event by zsh]
 - write ${workspace}/.git/config.lock (denied): /**/*.git/config*  [1 event by git]
+
+## Denied by a rule
+
+Somebody decided this already, so nothing is proposed. To change the decision, edit the rule that is named.
+
+- read ~/.CFUserTextEncoding (denied): filesystem.deny ${realhome}/.CFUserTextEncoding (preset:base:30:7)  [1 event by claude]
 
 ## Direct connections
 
