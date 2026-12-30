@@ -279,40 +279,62 @@ func (s *Session) accept(step *Step, task string, c choice) error {
 	}
 	for _, r := range c.rules {
 		e.Added = append(e.Added, r.String())
-		reach, err := s.reach(r)
-		if err != nil {
-			return err
-		}
-		e.Reach = max(e.Reach, reach)
 	}
 	step.Added = append(step.Added, e.Added...)
-	outside := slices.ContainsFunc(c.rules, func(r analyze.Rule) bool { return !strings.HasPrefix(r.Pattern, "${workspace}") })
-	switch {
-	case c.widens || after > before:
+	if c.widens || after > before {
 		e.Kind = ledger.KindWidening
-	case c.needed == "no":
-		e.Kind = ledger.KindNoise
-	case e.Reach <= 1:
-		e.Kind = ledger.KindOneTask
-	case outside && 2*e.Reach >= len(s.Corpus):
-		e.Kind = ledger.KindPreset
-	default:
-		e.Kind = ledger.KindProject
+	}
+	if err := Judge(&e, s.Corpus); err != nil {
+		return err
 	}
 	return ledger.Append(s.ledger(), e)
 }
 
+// Judge fills in the reach of an entry, and its kind unless it widens.
+func Judge(e *ledger.Entry, corpus []analyze.Recording) error {
+	e.Reach = -1
+	outside := false
+	for _, added := range e.Added {
+		section, pattern, _ := strings.Cut(added, " ")
+		outside = outside || !strings.HasPrefix(pattern, "${workspace}")
+		if strings.HasPrefix(section, "env.") {
+			continue // a recording does not show which variables were used
+		}
+		n, err := reach(analyze.Rule{Section: section, Pattern: pattern}, corpus)
+		if err != nil {
+			return err
+		}
+		e.Reach = max(e.Reach, n)
+	}
+	switch {
+	case e.Kind == ledger.KindWidening:
+	case e.Needed == "no":
+		e.Kind = ledger.KindNoise
+	case e.Reach == 0 || e.Reach == 1:
+		e.Kind = ledger.KindOneTask
+	case outside && (e.Reach < 0 || 2*e.Reach >= len(corpus)):
+		e.Kind = ledger.KindPreset
+	default:
+		e.Kind = ledger.KindProject
+	}
+	return nil
+}
+
 func (s *Session) ledger() string { return filepath.Join(s.Dir, "ledger.jsonl") }
 
-// reach counts the observed tasks that touch what a rule covers.
-func (s *Session) reach(r analyze.Rule) (int, error) {
+// reach counts the observed tasks that touch what a rule covers, or try to. The
+// directories that lead there do not count, because every task lists some.
+func reach(r analyze.Rule, corpus []analyze.Recording) (int, error) {
 	n := 0
-	for _, rec := range s.Corpus {
+	for _, rec := range corpus {
 		p, err := rec.Resolve(r.Document())
 		if err != nil {
 			return 0, err
 		}
-		if slices.ContainsFunc(rec.Trace.Events(), func(e event.Event) bool { return e.Verdict == event.Allow && policy.Decide(p, e).Allow }) {
+		if slices.ContainsFunc(rec.Trace.Events(), func(e event.Event) bool {
+			d := policy.Decide(p, e)
+			return d.Reason == policy.ByAllow && d.Note == ""
+		}) {
 			n++
 		}
 	}

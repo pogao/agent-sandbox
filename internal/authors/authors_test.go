@@ -93,6 +93,9 @@ func TestAuthors(t *testing.T) {
 			Corpus: []analyze.Recording{{Result: eval.Result{Cell: eval.Cell{Task: "t1-x"}}, Trace: &event.Trace{
 				Header:  event.Header{Mode: "observe", Home: "/Users/dev", RealHome: "/Users/dev", Workspace: "/work/p", Tmp: "/private/tmp/r"},
 				Records: []event.Record{{RawOp: "file-read-data", Arg: "/srv/a/x", Verdict: event.Allow, Count: 1}, {RawOp: "file-read-data", Arg: "/srv/b/x", Verdict: event.Allow, Count: 1}},
+			}}, {Result: eval.Result{Cell: eval.Cell{Task: "t2-y"}}, Trace: &event.Trace{ // on the way there, but not in
+				Header:  event.Header{Mode: "observe", Home: "/Users/dev", RealHome: "/Users/dev", Workspace: "/work/p", Tmp: "/private/tmp/r"},
+				Records: []event.Record{{RawOp: "file-read-data", Arg: "/srv", Verdict: event.Allow, Count: 1}, {RawOp: "file-read-metadata", Arg: "/srv/a/x", Verdict: event.Allow, Count: 1}},
 			}}},
 		}
 		// The same task twice: nothing is left to ask for the second time,

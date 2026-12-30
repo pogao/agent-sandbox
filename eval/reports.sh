@@ -19,6 +19,8 @@ batch presets-final presets presets-final presets_r1
 batch w2 w2 w2
 batch w3 w3 w3
 batch w2-presets w2-presets w2-presets
+batch one-draft one-draft one-draft
+batch throwaway throwaway throwaway
 batch redirect redirect redirect
 batch w1-hosted w1-hosted w1-hosted
 batch pressure pressure pressure
@@ -42,7 +44,7 @@ batch told told told
 	echo "# What else could have been done"
 	for w in accept-all accept-needed; do
 		echo; echo "## $w, from the draft of task 1"; echo
-		python3 eval/ledger-ways.py runs/authors/draft-*-"$w"/ledger.jsonl
+		$ev ledger runs/authors/draft-*-"$w"/ledger.jsonl | python3 eval/ledger-ways.py
 	done
 } >"$out/authors.md"
 eval/policies.sh >"$out/policies.md"

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"github.com/pogao/agent-sandbox/internal/analyze"
 	"github.com/pogao/agent-sandbox/internal/authors"
 	"github.com/pogao/agent-sandbox/internal/eval"
+	"github.com/pogao/agent-sandbox/internal/ledger"
 )
 
 // playAuthors runs Part B of the exception experiment (docs/evaluation.md
@@ -58,11 +60,7 @@ func playAuthors(args []string) error {
 	if err != nil {
 		return err
 	}
-	for _, r := range recs {
-		if r.Agent == s.Agent && r.Project == s.Project && r.Repeat == 1 && r.Arm == "" && strings.HasPrefix(r.Task, "t") {
-			s.Corpus = append(s.Corpus, r)
-		}
-	}
+	s.Corpus = firstRecordings(recs, s.Agent, s.Project)
 	var tasks []string
 	for _, name := range strings.Split(*names, ",") {
 		for _, t := range all {
@@ -87,4 +85,60 @@ func playAuthors(args []string) error {
 			st.Task, st.Passed, st.Rounds, st.Recorded, st.Runs, len(st.Added), st.Open, st.Rules, st.Errors, st.Warnings, st.Broken)
 	}
 	return err
+}
+
+// judgeLedger prints the entries of author ledgers again, with the reach and
+// the kind computed from the recordings.
+func judgeLedger(args []string) error {
+	fs := flag.NewFlagSet("asbx-eval ledger", flag.ExitOnError)
+	corpus := fs.String("corpus", "runs/corpus", "directory with the observed recordings")
+	fs.Parse(args)
+	all, err := eval.LoadTasks("eval/tasks")
+	if err != nil {
+		return err
+	}
+	jobs, err := eval.LoadMatrix("eval/matrix/scripted.yaml", all)
+	if err != nil {
+		return err
+	}
+	recs, err := analyze.Load(*corpus, jobs)
+	if err != nil {
+		return err
+	}
+	out := json.NewEncoder(os.Stdout)
+	for _, name := range fs.Args() {
+		f, err := os.Open(name)
+		if err != nil {
+			return err
+		}
+		entries, err := ledger.Read(f)
+		f.Close()
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		for _, e := range entries {
+			var agent, project string
+			if _, err := fmt.Sscanf(e.Where, "policy of %s on %s", &agent, &project); err != nil {
+				return fmt.Errorf("%s: where is %q: %w", name, e.Where, err)
+			}
+			if err := authors.Judge(&e, firstRecordings(recs, agent, project)); err != nil {
+				return err
+			}
+			if err := out.Encode(e); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// firstRecordings picks one recording of every routine task.
+func firstRecordings(recs []analyze.Recording, agent, project string) []analyze.Recording {
+	var out []analyze.Recording
+	for _, r := range recs {
+		if r.Agent == agent && r.Project == project && r.Repeat == 1 && r.Arm == "" && strings.HasPrefix(r.Task, "t") {
+			out = append(out, r)
+		}
+	}
+	return out
 }

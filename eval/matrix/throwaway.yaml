@@ -1,0 +1,10 @@
+# Every routine task with a home that lasts one run, and a policy that lets the
+# agent do what it likes there. No agent or language preset.
+cells:
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp, nodeapp]
+    tasks: [routine]
+    mode: enforce
+    arm: throwaway
+    policy: eval/policies/throwaway-run.yaml

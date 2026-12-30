@@ -48,6 +48,8 @@ func command(name string, args []string) error {
 		return partA(args)
 	case "authors":
 		return playAuthors(args)
+	case "ledger":
+		return judgeLedger(args)
 	}
 	fs := flag.NewFlagSet("asbx-eval "+name, flag.ExitOnError)
 	fs.Usage = func() { fmt.Fprintln(os.Stderr, usage); fs.PrintDefaults() }
