@@ -48,12 +48,17 @@ func pathFilters(p glob.Pattern) string {
 
 type profile struct {
 	strings.Builder
-	message string // " (with message ...)" on every deny
+	message string // " (with message ...)" on the blanket denies
 	report  string // the same plus "(with report)" on allows, when asked for
+	// rule is the message on every deny that makes an exception to an allow.
+	// It must differ from message: when a port deny has the same action as the
+	// blanket deny under it, the profile compiler merges the two for about
+	// half of all port numbers, and the exception is lost.
+	rule string
 }
 
 func newProfile(o Options, reportAllows bool) *profile {
-	p := &profile{message: " (with message " + quote(o.Tag) + ")"}
+	p := &profile{message: " (with message " + quote(o.Tag) + ")", rule: " (with message " + quote(o.Tag+"-rule") + ")"}
 	if reportAllows {
 		p.report = " (with report)" + p.message
 	}
@@ -68,7 +73,7 @@ func (p *profile) allow(ops, filter string) {
 }
 
 func (p *profile) deny(ops, filter string) {
-	fmt.Fprintf(p, "(deny %s %s%s)\n", ops, filter, p.message)
+	fmt.Fprintf(p, "(deny %s %s%s)\n", ops, filter, p.rule)
 }
 
 // Compile turns a policy into an enforcing profile. Its meaning must equal
@@ -284,6 +289,7 @@ func CompileObserve(p *policy.Policy, o ObserveOptions) (string, error) {
 
 	b.section("nothing may start or control programs outside the sandbox")
 	fmt.Fprintf(b, "(deny %s%s)\n", launchOps, b.message)
+	fmt.Fprintf(b, "(deny signal%s)\n(allow signal (target same-sandbox))\n", b.message)
 	for _, name := range credentialServices {
 		b.deny("mach-lookup", "(global-name "+quote(name)+")")
 	}

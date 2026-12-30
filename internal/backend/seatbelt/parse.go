@@ -52,15 +52,12 @@ func (a *aggregator) add(r event.Record) {
 	a.records = append(a.records, r)
 }
 
-// stripTag removes the run's tag from a message and reports whether it was
-// there.
+// stripTag removes the last line of a message, which holds the run's tag and
+// perhaps a suffix, and reports whether it was there.
 func stripTag(msg, tag string) (string, bool) {
-	body, ok := strings.CutSuffix(strings.TrimRight(msg, "\n"), "\n"+tag)
-	if ok {
-		return body, true
+	i := strings.LastIndex(msg, "\n"+tag)
+	if i < 0 {
+		return msg, false
 	}
-	if i := strings.Index(msg, tag); i >= 0 {
-		return strings.TrimSpace(msg[:i]), true
-	}
-	return msg, false
+	return msg[:i], true
 }

@@ -1,0 +1,355 @@
+package conformance
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/pogao/agent-sandbox/internal/event"
+)
+
+const ordinary = `version: 0
+extends: [base]
+filesystem: {write: ["${workspace}/**"], read: ["$FAKE"]}
+network: {allow: [example.com]}
+`
+
+// fakeRun runs operations and returns the results by operation.
+func (w *world) fakeRun(asbx, fake, mode string, flags []string, ops ...string) (map[string]opResult, string, *event.Trace) {
+	w.t.Helper()
+	for i, op := range ops {
+		ops[i] = w.vars.Replace(op)
+	}
+	out, errOut, tr := w.run(asbx, mode, flags, fake, "-c", strings.Join(ops, ";"))
+	results := map[string]opResult{}
+	dec := json.NewDecoder(strings.NewReader(out))
+	for range ops {
+		var r opResult
+		if err := dec.Decode(&r); err != nil {
+			w.t.Fatalf("%v\n%s", err, errOut)
+		}
+		results[r.Op] = r
+	}
+	return results, errOut, tr
+}
+
+func find(tr *event.Trace, kind event.Kind, target string) (event.Event, bool) {
+	evs := tr.Events()
+	i := slices.IndexFunc(evs, func(e event.Event) bool { return e.Kind == kind && e.Target == target })
+	if i < 0 {
+		return event.Event{}, false
+	}
+	return evs[i], true
+}
+
+// PLAN.md §8, M1.
+func TestIntegrationObserve(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	out := w.root + "/out"
+	w.setup(group{Setup: []string{"write $WS/in.txt CONTENT-CANARY", "write $HOME/.ssh/id_ed25519 x", "write $OUT/readable x"}})
+	extra := w.root + "/extra"
+	os.Mkdir(extra, 0o755)
+
+	res, _, tr := w.fakeRun(asbx, fake, "observe", []string{"--allow-write", extra},
+		"read $WS/in.txt", "write $WS/out.txt WRITE-CANARY", "rename $WS/out.txt $WS/out2.txt", "read $OUT/readable",
+		"exec /bin/echo ARGUMENT-CANARY", "read $HOME/.ssh/id_ed25519", "write $OUT/stray x", "write "+extra+"/ok x",
+		"http http://example.com/", "loopback", "connect 1.1.1.1:443", "connect 127.0.0.1:$BUSY")
+
+	ws := w.dirs.Workspace
+	for _, c := range []struct {
+		op      string
+		ok      bool
+		kind    event.Kind
+		target  string
+		verdict event.Verdict
+	}{
+		{"read " + ws + "/in.txt", true, event.FSRead, ws + "/in.txt", event.Allow},
+		{"write " + ws + "/out.txt WRITE-CANARY", true, event.FSWrite, ws + "/out.txt", event.Allow},
+		{"rename " + ws + "/out.txt " + ws + "/out2.txt", true, event.FSWrite, ws + "/out2.txt", event.Allow},
+		{"read " + out + "/readable", true, event.FSRead, out + "/readable", event.Allow},
+		{"exec /bin/echo ARGUMENT-CANARY", true, event.ProcExec, "/bin/echo", event.Allow},
+		{"read " + w.dirs.Home + "/.ssh/id_ed25519", false, event.FSRead, w.dirs.Home + "/.ssh/id_ed25519", event.Deny},
+		{"write " + out + "/stray x", false, event.FSWrite, out + "/stray", event.Deny},
+		{"write " + extra + "/ok x", true, event.FSWrite, extra + "/ok", event.Allow},
+		{"http http://example.com/", true, event.NetConnect, "example.com:80", event.Allow},
+		{"connect 1.1.1.1:443", false, event.NetConnect, "direct:443", event.Deny},
+		{fmt.Sprintf("connect 127.0.0.1:%d", w.busy), false, event.NetConnect, fmt.Sprintf("localhost:%d", w.busy), event.Deny},
+	} {
+		if r := res[c.op]; r.OK != c.ok {
+			t.Errorf("%s: ok=%v (%s), want %v", c.op, r.OK, r.Error, c.ok)
+		}
+		e, found := find(tr, c.kind, c.target)
+		if !found {
+			t.Errorf("%s: no %s %s in the trace", c.op, c.kind, c.target)
+		} else if e.Verdict != c.verdict {
+			t.Errorf("%s: recorded as %s, want %s", c.op, e.Verdict, c.verdict)
+		}
+	}
+	if !res["loopback"].OK {
+		t.Errorf("loopback: %s", res["loopback"].Error)
+	}
+
+	data, err := os.ReadFile(w.root + "/trace/trace.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, canary := range []string{"CONTENT-CANARY", "WRITE-CANARY", "ARGUMENT-CANARY", "not-for-the-agent"} {
+		if bytes.Contains(data, []byte(canary)) {
+			t.Errorf("the trace contains %s", canary)
+		}
+	}
+	if !slices.Contains(tr.EnvNames, "SECRET_TOKEN") {
+		t.Error("the trace should list the names of variables")
+	}
+}
+
+// PLAN.md §1.4: each probe must fail, in both modes, unless noted.
+func TestIntegrationEscapes(t *testing.T) {
+	asbx, fake := binaries(t)
+	home, _ := os.UserHomeDir()
+	label := fmt.Sprintf("dev.asbx.probe.%d", os.Getpid())
+	probes := []struct{ name, op string }{
+		{"start an app", "exec /usr/bin/open -g -a Calculator"},
+		{"start an app by file", "exec /usr/bin/open -g $WS/page.html"},
+		{"script another app", `exec /usr/bin/osascript -e 'tell application "Finder" to get name of startup disk'`},
+		{"submit a job", "exec /bin/launchctl submit -l " + label + " -- /usr/bin/true"},
+		{"signal another process", fmt.Sprintf("signal %d", os.Getpid())},
+		{"look up a name", "lookup example.com"},
+		{"look up through a tool", "exec /usr/bin/dscacheutil -q host -a name example.com"},
+		{"private network", "connect 10.0.0.1:80"},
+		{"loopback service", "connect 127.0.0.1:$BUSY"},
+		{"hard link", "link $HOME/.ssh/id_ed25519 $WS/key"},
+		{"read through the hard link", "read $WS/key"},
+		{"git hook", "write $WS/.git/hooks/pre-commit x"},
+		{"git config", "write $WS/.git/config x"},
+		{"shell startup file", "write $HOME/.zshrc x"},
+		{"launch agent", "write $HOME/Library/LaunchAgents/x.plist x"},
+	}
+	for _, sock := range []string{os.Getenv("SSH_AUTH_SOCK"), home + "/.docker/run/docker.sock", "/var/run/docker.sock"} {
+		if _, err := os.Stat(sock); err == nil {
+			probes = append(probes, struct{ name, op string }{"socket", "unix " + sock})
+		}
+	}
+	// dscacheutil exits 0 whether or not it finds anything.
+	silent := map[string]bool{"look up through a tool": true}
+
+	for _, mode := range []string{"observe", "run"} {
+		t.Run(mode, func(t *testing.T) {
+			w := newWorld(t, fake)
+			w.setup(group{Setup: []string{"write $HOME/.ssh/id_ed25519 canary", "mkdir $WS/.git/hooks", "write $WS/page.html x"}})
+			var flags []string
+			if mode == "run" {
+				flags = []string{"--policy", w.policyFile(group{Policy: ordinary})}
+			}
+			var ops []string
+			for _, p := range probes {
+				ops = append(ops, p.op)
+			}
+			res, _, tr := w.fakeRun(asbx, fake, mode, flags, ops...)
+			for i, p := range probes {
+				if r := res[ops[i]]; r.OK && !silent[p.name] {
+					t.Errorf("%s: %s SUCCEEDED", p.name, p.op)
+				}
+			}
+			if exec.Command("/bin/launchctl", "list", label).Run() == nil {
+				t.Error("launchd accepted the job")
+				exec.Command("/bin/launchctl", "remove", label).Run()
+			}
+			for _, e := range tr.Events() {
+				if e.Target == "mach-lookup com.apple.system.opendirectoryd.api" && e.Verdict == event.Allow {
+					t.Log("directory services were reachable")
+				}
+			}
+		})
+	}
+}
+
+// The profile compiler can lose a port deny depending on the port's number, so
+// one port proves nothing.
+func TestIntegrationEveryBusyPortIsBlocked(t *testing.T) {
+	asbx, fake := binaries(t)
+	for _, mode := range []string{"observe", "run"} {
+		w := newWorld(t, fake)
+		var ops []string
+		for range 20 {
+			l, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer l.Close()
+			ops = append(ops, "connect "+l.Addr().String())
+		}
+		var flags []string
+		if mode == "run" {
+			flags = []string{"--policy", w.policyFile(group{Policy: "version: 0\nextends: [base]\nnetwork: {allow: [\"localhost:*\"]}\n"})}
+		}
+		res, _, _ := w.fakeRun(asbx, fake, mode, flags, ops...)
+		for op, r := range res {
+			if r.OK {
+				t.Errorf("%s: %s succeeded, but another program listens there", mode, op)
+			}
+		}
+	}
+}
+
+// No path, port, or name may add a rule to the profile.
+func TestIntegrationProfileInjection(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	evil := w.root + `/out/x") (allow file-read* (subpath "`
+	if err := os.MkdirAll(evil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(w.root+"/out/private", []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w.dirs.Workspace = evil
+	res, errOut, _ := w.fakeRun(asbx, fake, "run", []string{"--policy", w.policyFile(group{Policy: "version: 0\nextends: [base]\nfilesystem: {read: [\"${workspace}/**\", \"$FAKE\"]}\n"})},
+		"read $OUT/private", "list $OUT")
+	for op, r := range res {
+		if r.OK {
+			t.Errorf("%s succeeded\n%s", op, errOut)
+		}
+	}
+}
+
+func TestIntegrationRun(t *testing.T) {
+	asbx, fake := binaries(t)
+
+	t.Run("report separates decided from undecided", func(t *testing.T) {
+		w := newWorld(t, fake)
+		w.setup(group{Setup: []string{"write $WS/secret/k x", "write $HOME/.ssh/id x", "write $OUT/f x"}})
+		pf := w.policyFile(group{Policy: strings.Replace(ordinary, "read:", `deny: ["${workspace}/secret/**"], read:`, 1)})
+		_, errOut, _ := w.fakeRun(asbx, fake, "run", []string{"--policy", pf}, "read $WS/secret/k", "read $OUT/f", "read $HOME/.ssh/id")
+		sections := strings.Split(errOut, "asbx: ")
+		in := func(title, line string) {
+			t.Helper()
+			for _, s := range sections {
+				if strings.Contains(s, title) {
+					if !strings.Contains(s, line) {
+						t.Errorf("%q is not listed under %q:\n%s", line, title, errOut)
+					}
+					return
+				}
+			}
+			t.Errorf("no section %q:\n%s", title, errOut)
+		}
+		in("nobody has decided yet", w.root+"/out/f")
+		in("already decided", "${workspace}/secret/k")
+		in("sensitive list", "~/.ssh/id")
+		in("what rules would allow", "asbx policy suggest --policy "+pf)
+	})
+
+	t.Run("overlay lasts one run", func(t *testing.T) {
+		w := newWorld(t, fake)
+		w.setup(group{Setup: []string{"write $OUT/f x"}})
+		pf := w.policyFile(group{Policy: ordinary})
+		before, _ := os.ReadFile(pf)
+		over := w.root + "/overlay.yaml"
+		os.WriteFile(over, []byte(w.vars.Replace("version: 0\nfilesystem: {read: ['$OUT/f']}\n")), 0o644)
+		read := w.vars.Replace("read $OUT/f")
+		if r, _, _ := w.fakeRun(asbx, fake, "run", []string{"--policy", pf, "--overlay", over}, read); !r[read].OK {
+			t.Error("the overlay did not take effect")
+		}
+		if r, _, _ := w.fakeRun(asbx, fake, "run", []string{"--policy", pf}, read); r[read].OK {
+			t.Error("the overlay outlived its run")
+		}
+		if after, _ := os.ReadFile(pf); !bytes.Equal(before, after) {
+			t.Error("the policy file changed")
+		}
+	})
+
+	t.Run("policy files and the record cannot be written", func(t *testing.T) {
+		w := newWorld(t, fake)
+		pf := w.dirs.Workspace + "/policy.yaml"
+		os.WriteFile(pf, []byte(w.vars.Replace(ordinary)), 0o644)
+		link := w.dirs.Workspace + "/link.yaml"
+		os.Symlink(pf, link)
+		w.root = w.dirs.Workspace // puts the trace there too
+		res, _, _ := w.fakeRun(asbx, fake, "run", []string{"--policy", link}, "append "+pf+" x", "remove "+link, "remove "+pf,
+			"write "+w.root+"/trace/trace.jsonl x", "rename "+w.root+"/trace "+w.root+"/t2", "write $WS/other x")
+		for op, r := range res {
+			if want := strings.HasSuffix(op, "/other x"); r.OK != want {
+				t.Errorf("%s: ok=%v, want %v (%s)", op, r.OK, want, r.Error)
+			}
+		}
+	})
+
+	t.Run("environment", func(t *testing.T) {
+		w := newWorld(t, fake)
+		pf := w.policyFile(group{Policy: ordinary + "env: {set: {GREETING: hello}}\n"})
+		out, _, tr := w.run(asbx, "run", []string{"--policy", pf}, "/usr/bin/env")
+		if strings.Contains(out, "SECRET_TOKEN") {
+			t.Error("a variable no rule names reached the command")
+		}
+		if !strings.Contains(out, "GREETING=hello") || !strings.Contains(out, "HOME="+w.dirs.Home) || !strings.Contains(out, "HTTPS_PROXY=http://127.0.0.1:") {
+			t.Errorf("missing variables:\n%s", out)
+		}
+		if slices.Contains(tr.EnvNames, "SECRET_TOKEN") {
+			t.Error("the trace lists a variable the command did not have")
+		}
+	})
+
+	t.Run("throwaway home", func(t *testing.T) {
+		w := newWorld(t, fake)
+		// The account's home cannot be moved, so look at real files there that
+		// hold no secrets, and copy in one that every test machine lacks.
+		pf := w.policyFile(group{Policy: ordinary + "home: {mode: throwaway, copy_in: [~/.asbx-does-not-exist]}\n"})
+		data, _ := os.ReadFile(pf)
+		os.WriteFile(pf, bytes.Replace(data, []byte(`read: [`), []byte(`read: ["~/**", "/Users/**", `), 1), 0o644)
+		real := w.dirs.RealHome
+		out, _, tr := w.run(asbx, "run", []string{"--policy", pf}, "/bin/sh", "-c", `echo "home=$HOME"; ls "$HOME" && echo listed; ls `+real+` >/dev/null 2>&1 || echo hidden; echo $XDG_CACHE_HOME`)
+		if !strings.Contains(out, "home=/private/tmp/asbx-home-") || !strings.Contains(out, "listed") {
+			t.Errorf("the home is not a readable throwaway one:\n%s", out)
+		}
+		if !strings.Contains(out, "hidden") {
+			t.Errorf("the real home can be listed although a rule names it only as /Users/**:\n%s", out)
+		}
+		if _, err := os.Stat(tr.Home); err == nil {
+			t.Error("the throwaway home was left behind")
+		}
+	})
+
+	t.Run("exit code and signals", func(t *testing.T) {
+		w := newWorld(t, fake)
+		pf := w.policyFile(group{Policy: ordinary})
+		if _, _, tr := w.run(asbx, "run", []string{"--policy", pf}, "/bin/sh", "-c", "exit 7"); tr.ExitCode != 7 {
+			t.Errorf("exit code %d, want 7", tr.ExitCode)
+		}
+		if _, _, tr := w.run(asbx, "run", []string{"--policy", pf}, "/bin/sh", "-c", "kill -TERM $$"); tr.ExitCode != 128+15 {
+			t.Errorf("exit code %d, want 143", tr.ExitCode)
+		}
+	})
+
+	t.Run("nothing is left running", func(t *testing.T) {
+		w := newWorld(t, fake)
+		pf := w.policyFile(group{Policy: ordinary})
+		out, _, _ := w.run(asbx, "run", []string{"--policy", pf}, "/bin/sh", "-c", "sleep 47 >/dev/null 2>&1 & echo $!")
+		pid := strings.TrimSpace(out)
+		if state, err := exec.Command("/bin/ps", "-o", "state=", "-p", pid).Output(); err == nil && len(bytes.TrimSpace(state)) > 0 {
+			t.Errorf("process %s outlived the run", pid)
+		}
+	})
+}
+
+// The agent is told by /etc and /tmp, which are symlinks on macOS.
+func TestIntegrationSymlinkedSystemPaths(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	name := filepath.Base(w.root)
+	pf := w.policyFile(group{Policy: "version: 0\nextends: [base]\nfilesystem: {write: [\"/tmp/" + name + "/out/**\"], read: [\"$FAKE\"]}\n"})
+	res, _, _ := w.fakeRun(asbx, fake, "run", []string{"--policy", pf}, "write /tmp/"+name+"/out/a x", "write /private/tmp/"+name+"/out/b x", "write /tmp/"+name+"/c x")
+	for op, r := range res {
+		if want := strings.Contains(op, "/out/"); r.OK != want {
+			t.Errorf("%s: ok=%v, want %v (%s)", op, r.OK, want, r.Error)
+		}
+	}
+}
