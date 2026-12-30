@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/pogao/agent-sandbox/internal/event"
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
 
@@ -23,6 +24,7 @@ type Proposal struct {
 // Evidence is what the traces show for a proposal.
 type Evidence struct {
 	Events int   // distinct events
+	Writes int   // those that were writes, for a write rule that covers reads too
 	Runs   []int // indexes of the traces, in the order given
 	Procs  []string
 }
@@ -33,6 +35,9 @@ func (p Proposal) Evidence() Evidence {
 	e := Evidence{Events: len(p.from)}
 	runs, procs := map[int]bool{}, map[string]bool{}
 	for _, a := range p.from {
+		if p.Section == "filesystem.write" && a.Kind == event.FSWrite {
+			e.Writes++
+		}
 		runs[a.run] = true
 		for _, name := range a.procs {
 			procs[name] = true
@@ -62,6 +67,9 @@ func (p Proposal) comment(total int) string {
 
 func (e Evidence) text(total int) string {
 	s := plural(e.Events, "event")
+	if e.Writes > 0 && e.Writes < e.Events {
+		s += fmt.Sprintf(" (%s)", plural(e.Writes, "write"))
+	}
 	if total > 1 {
 		s += fmt.Sprintf(" in %d of %d traces", len(e.Runs), total)
 	}

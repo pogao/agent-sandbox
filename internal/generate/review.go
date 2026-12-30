@@ -28,13 +28,13 @@ var topics = []struct {
 	title, advice string
 }{
 	{onFloor, "On the built-in sensitive list",
-		"No policy can allow these, and the draft does not try. If the task cannot be done without one, do that step outside the sandbox."},
+		"No policy can allow these, so nothing is proposed for them. If the task cannot be done without one, do that step outside the sandbox."},
 	{paidHost, "Refused paid model hosts",
 		"The cost guard refuses these hosts whatever the policy says. Point the agent at a free or a scripted model."},
 	{ruled, "Denied by a rule",
 		"Somebody decided this already, so nothing is proposed. To change the decision, edit the rule that is named."},
 	{directConnection, "Direct connections",
-		"This client ignores the proxy settings, and only the proxy can reach other machines, so no rule can allow it. Only the port is known, not the host. Options: configure the tool to use HTTPS_PROXY, use HTTPS where it used another protocol (git over https instead of ssh), do the step outside the sandbox, or leave it blocked."},
+		"The system reports only the port, not the host. If the port belongs to a service on this machine, add localhost:PORT, or localhost:* if the run opens the port itself. Otherwise the client ignores the proxy settings, and no rule can allow it, because only the proxy can reach other machines. Then the options are: configure the tool to use HTTPS_PROXY, use HTTPS where it used another protocol (git over https instead of ssh), do the step outside the sandbox, or leave it blocked."},
 	{busyPort, "Loopback ports that belong to other programs",
 		"Something outside the sandbox was already listening here, such as a database or another agent. Options: list the port as localhost:PORT if the task needs that very service, which lets the agent do whatever the service allows; start a private copy inside the run; or leave it blocked."},
 	{localName, "Public names that lead to this machine or the local network",

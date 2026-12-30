@@ -4,7 +4,7 @@
 
 ## On the built-in sensitive list
 
-No policy can allow these, and the draft does not try. If the task cannot be done without one, do that step outside the sandbox.
+No policy can allow these, so nothing is proposed for them. If the task cannot be done without one, do that step outside the sandbox.
 
 - read ~/.zsh_history (denied): ~/.zsh_history  [2 events in 2 of 2 traces by zsh]
 - write ${workspace}/.git/config.lock (denied): /**/*.git/config*  [2 events in 2 of 2 traces by git]
@@ -21,7 +21,7 @@ Each covers paths or hosts that no trace used, so that the next run does not fai
 
 - filesystem.read: /opt/homebrew/**, severity medium  [10 events in 2 of 2 traces by claude, git, node; 4 entries of it were used]
 - filesystem.read: /private/var/folders/*/*/C/com.apple.dyld, severity medium  [2 events in 2 of 2 traces by claude]
-- filesystem.write: ~/.claude/**, severity medium  [16 events in 2 of 2 traces by claude, zsh; 8 entries of it were used]
+- filesystem.write: ~/.claude/**, severity medium  [20 events (16 writes) in 2 of 2 traces by claude, zsh; 8 entries of it were used]
 - filesystem.write: ~/.local/state/claude/**, severity medium  [2 events in 2 of 2 traces by claude; a directory where one program keeps its own data]
 - filesystem.write: ~/.npm/**, severity medium  [10 events in 2 of 2 traces by node; a store of downloaded packages]
 - filesystem.write: ~/Library/Caches/claude-cli-nodejs/**, severity medium  [2 events in 2 of 2 traces by claude; a directory where one program keeps its own data]

@@ -117,7 +117,19 @@ func (s *study) cover(doc *policy.Document, need []*access) ([]Proposal, []*poli
 	if err != nil {
 		return nil, nil, err
 	}
-	reads = slices.DeleteFunc(reads, func(a *access) bool { return policy.Decide(p[a.run], a.Event).Allow })
+	reads = slices.DeleteFunc(reads, func(a *access) bool {
+		if !policy.Decide(p[a.run], a.Event).Allow {
+			return false
+		}
+		// The read counts as evidence for the write rule that covers it.
+		for i, r := range p[a.run].Write[len(p[a.run].Write)-len(rules):] {
+			if r.Path.Match(a.Target) {
+				rules[i].from = append(rules[i].from, a)
+				break
+			}
+		}
+		return true
+	})
 	rules = append(rules, s.files("filesystem.read", s.Thresholds, reads)...)
 	rules = append(rules, s.files("exec.allow", Thresholds{WholeDirs: s.WholeDirs}, execs)...)
 	rules = append(rules, s.network(nets)...)

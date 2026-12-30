@@ -15,9 +15,9 @@ filesystem:
     - /opt/homebrew/**  # 10 events in 2 of 2 traces by claude, git, node; 4 entries of it were used
     - /private/var/folders/*/*/C/com.apple.dyld  # 2 events in 2 of 2 traces by claude
   write:
-    - ${workspace}/**  # 12 events in 2 of 2 traces by claude, git, node; the whole workspace
+    - ${workspace}/**  # 16 events (12 writes) in 2 of 2 traces by claude, git, node; the whole workspace
     - ~/.claude.json*  # 8 events in 2 of 2 traces by claude; the file and the lock, backup, or temporary files beside it
-    - ~/.claude/**  # 16 events in 2 of 2 traces by claude, zsh; 8 entries of it were used
+    - ~/.claude/**  # 20 events (16 writes) in 2 of 2 traces by claude, zsh; 8 entries of it were used
     - ~/.local/state/claude/**  # 2 events in 2 of 2 traces by claude; a directory where one program keeps its own data
     - ~/.npm/**  # 10 events in 2 of 2 traces by node; a store of downloaded packages
     - ~/Library/Caches/claude-cli-nodejs/**  # 2 events in 2 of 2 traces by claude; a directory where one program keeps its own data

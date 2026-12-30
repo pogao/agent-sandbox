@@ -4,7 +4,7 @@
 
 ## On the built-in sensitive list
 
-No policy can allow these, and the draft does not try. If the task cannot be done without one, do that step outside the sandbox.
+No policy can allow these, so nothing is proposed for them. If the task cannot be done without one, do that step outside the sandbox.
 
 - write ${workspace}/.git/config.lock (denied): /**/*.git/config*  [2 events in 2 of 2 traces by git]
 
@@ -21,10 +21,10 @@ Each covers paths or hosts that no trace used, so that the next run does not fai
 - filesystem.read: ~/go/pkg/**, severity medium  [6 events in 2 of 2 traces by compile, go; a store of downloaded packages]
 - filesystem.read: /opt/homebrew/Cellar/go/1.27.5/libexec/**, severity medium  [10 events in 2 of 2 traces by compile, go; 4 entries of it were used]
 - filesystem.write: ~/.cache/opencode/**, severity medium  [6 events in 2 of 2 traces by opencode; a directory where one program keeps its own data]
-- filesystem.write: ~/.config/opencode/**, severity medium  [8 events in 2 of 2 traces by opencode; 3 entries of it were used]
-- filesystem.write: ~/.local/share/opencode/**, severity medium  [18 events in 2 of 2 traces by git, opencode; a directory where one program keeps its own data]
+- filesystem.write: ~/.config/opencode/**, severity medium  [14 events (8 writes) in 2 of 2 traces by opencode; 3 entries of it were used]
+- filesystem.write: ~/.local/share/opencode/**, severity medium  [20 events (18 writes) in 2 of 2 traces by git, opencode; a directory where one program keeps its own data]
 - filesystem.write: ~/.local/state/opencode/**, severity medium  [4 events in 2 of 2 traces by opencode; a directory where one program keeps its own data]
-- filesystem.write: ~/Library/Caches/go-build/**, severity medium  [8 events in 2 of 2 traces by compile, go; a directory where one program keeps its own data]
+- filesystem.write: ~/Library/Caches/go-build/**, severity medium  [10 events (8 writes) in 2 of 2 traces by compile, go; a directory where one program keeps its own data]
 
 ## Files that were only read, but become writable
 

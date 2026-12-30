@@ -1,6 +1,7 @@
 package generate
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -126,14 +127,14 @@ func (s *study) options(p Proposal, base []*policy.Policy, need []*access) Sugge
 	for _, rules := range ladder {
 		var key []string
 		for _, r := range rules {
-			key = append(key, r.Pattern)
+			key = append(key, r.Section+" "+r.Pattern)
 		}
 		k := strings.Join(key, "\n")
 		if len(rules) == 0 || seen[k] || len(rules) > maxExact {
 			continue
 		}
 		seen[k] = true
-		if k == p.Pattern {
+		if k == p.Section+" "+p.Pattern {
 			out.General = len(out.Options)
 		}
 		out.Options = append(out.Options, Option{Rules: rules, Widens: s.widens(rules, base)})
@@ -162,6 +163,17 @@ func (s *study) again(p Proposal, t Thresholds) []Proposal {
 		}
 	case p.Section == "network.allow":
 		out = other.network(p.from)
+	case p.Section == "filesystem.write":
+		// What was only read needs no more than a read rule.
+		var reads []*access
+		writes := slices.DeleteFunc(slices.Clone(p.from), func(a *access) bool { return a.Kind != event.FSWrite })
+		out = other.files(p.Section, t, writes)
+		for _, a := range p.from {
+			if a.Kind == event.FSRead && !slices.ContainsFunc(out, func(r Proposal) bool { return s.grants(r, a) }) {
+				reads = append(reads, a)
+			}
+		}
+		out = append(out, other.files("filesystem.read", t, reads)...)
 	default:
 		out = other.files(p.Section, t, p.from)
 	}
@@ -320,11 +332,7 @@ func (adv *Advice) YAML(general bool) string {
 		pick := s.pick(general)
 		var narrower, wider []string
 		for j, o := range s.Options {
-			var patterns []string
-			for _, r := range o.Rules {
-				patterns = append(patterns, scalar(r.Pattern))
-			}
-			line := o.label(total) + ": " + strings.Join(patterns, ", ")
+			line := o.label(total) + ": " + o.patterns()
 			switch {
 			case j < pick:
 				narrower = append(narrower, "   or narrower, "+line)
@@ -335,8 +343,11 @@ func (adv *Advice) YAML(general bool) string {
 		chosen := s.Options[pick]
 		for j, r := range chosen.Rules {
 			e := entry{Proposal: r, comment: r.comment(total)}
-			if j == 0 {
+			switch {
+			case j == 0:
 				e.before = append([]string{fmt.Sprintf("%d. %s", i+1, chosen.label(total))}, narrower...)
+			case r.Section != chosen.Rules[j-1].Section:
+				e.before = []string{fmt.Sprintf("%d, the other part", i+1)}
 			}
 			if j == len(chosen.Rules)-1 {
 				e.after = wider
@@ -344,7 +355,26 @@ func (adv *Advice) YAML(general bool) string {
 			entries = append(entries, e)
 		}
 	}
+	slices.SortStableFunc(entries, func(a, b entry) int {
+		return cmp.Compare(slices.Index(sections, a.Section), slices.Index(sections, b.Section))
+	})
 	writeEntries(&b, entries)
+	return b.String()
+}
+
+// patterns lists the entries of an option, naming the section only where it
+// changes.
+func (o Option) patterns() string {
+	var b strings.Builder
+	for i, r := range o.Rules {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		if len(o.Rules) > 1 && o.Rules[0].Section != o.Rules[len(o.Rules)-1].Section && (i == 0 || r.Section != o.Rules[i-1].Section) {
+			b.WriteString(r.Section + " ")
+		}
+		b.WriteString(scalar(r.Pattern))
+	}
 	return b.String()
 }
 

@@ -19,13 +19,13 @@ filesystem:
     - /opt/homebrew/Cellar/opencode/2.6.7/bin/opencode  # 2 events in 2 of 2 traces by opencode
     - /opt/homebrew/etc/gitconfig  # 2 events in 2 of 2 traces by git
   write:
-    - ${workspace}/**  # 8 events in 2 of 2 traces by git, opencode; the whole workspace
+    - ${workspace}/**  # 14 events (8 writes) in 2 of 2 traces by git, go, opencode; the whole workspace
     - ~/.cache/opencode/**  # 6 events in 2 of 2 traces by opencode; a directory where one program keeps its own data
-    - ~/.config/opencode/**  # 8 events in 2 of 2 traces by opencode; 3 entries of it were used
-    - ~/.local/share/opencode/**  # 18 events in 2 of 2 traces by git, opencode; a directory where one program keeps its own data
+    - ~/.config/opencode/**  # 14 events (8 writes) in 2 of 2 traces by opencode; 3 entries of it were used
+    - ~/.local/share/opencode/**  # 20 events (18 writes) in 2 of 2 traces by git, opencode; a directory where one program keeps its own data
     - ~/.local/state/opencode/**  # 4 events in 2 of 2 traces by opencode; a directory where one program keeps its own data
     - "~/Library/Application Support/go/telemetry/local/go@go1.27.5-go1.27.5-darwin-arm64-*.v1.count"  # 2 events in 2 of 2 traces by go; part of the name looks random
-    - ~/Library/Caches/go-build/**  # 8 events in 2 of 2 traces by compile, go; a directory where one program keeps its own data
+    - ~/Library/Caches/go-build/**  # 10 events (8 writes) in 2 of 2 traces by compile, go; a directory where one program keeps its own data
 
 network:
   allow:

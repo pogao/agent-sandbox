@@ -52,6 +52,7 @@ func TestCompanionOf(t *testing.T) {
 	for name, want := range map[string]string{
 		"a.db-wal": "a.db", "a.db-shm": "a.db", "a.db-journal": "a.db",
 		"a.json.lock": "a.json", "a.json.tmp.4711.99": "a.json", "a.json.backup.1767070000": "a.json",
+		"a.json.4711.1767070000000.tmp": "a.json", "c.json.4711.tmp": "c.json", "c.json.tmp": "c.json",
 		"a.json.aBcDeF": "a.json", ".rc.x81Lmq": ".rc", "app.log.1": "app.log",
 		"a.json.schema": "", "b.json.aBcDeF": "", "notes.txt": "", ".tmp-abc123": "",
 	} {

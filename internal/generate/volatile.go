@@ -133,22 +133,32 @@ var tempEnding = regexp.MustCompile(`^[.\-_~](?:tmp|temp|sb)(?:[.\-_~]|$)`)
 var database = regexp.MustCompile(`(?i)\.(?:db|db3|sqlite|sqlite3|sqlitedb)$`)
 
 // companionOf returns the file that a name belongs beside, such as "a.db" for
-// "a.db-wal" and "a.json" for "a.json.tmp.4711". An unmarked random ending
+// "a.db-wal" and "a.json" for "a.json.4711.tmp". An unmarked random ending
 // counts only if beside confirms that the shorter name exists.
 func companionOf(name string, beside func(string) bool) (string, bool) {
+	marked := false
 	if m := companions.FindStringSubmatch(name); m != nil {
-		return m[1], true
+		name, marked = m[1], true
 	}
-	for i := len(name) - 1; i > 0; i-- {
-		if strings.IndexByte(".-_", name[i]) < 0 || !beside(name[:i]) {
-			continue
+	base := name
+	for !marked || !beside(base) {
+		i := strings.LastIndexAny(base, ".-_")
+		if i <= 0 || !randomEnding(base[i+1:]) {
+			break
 		}
-		rest := name[i+1:]
-		if _, ok := volatile(rest); ok || digitRun.FindString(rest) == rest && rest != "" || mkstemp(rest) {
-			return name[:i], true
+		if base = base[:i]; beside(base) {
+			return base, true
 		}
 	}
-	return "", false
+	if !marked {
+		return "", false
+	}
+	return base, true
+}
+
+func randomEnding(s string) bool {
+	_, random := volatile(s)
+	return random || s != "" && digitRun.FindString(s) == s || mkstemp(s)
 }
 
 // mkstemp recognizes the six or more random characters that mkstemp and its

@@ -1,6 +1,8 @@
 package generate
 
 import (
+	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -356,5 +358,51 @@ func TestGenerateAcrossDirectories(t *testing.T) {
 	want := []string{"read ${workspace}/**", "read ${realhome}/bin/agent", "read /private/tmp/cell-*/go.mod", "write ~/.cache/tool/**"}
 	if got := rulesOf(d.Rules); !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// Even if a run was allowed to use a path on the sensitive list, and its
+// neighbors ask for the whole directory, no rule reaches it. Entries such as
+// /**/.env lie below every directory, so for them it is enough that no rule is
+// aimed at one: a policy denies them inside a directory it grants.
+func TestGenerateNeverEmitsASensitivePath(t *testing.T) {
+	floor := resolved(t, basePolicy, observed("")).Floor
+	if len(floor) < 20 {
+		t.Fatalf("only %d entries on the list", len(floor))
+	}
+	for _, f := range floor {
+		path := strings.NewReplacer("/**/", "/Users/dev/elsewhere/", "/**", "/x/y", "*", "z").Replace(f.Path.String())
+		var lines strings.Builder
+		for _, op := range []string{"read", "write"} {
+			fmt.Fprintf(&lines, "%s %s | tool\n", op, path)
+			for i := range 9 {
+				fmt.Fprintf(&lines, "%s %s/neighbor%c/data | tool\n", op, filepath.Dir(path), 'a'+i)
+			}
+		}
+		trace := observed(lines.String())
+		for name := range Settings {
+			d := draft(t, setting(name), trace)
+			p := resolved(t, d.YAML(), trace)
+			for _, r := range slices.Concat(p.Read, p.Write) {
+				if f.WriteOnly && r.Section != "filesystem.write" || r.Origin.File == "preset:base" || strings.HasPrefix(r.Text, workspace) {
+					continue
+				}
+				everywhere := strings.HasPrefix(f.Text, "/**/")
+				if everywhere && f.Path.Covers(r.Path) || !everywhere && r.Path.Match(path) {
+					t.Errorf("%s: %s reaches %s", name, r, path)
+				}
+			}
+			for op, kind := range map[string]event.Kind{"file-read-data": event.FSRead, "file-write-data": event.FSWrite} {
+				if kind == event.FSRead && f.WriteOnly {
+					continue
+				}
+				if policy.Decide(p, event.Event{Kind: kind, RawOp: op, Target: path}).Allow {
+					t.Errorf("%s: %s %s is allowed", name, kind, path)
+				}
+			}
+			if got := strings.Join(noteItems(d.Notes, "On the built-in"), "\n"); !strings.Contains(got, "by tool") {
+				t.Errorf("%s: %s is not in the review notes: %q", name, path, got)
+			}
+		}
 	}
 }
