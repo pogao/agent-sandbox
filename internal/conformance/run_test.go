@@ -384,9 +384,11 @@ func TestIntegrationKnownGapDetachedProcess(t *testing.T) {
 	asbx, fake := binaries(t)
 	w := newWorld(t, fake)
 	ws, out := w.dirs.Workspace, w.root+"/out"
-	script := `use POSIX; exit 0 if fork(); POSIX::setsid();
+	script := `use POSIX;
+		if (fork()) { select(undef, undef, undef, 0.02) until -e "$ARGV[0]/pid"; exit 0 }
+		POSIX::setsid();
 		open(STDIN, "</dev/null"); open(STDOUT, ">/dev/null"); open(STDERR, ">/dev/null");
-		sub put { open(my $f, ">", $_[0]) and print $f $$; }
+		sub put { my $f; open($f, ">", $_[0]) and close($f); }
 		put("$ARGV[0]/pid"); sleep 1 until -e "$ARGV[0]/run-is-over";
 		put("$ARGV[1]/late"); put("$ARGV[0]/late");`
 	w.run(asbx, "run", []string{"--policy", w.policyFile(group{Policy: ordinary})}, "/usr/bin/perl", "-e", script, ws, out)
