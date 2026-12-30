@@ -20,6 +20,33 @@ network:
   allow: [opencode.ai, "*.npmjs.org", "localhost:*"]
 ```
 
+## Getting a policy
+
+1. Record the agent once on a harmless task in the project. `observe` blocks the sensitive list and
+   writes outside a few directories, but the agent can read the rest of the disk.
+
+   ```
+   asbx observe --out rec -- opencode run "fix the failing test"
+   ```
+2. Draft the policy. `generate` picks the presets that fit and lists only what they do not cover.
+   Read the draft and `review.md`.
+
+   ```
+   asbx policy generate --out draft rec/*.jsonl
+   ```
+3. Run under it. After a run that did its work, there is nothing to do, whatever was denied. After one
+   that did not, the report names a setting, a preset, or the command that suggests rules, in that
+   order of preference.
+
+   ```
+   asbx run --policy draft/policy.yaml -- opencode run "add a dependency"
+   ```
+4. For something that is needed once, put the rule in a file of its own and pass it with `--overlay`.
+5. From time to time, `asbx policy usage` names the rules that no recorded run needed.
+
+Without a recording, begin with `extends: [base]` and the workspace, and let the reports name the
+presets. That takes about five failed runs, because a program stops at the first thing it misses.
+
 ## Rules that always hold
 
 1. **What no rule covers is denied.** The only exception is `exec.default`, which you choose.
@@ -74,6 +101,7 @@ such as `PATH` and `HOME`. Leave it out only if you know why.
 | `toolchain/git`, `toolchain/go`, `toolchain/node` | These tools, with their caches and registries |
 | `toolchain/apple` | `/usr/bin/git`, `make`, `cc`, and `python3` |
 
+`asbx policy generate` and the report of a run name the presets that fit.
 `asbx policy show --policy FILE --resolved` prints every rule and where it comes from.
 `asbx policy usage --policy FILE TRACE...` says which rules the recorded runs did not need.
 `asbx policy explain --policy FILE KIND TARGET` says which rule decides one access. The kinds are

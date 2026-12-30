@@ -45,6 +45,7 @@ batch told told told
 		python3 eval/ledger-ways.py runs/authors/draft-*-"$w"/ledger.jsonl
 	done
 } >"$out/authors.md"
+[ -d runs/free ] && eval/held-out.sh >"$out/held-out.md"
 [ -z "$all" ] && exit
 $ev parta >"$out/parta-base.md"
 $ev parta -orders 50 -extends 'base,toolchain/homebrew,toolchain/apple,toolchain/git,toolchain/{toolchain},agent/{agent}' >"$out/parta-presets.md"
