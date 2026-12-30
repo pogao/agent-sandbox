@@ -1,12 +1,13 @@
-# What the held-out release task needs beyond the draft: the one preset that the
-# report of the failed run names. Each policy extends that of heldout.yaml:
+# The held-out Go tasks after following what the reports of the first runs say:
 #   extends: [../final/AGENT-goapp/policy.yaml, toolchain/apple]
+#   filesystem: {write: [~/Library/Caches/staticcheck/**]}
+#   network: {allow: ["localhost:*"]}      # Claude Code only; opencode's preset has it
 # Run with: asbx-eval run -eval eval/heldout
 cells:
   - agents: [opencode, claude]
     drivers: [scripted]
     projects: [goapp]
-    tasks: [t4-release-archives]
+    tasks: [routine]
     mode: enforce
     arm: advice
     policy: runs/policies/heldout-advice/{agent}-{project}.yaml

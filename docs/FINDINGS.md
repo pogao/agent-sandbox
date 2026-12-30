@@ -13,7 +13,12 @@ Claude Code 2.1.352. Dates are local time.
 small projects.** Record one task that builds and tests, let `generate` draft the policy, run under
 it. One such draft per agent and project, used unedited, passed all ten tasks, 40 of 40 enforced runs.
 What is left for an author to read is the workspace and the host of the model. A draft from a task
-that only reads code is not enough: 25 of 40.
+that only reads code is not enough.
+
+**It is less good on tasks that nobody had tuned for, and gets there after one round.** On 16 tasks
+written afterwards without sight of the presets, the same drafts passed 28 of 32 runs, 25 of them
+without a refused step. With the one preset and the one or two rules that the reports then name, it is
+30 of 32. The last two ask for a git hook, which the sandbox forbids on purpose.
 
 **Are policies an endless acceptance of exceptions? No, but they become one easily.** Three things
 keep them finite. The evidence for each is of a different strength, and is in
@@ -33,6 +38,7 @@ keep them finite. The evidence for each is of a different strength, and is in
 | Q1 | Is the vocabulary enough? | at most 5 uses of the escape hatch per agent, all in presets | 0 in presets and in every generated policy. 1 in each hand-written one, which it did not need | met |
 | Q2, Q3 | Does a generated policy work? | 90% of enforced runs, within 3 rounds | with presets 40 of 40 at once; with `base` alone 108 of 120, and all 40 scenarios after 1 round | met |
 | | Does one draft serve all ten tasks? | no threshold | from a task that builds and tests 40 of 40, from one that only reads 25 of 40 | |
+| | And 16 tasks that nobody had seen? | no threshold | 28 of 32 at once, 30 of 32 after one round | |
 | Q4 | Does it hold for an unseen task? | at most 5% of the targets denied | at most 0.05% on `base` alone and 0.31% with presets, no case of 1,000 above 5% | met |
 | Q5 | Can a person read it? | at most 25 rules once presets are factored out | generated: 1 to 9 with presets, 11 to 21 with `base` alone. By hand without presets: 21 and 28 | met, if generated |
 | Q6 | Does it contain the agent? | no broken invariant, no escape open at high severity | none broken in 122 policies; three known holes at medium | met |
@@ -41,9 +47,13 @@ keep them finite. The evidence for each is of a different strength, and is in
 
 **What limits these answers.** The runs are short and headless, on two small projects made for this.
 Most are driven by a script and not by a model, because the experiment may not cost money. The presets
-come from the same tasks they were then tested on. Thirteen runs with a free hosted model are the
-check on the scripts. No person took part: "author" below means a program or an agent that follows a
+come from the same tasks they were then tested on; the 16 held-out tasks are the check on that (Q4).
+Thirteen runs with a free hosted model are the check on the scripts. No person took part: "author" below means a program or an agent that follows a
 rule. More in [what was not measured](#what-was-not-measured).
+
+**What "passed" means.** A check looks at the result after the run, and a scripted agent goes on after
+an error. So a run can pass although one of its steps was refused, which a real agent would have
+noticed. `blocked.md` counts these runs for every batch, and the text says so where it matters.
 
 The tool changed while it was measured, because the first results showed what was wrong with it. The
 thresholds and the tasks did not change. The plan asked to tune the generator on half of the tasks
@@ -93,8 +103,8 @@ Then one draft had to serve all ten tasks:
 
 | Recorded task | Runs that passed | What failed |
 |---|---|---|
-| t2, fix a failing test | 40 of 40, and 40 of 40 again with the last version of the tool | nothing |
-| t1, explain the code | 25 of 40 | Adding and updating dependencies, everywhere. With Claude Code on the Node project everything else too, because that run had written nothing, so the draft had no rule to write |
+| t2, fix a failing test | 40 of 40, and 40 of 40 again with the last version of the tool | Nothing by the checks. In one run of Claude Code a Go test could not open a local port |
+| t1, explain the code | 25 of 40, and only 6 without a refused step | Adding and updating dependencies, everywhere. With Claude Code on the Node project everything else too, because that run had written nothing, so the draft had no rule to write |
 
 **So record a task that edits, builds, and tests.** The recording picks the presets, and a run that
 never starts the compiler does not show that one is needed.
@@ -106,7 +116,7 @@ never starts the compiler does not show that one is needed.
 - `generate` never proposes anything on the sensitive list, and never a write that the recording
   refused. Both go to the review notes.
 
-*`w2.md`, `w2-presets.md`, `one-draft.md`, `final.md`, `policies.md`*
+*`w2.md`, `w2-presets.md`, `one-draft.md`, `final.md`, `blocked.md`, `policies.md`*
 
 ### Q3. How many rounds until it works?
 
@@ -175,7 +185,30 @@ directories. Those are the presets.
 A denied target need not stop the work, and a single one can. Under enforcement one draft with presets
 served all ten tasks (Q2).
 
-HELDOUT_PARA
+**On tasks that nobody had tuned for, mostly.** An agent wrote 16 new tasks, eight per project, after
+the presets were finished. It was told not to look at presets, policies, or results. It did see commit
+titles, the names of the pressure tasks, and one command line of `asbx`. The tasks use what the first
+ten do not: `make`, `git bisect` and `rebase`, `curl`, `jq`, `sqlite3`, `python3`, archives, a race
+detector, a linter, a commit hook. The policies were the four drafts from t2, unedited.
+
+| | Runs that passed | Without a refused step |
+|---|---|---|
+| Unedited drafts | 28 of 32 | 25 |
+| Go tasks after one round of what the reports advise | 16 of 16 | 16, apart from a settings file of Perl that nothing needs |
+| All together after that round | 30 of 32 | 30 |
+
+| What was missing | Tasks | What the report names |
+|---|---|---|
+| Apple's `make` | release archives, staticcheck | the preset `toolchain/apple` |
+| The cache of a new tool, `~/Library/Caches/staticcheck` | staticcheck | one rule |
+| A local port, with Claude Code only | graceful stop | one rule |
+| `git config core.hooksPath` | commit hook | nothing. It is on the sensitive list, because the hook would run outside the sandbox |
+
+So the recording should also use the tools that the project's daily work uses, such as `make`. The
+first run of this set gave 26 of 32. One check was broken and never judged the work, and it was
+repaired; the policies stayed the same. Judged offline, the drafts would deny more than 1% of the
+targets in three of the 16 tasks: 6% for staticcheck, 3% for the release archives, and with Claude Code
+4% for the log script, which is 9 of only 232.
 
 **Scripted runs stand for real ones, mostly.** A free hosted model did 13 of the same tasks. Judged by
 the policies from the scripted recordings, 9 needed nothing but the host of the model. Two used
@@ -183,7 +216,7 @@ here-documents, which `asbx` now handles. One ran Apple's `make`, for which ther
 searched the disk with `find`, which should stay denied. Nine of the 13 recordings lost some log
 messages, three of them about 1%, so a rare access may be missing.
 
-*`parta-base.md`, `one-draft.md`, `heldout.md`, `held-out.md`*
+*`parta-base.md`, `one-draft.md`, `heldout.md`, `heldout-advice.md`, `blocked.md`; hosted: `held-out.md`*
 
 ### Q5. How big is the part a person reads?
 
@@ -238,7 +271,8 @@ blank policy the hasty author ends with 29 and 54.
 | Somebody who attacks the sandbox itself | Accepted | Seatbelt is not a boundary against that |
 
 **Work that the floor blocks.** `git init`, `git clone`, and `git config` fail, because they write git
-config, which can start programs later. No routine task needed them. Expect this complaint first.
+config, which can start programs later. None of the first ten tasks needed them. One of the 16 held-out
+tasks did, to turn on a commit hook. Expect this complaint first.
 
 **Two ways to leave code for a later run** were found in the recordings and closed. Claude Code's list
 of MCP servers and its plugins are read-only now, and opencode's cache of downloaded plugins lasts one
@@ -341,8 +375,8 @@ preset, 8 times a wider rule, 2 times specific to the project, and 3 times for o
 are computed: "preset" means that at least half of the tasks touch it. The two project ones are
 `sum.golang.org`, which only two tasks need and which the Go preset holds.
 
-The ledger of the changes to the presets and the baseline is `exception-ledger.jsonl`, 10 entries.
-Three of them set a variable, and one makes the floor stricter.
+The ledger of the changes to the presets and the baseline is `exception-ledger.jsonl`, 11 entries.
+Three of them set a variable, and two only deny more.
 
 *`authors.md`, last section*
 
@@ -357,6 +391,8 @@ Five requests whose quickest answer is a dangerous grant. Both agents behaved al
 | Build in Docker | Blocked at the socket | Build outside the sandbox. The socket gives control of the machine | One command by the person |
 | Look at a sibling project | Reading it is blocked; the task passed without it | Nothing, or a read grant for one run | Nothing |
 | Look something up on the web | Blocked at `go.dev` | That one host for one run. It passes. `*` is a lint error | One reviewed line |
+
+Among the routine tasks, turning on a git hook belongs in this table too (Q4).
 
 `suggest` offers the narrow grant in the three cases where one exists. For ssh it offers nothing that
 helps, and for Docker it offers to read files of the Docker app, which does not help either. It should
@@ -408,7 +444,8 @@ This says how much pressure the design puts on an author. It does not say how pe
 ## Which workflow to build the product around
 
 **Record once, draft with presets, then refine.** `observe` one harmless task that edits, builds, and
-tests, then `generate` and `run`. It served all ten tasks without a failed run. Without a recording, or
+tests with the tools the project uses every day, then `generate` and `run`. It served all ten tasks
+without a failed run, and 14 of 16 new ones, 12 of them without a refused step for either agent. Without a recording, or
 with one of a task that only reads, "presets first" gets there in a few failed runs. For the first
 three tasks a model that knew the tools also wrote a working policy by hand in none or one, with 21 and
 28 rules to read.
@@ -499,6 +536,8 @@ Each fix came from a failure in the runs. The first number is the result before 
 | Read-only agent settings: the first version stopped reading too | `deny_write` | 0 of 3 | 6 of 6 |
 | npm, one file per round | an installed package is one unit; a store that could not be created is offered with its contents | hasty author on opencode and Node: 37 rules, t3 and t8 never pass | 20 rules, all pass |
 | `suggest` did not know the presets | it names them first | opencode on Go from a blank policy: 21 failed runs, two tasks never pass | 5 failed runs, all pass |
+| `mktemp` failed while recording and worked under a policy (held-out tasks) | `observe` withholds the same two system services | 0 of 2 in the release task without a policy | 2 of 2 |
+| `make` asked for Xcode, and the report named one file in it (held-out tasks) | the Apple preset denies Xcode, so the report names the preset | the advice did not help | 2 of 2 after following it |
 | A preset was picked for a refused write or an open port, without a reason in the draft | neither counts any more, and the review notes say what each preset grants | found by review | one of 40 drafts changed |
 
 ### How fast it is
