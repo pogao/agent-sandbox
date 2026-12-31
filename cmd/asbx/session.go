@@ -38,7 +38,7 @@ type session struct {
 	argv   []string
 	ports  []int
 	labelM map[string]string
-	busy   []int // loopback ports other programs use
+	busy   []int // loopback ports other programs use, if a rule depends on them; set before the run starts
 	// ownTmp is set when this session created the temp directory.
 	ownTmp bool
 }
@@ -225,17 +225,18 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 	if err != nil {
 		return nil, proxy, err
 	}
+	busy := s.busy
 	if !opensPorts {
 		// Finding them all takes longer than the rest of the start, and here it
 		// only matters whether a refused port leads to a service on this machine.
-		s.busy = slices.DeleteFunc(event.RefusedPorts(res.Records), func(p int) bool { return !seatbelt.PortInUse(p) })
+		busy = slices.DeleteFunc(event.RefusedPorts(res.Records), func(p int) bool { return !seatbelt.PortInUse(p) })
 	}
 	t := &event.Trace{
 		Header: event.Header{
 			Mode: string(mode), Backend: be.Name(), OS: res.OS, Commit: commit(),
 			Executable: s.argv[0], Agent: s.agent, AgentVersion: s.agentVersion, Driver: s.driver, Labels: s.labelM,
 			Home: s.dirs.Home, RealHome: s.dirs.RealHome, Workspace: s.dirs.Workspace, Tmp: s.dirs.Tmp,
-			PolicyHash: policyHash, EnvNames: names, EnvWithheld: s.withheld, PlumbingPorts: ports, BusyPorts: s.busy, Anonymous: s.anonymous,
+			PolicyHash: policyHash, EnvNames: names, EnvWithheld: s.withheld, PlumbingPorts: ports, BusyPorts: busy, Anonymous: s.anonymous,
 			Start: res.Start, End: res.End, ExitCode: res.ExitCode,
 			Heartbeats: res.Heartbeats, HeartbeatsLost: res.HeartbeatsLost, Incomplete: res.Incomplete,
 		},

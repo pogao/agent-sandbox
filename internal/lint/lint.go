@@ -170,9 +170,8 @@ func Summarize(doc *policy.Document, findings []Finding) Summary {
 			s.RulesOutsidePresets++
 		}
 	}
-	for _, list := range [][]policy.Text{doc.Read, doc.Write, doc.Deny, doc.DenyWrite, doc.NetAllow, doc.NetDeny,
-		doc.ExecAllow, doc.ExecDeny, doc.EnvPass, doc.CopyIn, doc.MachLookup, doc.RawSBPL} {
-		for _, t := range list {
+	for _, l := range doc.Lists() {
+		for _, t := range *l.Texts {
 			count(t.Origin)
 		}
 	}
@@ -205,10 +204,8 @@ func newLinter(p *policy.Policy) linter {
 	if p.ThrowawayHome {
 		doc.HomeMode.Value = "throwaway"
 	}
-	for _, list := range [][]policy.Rule{p.Read, p.Write, p.Deny, p.DenyWrite, p.NetAllow, p.NetDeny, p.ExecAllow, p.ExecDeny, p.MachLookup} {
-		for _, r := range list {
-			add(doc, r)
-		}
+	for _, r := range p.Rules() {
+		add(doc, r)
 	}
 	// Every text was resolved before, and only the treatment of symlinks
 	// differs, so this fails only for a Policy that was not made by Resolve.
@@ -238,14 +235,10 @@ func lexical(d policy.Dirs, r policy.Rule) policy.Rule {
 }
 
 func add(doc *policy.Document, r policy.Rule) {
-	list := map[string]*[]policy.Text{
-		"filesystem.read": &doc.Read, "filesystem.write": &doc.Write, "filesystem.deny": &doc.Deny, "filesystem.deny_write": &doc.DenyWrite,
-		"network.allow": &doc.NetAllow, "network.deny": &doc.NetDeny,
-		"exec.allow": &doc.ExecAllow, "exec.deny": &doc.ExecDeny,
-		"platform.macos.mach_lookup": &doc.MachLookup,
-	}[r.Section]
-	if list != nil {
-		*list = append(*list, policy.Text{Value: r.Text, Origin: r.Origin})
+	for _, l := range doc.Lists() {
+		if l.Section == r.Section {
+			*l.Texts = append(*l.Texts, policy.Text{Value: r.Text, Origin: r.Origin})
+		}
 	}
 }
 

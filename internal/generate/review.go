@@ -190,7 +190,7 @@ func (n *notebook) requests(asked []Proposal) {
 func (n *notebook) rules(rules []Proposal, need []*access) {
 	total := len(n.study.runs)
 	wide := Note{Title: "Entries that reach beyond what was seen",
-		Advice: "Each covers paths or hosts that no trace used, so that the next run does not fail on a new name. Narrow the ones that say too much. What the agent writes to a shared cache is used later by programs outside the sandbox; env.set can move a cache into ${tmp} instead (GOCACHE, GOMODCACHE, npm_config_cache), and then it needs no entry."}
+		Advice: "Each covers paths or hosts that no trace used, so that the next run does not fail on a new name. Narrow the ones that say too much. What the agent writes to a shared cache is used later by programs outside the sandbox; env.set can move a cache into ${state} instead, as toolchain/go and toolchain/node do."}
 	var loopback []string
 	for _, p := range rules {
 		if s := p.Severity(); s != Low {

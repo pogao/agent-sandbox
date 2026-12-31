@@ -14,6 +14,9 @@ func Describe(p *Policy) string {
 	line("You are running inside a sandbox. The operating system enforces these rules, so a blocked action fails with \"Operation not permitted\" however it is attempted. Do not retry a blocked action or look for a way around it: use an allowed path, or say what you could not do.")
 	line("")
 	line("Files you may change: %s", texts(p.Write, "nothing"))
+	if slices.ContainsFunc(p.Write, ofState) {
+		line("Package and build caches are private to this sandbox. Leave the variables alone that point to them, such as GOCACHE.")
+	}
 	line("Files you may read as well: %s", texts(ownRules(p.Read), "only system files"))
 	if deny := texts(p.Deny, ""); deny != "" {
 		line("Never accessible: %s", deny)
@@ -38,10 +41,12 @@ func ownRules(rules []Rule) []Rule {
 	return slices.DeleteFunc(slices.Clone(rules), func(r Rule) bool { return r.Origin.File == "preset:base" })
 }
 
+func ofState(r Rule) bool { return strings.HasPrefix(r.Text, "${state}") }
+
 func texts(rules []Rule, none string) string {
 	var out []string
 	for _, r := range rules {
-		if r.Origin.File != "preset:base" && !slices.Contains(out, r.Text) {
+		if r.Origin.File != "preset:base" && !ofState(r) && !slices.Contains(out, r.Text) {
 			out = append(out, r.Text)
 		}
 	}

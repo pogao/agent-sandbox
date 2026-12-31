@@ -18,6 +18,9 @@ const (
 	ByDeny  Reason = "deny rule"
 	// ByFloor is the built-in sensitive list, which no rule can override.
 	ByFloor Reason = "floor"
+	// NotNeeded is denied because nothing allows it, and somebody wrote down
+	// that programs do without it.
+	NotNeeded Reason = "not needed"
 	// ByDefault means no rule covers the event: nobody has decided yet.
 	ByDefault Reason = "no rule"
 	// Uncontrolled events are always allowed: file metadata, and traffic to
@@ -40,7 +43,7 @@ type Decision struct {
 }
 
 // Decide is the definition of what a policy means. Deny beats allow, the floor
-// beats both, and what no rule covers is denied.
+// beats both, and what nothing allows is denied.
 func Decide(p *Policy, e event.Event) Decision {
 	switch e.Kind {
 	case event.FSMeta, event.Plumbing:
@@ -53,10 +56,12 @@ func Decide(p *Policy, e event.Event) Decision {
 		return p.decideNet(e)
 	}
 	if name, ok := strings.CutPrefix(e.Target, "mach-lookup "); ok {
-		for _, r := range p.MachLookup {
-			if r.Text == name {
-				return by(ByAllow, r)
-			}
+		named := func(r Rule) bool { return r.Text == name }
+		if i := slices.IndexFunc(p.MachLookup, named); i >= 0 {
+			return by(ByAllow, p.MachLookup[i])
+		}
+		if i := slices.IndexFunc(p.MachNotNeeded, named); i >= 0 {
+			return by(NotNeeded, p.MachNotNeeded[i])
 		}
 	}
 	return Decision{Reason: NoVocabulary}
@@ -136,6 +141,13 @@ func (p *Policy) decideFile(e event.Event) Decision {
 			d.Note = "a directory that leads to what this rule covers can be listed, and created if it may be written"
 			return d
 		}
+	}
+	r, ok := firstPath(p.NotNeeded, path)
+	if !ok && write && e.RawOp == event.OpCreate {
+		r, ok = firstPath(p.SpareDirs, path)
+	}
+	if ok {
+		return by(NotNeeded, r)
 	}
 	if hidden {
 		d := by(ByDeny, *p.HiddenHome)

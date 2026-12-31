@@ -89,7 +89,7 @@ var checks = []struct {
 	{BroadPath, Error, read("/Volumes/Data/**"), read("/Volumes/Data/project/**")},
 	{BroadPath, Error, read("~/Library/**"), read("~/Library/Developer/**")},
 	{BroadPath, Warning, read("~/**/*.json"), read("~/code/other/**/*.json")},
-	{BroadPath, Warning, read("~/Library/Caches/**"), write("~/Library/Caches/go-build/**")},
+	{BroadPath, Warning, read("~/Library/Caches/**"), write("~/Library/Caches/mytool/**")},
 	{BroadPath, Warning, read("~/.config/**"), read("~/.config/opencode/**")},
 	{BroadPath, Warning, read("~/.config/*/config.json"), read("~/.config/opencode/*.json")},
 	{BroadPath, Warning, read("~/Documents/**"), read("~/Documents/project/**")},
@@ -98,8 +98,10 @@ var checks = []struct {
 	{BroadPath, Warning, read("~/code/**"), read("~/code/other/**")},
 
 	{RunsLater, Warning, write("/opt/homebrew/**"), read("/opt/homebrew/**")},
-	{RunsLater, Warning, write("~/go/**"), write("~/go/pkg/**")},
-	{RunsLater, Warning, write("~/go/bin/mytool"), write("~/go/pkg/mod/bin/mytool")},
+	{RunsLater, Warning, write("~/go/pkg/**"), write("${state}/go/pkg/**")},
+	{RunsLater, Warning, write("~/Library/Caches/go-build/**"), read("~/Library/Caches/go-build/**")},
+	{RunsLater, Warning, write("~/.npm/_cacache/**"), write("~/.npm-tool/**")},
+	{RunsLater, Warning, write("~/go/bin/mytool"), write("~/go/src/mytool")},
 	{RunsLater, Warning, write("~/.local/bin/**"), write("~/.local/share/mytool/**")},
 	{RunsLater, Warning, write("/Applications/**"), read("/Applications/**")},
 	{RunsLater, Warning, write("~/.config/git/**"), read("~/.config/git/**")},
@@ -133,7 +135,7 @@ var checks = []struct {
 	{Platform, Error, raw("(allow lsopen)"), raw("(allow iokit-open)")},
 
 	{RealHome, Info, throwaway + read("${realhome}/.gitconfig"), throwaway + read("~/.gitconfig")},
-	{RealHome, Info, throwaway + write("${realhome}/.npm/**"), read("${realhome}/.npm/**")},
+	{RealHome, Info, throwaway + write("${realhome}/.tool/**"), read("${realhome}/.tool/**")},
 
 	{NeverApplies, Info, read("~/.ssh/config"), read("~/.sshrc")},
 	{NeverApplies, Info, "filesystem: {read: ['~/notes/a'], deny: ['~/notes/**']}", "filesystem: {read: ['~/notes/**'], deny: ['~/notes/a']}"},
@@ -213,8 +215,7 @@ func TestOrdinaryGrantsAreClean(t *testing.T) {
 		"~/.rustup/**", "~/.nvm/**", "~/.bun/**", "~/go/**", "~/Library/Preferences/com.apple.dt.Xcode.plist", "~", "~/Library",
 	}
 	writes := []string{
-		"${workspace}/**", "${tmp}/**", "~/go/pkg/**", "~/Library/Caches/go-build/**", "~/.npm/**", "~/.cache/pip/**", "~/.cache/uv/**",
-		"~/Library/Caches/pip/**", "~/Library/pnpm/store/**", "~/.cargo/registry/**", "~/.cargo/git/**", "~/.bun/install/cache/**",
+		"${workspace}/**", "${tmp}/**", "${state}/**", "~/Library/Caches/mytool/**",
 		"~/.local/share/opencode/**", "~/.local/state/opencode/**", "~/.cache/opencode/**", "~/.claude/projects/**", "~/.claude/todos/**",
 		"/private/tmp/claude-501/**",
 	}
@@ -311,7 +312,8 @@ func TestSeverityOfNewRule(t *testing.T) {
 		{"filesystem.write", "~/**", Error},
 		{"filesystem.write", "~/.config/git/**", Warning},
 		{"filesystem.write", "~/.gitconfig", None}, // denied by the policy
-		{"filesystem.write", "~/.npm/**", None},
+		{"filesystem.write", "~/.npm/**", Warning},
+		{"filesystem.write", "~/.tool/**", None},
 		{"network.allow", "*", Error},
 		{"network.allow", "*.example.com", Warning},
 		{"network.allow", "example.com", None},

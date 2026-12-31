@@ -104,7 +104,8 @@ such as `PATH` and `HOME`. Leave it out only if you know why.
 |--------|-----|
 | `agent/claude`, `agent/opencode` | What the agent itself needs. Add the host of your model provider |
 | `toolchain/homebrew` | Programs that Homebrew installed. Add it if the agent, git, Go, or Node lives below `/opt/homebrew`. The presets for these tools do not include it |
-| `toolchain/git`, `toolchain/go`, `toolchain/node` | These tools, with their caches and registries |
+| `toolchain/git` | Git with your settings |
+| `toolchain/go`, `toolchain/node` | These tools and their public registries. Packages and build results go to `${state}`, not to the stores that your own builds use |
 | `toolchain/apple` | `/usr/bin/git`, `make`, `cc`, and `python3` |
 
 `asbx policy generate` and the report of a run name the presets that fit.
@@ -113,17 +114,22 @@ such as `PATH` and `HOME`. Leave it out only if you know why.
 `asbx policy explain --policy FILE KIND TARGET` says which rule decides one access. The kinds are
 `fs.read`, `fs.write`, `net.connect`, `net.listen`, and `proc.exec`.
 
-### `filesystem.read`, `filesystem.write`, `filesystem.deny`, `filesystem.deny_write`
+### `filesystem.read`, `filesystem.write`, `filesystem.deny`, `filesystem.deny_write`, `filesystem.not_needed`
 
 Lists of path patterns. `deny` blocks reading and writing. `deny_write` blocks only changes, for files
 that others act on later, such as settings and build definitions.
 
+`not_needed` records that programs ask for something and do without it. It blocks nothing by itself:
+the paths are denied because no rule allows them, and a rule that does goes first. The report of a run
+then counts them in one line, and `suggest` and `generate` leave them out.
+
 ```yaml
 filesystem:
   read:  [/opt/homebrew/**]
-  write: ["${workspace}/**", "~/.npm/**"]
+  write: ["${workspace}/**", "~/.local/share/mytool/**"]
   deny:  ["${workspace}/.secrets/**"]
   deny_write: ["${workspace}/.github/**"]
+  not_needed: ["~/Library/Preferences/mytool.plist"]
 ```
 
 ### `network.allow`, `network.deny`
@@ -173,8 +179,10 @@ env:
   pass: [PATH, HOME, LC_*]
   set:
     GOFLAGS: -mod=readonly
-    npm_config_cache: ${workspace}/.cache/npm
+    PIP_CACHE_DIR: ${state}/pip
 ```
+
+A tool with a cache needs both the variable and a rule, here `filesystem.write: ["${state}/pip/**"]`.
 
 `asbx` adds the proxy variables, `NODE_USE_ENV_PROXY`, `TMPDIR`, and `TMPPREFIX` by itself. The last one
 is where zsh keeps here-documents.
@@ -182,8 +190,8 @@ is where zsh keeps here-documents.
 ### `home.mode`, `home.copy_in`
 
 With `throwaway`, the command gets an empty home that is deleted afterwards, and `~` means that
-directory. The real home is hidden, except for rules written with `${realhome}`. `copy_in` names
-files to copy over first.
+directory, `${state}` included. The real home is hidden, except for rules written with `${realhome}`.
+`copy_in` names files to copy over first.
 
 ```yaml
 home:
@@ -191,9 +199,10 @@ home:
   copy_in: [~/.gitconfig]
 ```
 
-### `platform.macos.mach_lookup`, `platform.macos.raw_sbpl`
+### `platform.macos.mach_lookup`, `platform.macos.not_needed`, `platform.macos.raw_sbpl`
 
-An escape hatch for needs the other keys cannot express. `mach_lookup` names system services.
+An escape hatch for needs the other keys cannot express. `mach_lookup` names system services, and
+`not_needed` those that programs ask for and do without.
 `raw_sbpl` is text for the Seatbelt profile. It may not mention files, network, or exec, which have
 their own keys.
 
@@ -211,7 +220,10 @@ set `SSL_CERT_FILE` instead, as `toolchain/go` does. curl, git, Node, and Python
 
 ## Path patterns
 
-- A pattern starts with `/`, `~`, or a variable: `${workspace}`, `${tmp}`, `${realhome}`.
+- A pattern starts with `/`, `~`, or a variable: `${workspace}`, `${tmp}`, `${state}`, `${realhome}`.
+- `${tmp}` is empty at the start of each run. `${state}` stays from one run to the next. It is a
+  directory for this workspace below `~/Library/Caches/asbx`, meant for caches that only sandboxed
+  runs use. Delete it whenever you like. Go makes its modules read-only, so use `chmod -R u+w` first.
 - `*` stands for any characters inside one path segment, a leading dot included.
 - `**` is a whole segment and stands for any number of them. `dir/**` covers `dir` and all below it.
 - Letter case and accent encoding are ignored, as macOS does.
@@ -220,6 +232,24 @@ set `SSL_CERT_FILE` instead, as `toolchain/go` does. curl, git, Node, and Python
 - YAML needs quotes around an entry that starts with `*`, `{`, `[`, or `&`, and around `~` alone.
 
 A relative path, an unknown variable, `..`, or a trailing `/` is an error.
+
+## Packages and build caches
+
+Go, npm, and similar tools trust what lies in their stores. A run that may write to `~/go/pkg/mod` can
+change a package that another project builds in later, outside the sandbox. So `toolchain/go` and
+`toolchain/node` move the stores to `${state}`, and `policy lint` warns about a policy that opens the
+real ones. The first run in a workspace downloads its packages again.
+
+Private modules that only your own store has can be used without a way to change them:
+
+```yaml
+extends: [base, toolchain/go]
+filesystem:
+  read: ["~/go/pkg/mod/cache/download/**"]
+env:
+  set:
+    GOPROXY: file://${realhome}/go/pkg/mod/cache/download,https://proxy.golang.org
+```
 
 ## Overlays
 
@@ -263,7 +293,6 @@ sandbox. Do those steps outside. For the same reason, nothing whose name ends in
 | With a deny such as `${workspace}/*/secret` or `${workspace}/**/*.pem`, a directory that the wildcard stands for can be renamed to a place the deny does not cover, and the file read there | Low | Preventing it would forbid removing any file beside that directory. `policy lint` warns. Name the directory, or start the pattern with `/**/` |
 | The hooks and config of a git submodule whose name holds a slash (`.git/modules/a/b`) can be replaced by moving its directory away and back | Medium | Git replaces its own files there in the same way, and the kernel does not say which is a directory |
 | A `.env` that is a symlink to a file with another name can be read | Medium | The kernel reports the resolved name. Deny the real file |
-| The Go and Node presets open the shared caches (`~/go`, `~/Library/Caches/go-build`, `~/.npm`) for writing. A later build outside the sandbox uses what a run left there | Medium | The tools share one cache by design. Give the run its own with `env.set`, as shown under `env`; the next build then downloads again |
 | `localhost:*` does not cover ports that were in use when the run started, but does cover a service that starts later | Low | Seatbelt cannot tell whose port it is |
 | A port opened under a `localhost` rule may be bound to all interfaces | Low | Seatbelt does not distinguish them. An outside client could open a connection in a test, but no data arrived |
 | `exec.deny` matches a path, not a program | Low | A copy has another path |

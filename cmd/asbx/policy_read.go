@@ -151,6 +151,8 @@ func policyExplain(args []string) error {
 	}
 	fmt.Printf("%s  %s %s\n", verdict, kind, target)
 	switch d.Reason {
+	case policy.NotNeeded:
+		fmt.Printf("  %s says that programs do without this, and nothing allows it\n  written at %s\n", d.Rule, d.Origin)
 	case policy.ByDefault:
 		fmt.Println("  no rule covers this, and what no rule covers is denied")
 	case policy.ByFloor:
@@ -201,19 +203,18 @@ func policyShow(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("~ = %s\n${workspace} = %s\n${tmp} = %s\n", dirs.Home, dirs.Workspace, dirs.Tmp)
-	for _, l := range [][]policy.Rule{p.Read, p.Write, p.Deny, p.DenyWrite, p.NetAllow, p.NetDeny, p.ExecAllow, p.ExecDeny, p.MachLookup, p.Protected} {
-		if len(l) == 0 {
-			continue
+	fmt.Printf("~ = %s\n${workspace} = %s\n${tmp} = %s\n${state} = %s\n", dirs.Home, dirs.Workspace, dirs.Tmp, dirs.State())
+	section := ""
+	for _, r := range append(p.Rules(), p.Protected...) {
+		if r.Section != section {
+			section = r.Section
+			fmt.Printf("\n%s\n", section)
 		}
-		fmt.Printf("\n%s\n", l[0].Section)
-		for _, r := range l {
-			real := ""
-			if s := r.Path.String(); s != "" && s != r.Text {
-				real = "= " + s
-			}
-			fmt.Printf("  %-44s %-24s %s\n", r.Text, r.Origin, real)
+		real := ""
+		if s := r.Path.String(); s != "" && s != r.Text {
+			real = "= " + s
 		}
+		fmt.Printf("  %-44s %-24s %s\n", r.Text, r.Origin, real)
 	}
 	fmt.Printf("\nexec.default %s\nenv.pass %s\n", map[bool]string{true: "allow", false: "deny"}[p.ExecDefaultAllow], strings.Join(p.EnvPass, " "))
 	for _, v := range p.EnvSet {

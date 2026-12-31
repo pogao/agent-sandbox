@@ -10,7 +10,7 @@ import (
 )
 
 // The presets that answer the most come first, a preset that adds nothing is
-// left out, and what a preset denies counts as answered.
+// left out, and what a preset denies or does without counts as answered.
 func TestFits(t *testing.T) {
 	trace := enforced(`
 		read /opt/homebrew/Cellar/node/26/bin/node | node | denied
@@ -18,13 +18,15 @@ func TestFits(t *testing.T) {
 		write ~/.npm/_logs/a | node | denied
 		write /private/tmp/agent-501/x.sock | agent | denied
 		read ~/code/other/README.md | agent | denied
+		mach com.apple.trustd.agent | go | denied
+		mach com.example.odd | go | denied
 		read ${workspace}/main.go | agent`)
 	known := map[string]*policy.Policy{}
 	for name, text := range map[string]string{
 		"homebrew": "filesystem: {read: [/opt/homebrew/**]}",
 		"node":     "filesystem: {read: [/opt/homebrew/lib/node_modules/**], write: [~/.npm/**]}",
 		"agent":    "filesystem: {deny: [/private/tmp/agent-*/**]}",
-		"go":       "filesystem: {write: [~/go/pkg/**]}",
+		"go":       "filesystem: {write: [~/go/pkg/**]}\nplatform: {macos: {not_needed: [com.apple.trustd.agent]}}",
 	} {
 		known[name] = resolved(t, "version: 0\nexec: {default: allow}\n"+text, trace)
 	}
@@ -37,9 +39,9 @@ func TestFits(t *testing.T) {
 		}
 		return strings.Join(out, "\n"), undecided
 	}
-	want := "homebrew 2 fs.read /opt/homebrew/Cellar/node/26/bin/node\nagent 1 fs.write /private/tmp/agent-501/x.sock\nnode 1 fs.write ~/.npm/_logs/a"
-	if got, undecided := fit(trace, true, known); got != want || undecided != 5 {
-		t.Errorf("got\n%s\nof %d, want\n%s\nof 5", got, undecided, want)
+	want := "homebrew 2 fs.read /opt/homebrew/Cellar/node/26/bin/node\nagent 1 fs.write /private/tmp/agent-501/x.sock\ngo 1 platform mach-lookup com.apple.trustd.agent\nnode 1 fs.write ~/.npm/_logs/a"
+	if got, undecided := fit(trace, true, known); got != want || undecided != 6 {
+		t.Errorf("got\n%s\nof %d, want\n%s\nof 6", got, undecided, want)
 	}
 
 	for _, tt := range []struct {

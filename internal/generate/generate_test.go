@@ -11,6 +11,23 @@ import (
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
 
+// A recording does not have the settings of a preset, so it shows the program at
+// the places that these settings move it away from.
+func TestGenerateLeavesOutWhatIsNotNeeded(t *testing.T) {
+	presets := document(t, basePolicy+"filesystem: {write: ['${state}/go/**'], not_needed: [~/go/pkg/**]}\nplatform: {macos: {not_needed: [com.apple.trustd.agent]}}\n")
+	d, err := Generate(presets, []string{"base"}, inputs(observed(`
+		write ~/go/pkg/mod/x
+		write ~/go/pkg/sumdb/x
+		mach com.apple.trustd.agent
+		read ~/go/other`)), setting("default"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := rulesOf(d.Rules), []string{"read ~/go/other"}; !slices.Equal(got, want) || len(d.Notes) > 0 {
+		t.Errorf("got %v with notes %v, want %v and no notes", got, d.Notes, want)
+	}
+}
+
 // Each case is one thing PLAN.md M4 asks of the generator.
 func TestGenerateRules(t *testing.T) {
 	for _, c := range []struct {

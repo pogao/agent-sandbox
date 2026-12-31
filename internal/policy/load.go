@@ -168,15 +168,10 @@ func (d *Document) merge(next *Document, file bool) {
 	if next.Description != "" {
 		d.Description = next.Description
 	}
-	for _, l := range []struct{ dst, src *[]Text }{
-		{&d.Extends, &next.Extends},
-		{&d.Read, &next.Read}, {&d.Write, &next.Write}, {&d.Deny, &next.Deny}, {&d.DenyWrite, &next.DenyWrite},
-		{&d.NetAllow, &next.NetAllow}, {&d.NetDeny, &next.NetDeny},
-		{&d.ExecAllow, &next.ExecAllow}, {&d.ExecDeny, &next.ExecDeny},
-		{&d.EnvPass, &next.EnvPass}, {&d.CopyIn, &next.CopyIn},
-		{&d.MachLookup, &next.MachLookup}, {&d.RawSBPL, &next.RawSBPL},
-	} {
-		*l.dst = append(*l.dst, *l.src...)
+	d.Extends = append(d.Extends, next.Extends...)
+	from := next.Lists()
+	for i, l := range d.Lists() {
+		*l.Texts = append(*l.Texts, *from[i].Texts...)
 	}
 	d.mergeSettings(next, file)
 }

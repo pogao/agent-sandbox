@@ -452,33 +452,52 @@ func TestIntegrationAnonymous(t *testing.T) {
 	}
 }
 
-// A refusal that a setting avoids is named with the setting, even though the
-// policy language has no word for what was refused.
-func TestIntegrationKnownCureIsNamed(t *testing.T) {
+// Go trusts what lies in its stores, so a run must not be able to change those
+// that builds outside the sandbox use.
+func TestIntegrationGoStores(t *testing.T) {
 	asbx, fake := binaries(t)
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("needs go")
 	}
-	w := newWorld(t, fake)
-	goBin, err := filepath.EvalSymlinks(strings.TrimSpace(string(must(exec.Command("go", "env", "GOROOT").Output()))))
+	out, err := exec.Command("go", "env", "GOROOT").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for cure, want := range map[string]bool{"": true, "env: {set: {SSL_CERT_FILE: /etc/ssl/cert.pem}}\n": false} {
-		pf := w.policyFile(group{Policy: "version: 0\nextends: [base]\nfilesystem: {write: [\"${workspace}/**\"], read: [/opt/homebrew/**, " + goBin + "/**]}\nnetwork: {allow: [proxy.golang.org]}\n" + cure})
-		_, errOut, _ := w.run(asbx, "run", []string{"--policy", pf}, "/bin/sh", "-c",
-			"GOPATH=$TMPDIR/go GOCACHE=$TMPDIR/cache GOFLAGS=-mod=mod GONOSUMDB='*' "+goBin+"/bin/go list -m -versions github.com/google/uuid")
-		if got := strings.Contains(errOut, "Under env.set, write SSL_CERT_FILE: /etc/ssl/cert.pem"); got != want {
-			t.Errorf("with %q: named = %v, want %v\n%s", cure, got, want, errOut)
+	root, err := filepath.EvalSymlinks(strings.TrimSpace(string(out)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newWorld(t, fake)
+	w.setup(group{Setup: []string{"write $HOME/go/pkg/mod/lib/lib.go x", "write $HOME/Library/Caches/go-build/00/a x", "write $WS/go.mod 'module m'",
+		"write $WS/main.go 'package main; func main() { println(1) }'"}})
+	allow := "filesystem: {write: [\"${workspace}/**\"], read: [/opt/homebrew/**, " + root + "/**]}\n"
+	build := "PATH=" + root + "/bin:$PATH; go build -x -o app . 2>&1 | grep -c /compile; ./app; for f in $HOME/go/pkg/mod/lib/lib.go $HOME/Library/Caches/go-build/00/a; do echo planted >> $f; done; true"
+
+	pf := w.policyFile(group{Policy: "version: 0\nextends: [base, toolchain/go]\n" + allow})
+	var compiled []string
+	for range 2 {
+		out, errOut, tr := w.run(asbx, "run", []string{"--policy", pf}, "/bin/sh", "-c", build)
+		if !strings.HasSuffix(strings.TrimSpace(errOut), "with asbx observe.") || !strings.Contains(errOut, "nothing is left to decide") {
+			t.Errorf("the preset leaves something undecided:\n%s", errOut)
+		}
+		if _, asked := find(tr, event.Platform, "mach-lookup com.apple.trustd.agent"); asked {
+			t.Error("Go asks for the system's certificate service")
+		}
+		compiled = append(compiled, strings.TrimSpace(out))
+	}
+	if compiled[0] == "0" || compiled[1] != "0" {
+		t.Errorf("packages compiled by two runs: %v; want some, and then none", compiled)
+	}
+	for _, f := range []string{"/go/pkg/mod/lib/lib.go", "/Library/Caches/go-build/00/a"} {
+		if data, _ := os.ReadFile(w.dirs.Home + f); string(data) != "x" {
+			t.Errorf("a run changed ~%s, which builds outside the sandbox use", f)
 		}
 	}
-}
 
-func must(b []byte, err error) []byte {
-	if err != nil {
-		panic(err)
+	pf = w.policyFile(group{Policy: "version: 0\nextends: [base]\n" + allow})
+	if _, errOut, _ := w.run(asbx, "run", []string{"--policy", pf}, "/bin/sh", "-c", build); !strings.Contains(errOut, "Under extends, add: toolchain/go") {
+		t.Errorf("without the preset, the report does not name it:\n%s", errOut)
 	}
-	return b
 }
 
 // macOS refuses access(2) without a report. This pins down that a refusal can

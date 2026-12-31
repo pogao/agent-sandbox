@@ -254,7 +254,7 @@ func (s *study) clearOfFloor(at place, write bool) bool {
 }
 
 func baseDir(d policy.Dirs, root string) (string, bool) {
-	dir := map[string]string{workspace: d.Workspace, tmp: d.Tmp, home: d.Home, realHome: d.RealHome}[root]
+	dir := map[string]string{workspace: d.Workspace, tmp: d.Tmp, state: d.State(), home: d.Home, realHome: d.RealHome}[root]
 	return dir, dir != ""
 }
 
@@ -263,6 +263,7 @@ type topic int
 
 const (
 	covered topic = iota
+	notNeeded
 	refusedButCovered
 	grantable
 	onFloor
@@ -285,6 +286,8 @@ func (s *study) sort(a *access, p *policy.Policy) (t topic, detail string) {
 	switch {
 	case d.Allow:
 		return covered, ""
+	case d.Reason == policy.NotNeeded:
+		return notNeeded, ""
 	case a.RawOp == event.OpProxyPaid:
 		return paidHost, ""
 	case a.RawOp == event.OpProxyLocal:

@@ -3,8 +3,7 @@ description: Apple's git, make, cc and python3 from the command line developer t
 filesystem:
   read:
     - /Library/Developer/CommandLineTools/**
-  deny:
-    # Not needed with the setting below. Reading only parts of it does not help.
+  not_needed: # with the setting below; reading only parts of it does not help
     - /Applications/Xcode.app/**
 env:
   set:

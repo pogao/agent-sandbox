@@ -7,8 +7,8 @@ filesystem:
   write:
     - ~/.local/share/opencode/**
     - ~/.local/state/opencode/**
-  deny:
-    - /private/tmp/opencode-pty-*/** # shared by all runs; it works without
+  not_needed:
+    - /private/tmp/opencode-pty-*/** # shared by all runs
   # opencode acts on these in later runs, also outside the sandbox.
   deny_write:
     - ${workspace}/opencode.json*

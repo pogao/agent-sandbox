@@ -21,7 +21,6 @@ type Draft struct {
 	Extends []string
 	Rules   []Proposal
 	EnvPass []string
-	EnvSet  []Proposal // settings that avoid a denial
 	Notes   []Note
 
 	picked []Fit
@@ -46,19 +45,20 @@ func Generate(presets *policy.Document, extends []string, in []Input, o Options)
 	d := &Draft{Extends: extends, study: s}
 	var need, asked, looked []*access
 	n := notebook{study: s}
-	avoid := remedied{}
 	for _, a := range s.accesses() {
-		if a.Kind == event.FSMeta || a.Kind == event.Plumbing || avoid.add(a, presets) {
+		if a.Kind == event.FSMeta || a.Kind == event.Plumbing {
 			continue
 		}
 		if a.Kind != event.Platform {
 			d.stats.events++
 		}
 		switch t, detail := s.sort(a, base[a.run]); {
-		case t == covered && a.Kind == event.Platform:
-		case t == covered:
+		case t == covered || t == notNeeded:
+			if a.Kind == event.Platform {
+				continue
+			}
 			d.stats.presets++
-			if a.Verdict == event.Deny {
+			if t == covered && a.Verdict == event.Deny {
 				n.add(refusedButCovered, a, "")
 			}
 		case t == searched:
@@ -104,7 +104,6 @@ func Generate(presets *policy.Document, extends []string, in []Input, o Options)
 
 	var secrets, rest []string
 	d.EnvPass, secrets, rest = s.environment(presets)
-	d.EnvSet = avoid.proposals()
 	n.requests(requests)
 	n.rules(d.Rules, need)
 	n.environment(secrets, rest)

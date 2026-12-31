@@ -26,12 +26,12 @@ var shared = []place{
 	{Error, "every home directory", "~/go/pkg/mod/**", []string{"/Users"}},
 	{Error, "a whole home directory", "~/go/pkg/mod/**", []string{"~", "/Users/*"}},
 	{Error, "a whole mounted disk", "${workspace}/**", []string{"/Volumes", "/Volumes/*"}},
-	{Error, "the data of every app, such as mail, messages, and keychains", "~/Library/Caches/go-build/**", []string{"~/Library"}},
+	{Error, "the data of every app, such as mail, messages, and keychains", "~/Library/Application Support/mytool/**", []string{"~/Library"}},
 	{Warning, "the settings of every program, some with tokens in them", "~/.config/git/**",
 		[]string{"~/.config", "~/Library/Preferences"}},
 	{Warning, "the data of every program", "~/.local/share/opencode/**",
 		[]string{"~/.local", "~/.local/share", "~/.local/state", "~/Library/Application Support", "~/Library/Containers", "~/Library/Group Containers"}},
-	{Warning, "the caches of every program", "~/Library/Caches/go-build/**", []string{"~/Library/Caches", "~/.cache"}},
+	{Warning, "the caches of every program", "~/Library/Caches/mytool/**", []string{"~/Library/Caches", "~/.cache"}},
 	{Warning, "your personal files", "~/Documents/project/**",
 		[]string{"~/Documents", "~/Desktop", "~/Downloads", "~/Library/Mobile Documents"}},
 	{Warning, "the temporary files of every program", "${tmp}/**",
@@ -45,12 +45,22 @@ var laterRun = []place{
 	{Warning, "programs on your PATH", "Leave out the directory that holds programs, or install into the workspace.",
 		[]string{"/opt/homebrew/**", "/usr/local/**", "~/bin/**", "~/.local/bin/**", "~/go/bin/**", "~/.cargo/bin/**", "~/.bun/bin/**", "~/.deno/bin/**",
 			"~/.volta/bin/**", "~/.npm-global/**", "~/.nvm/versions/**"}},
+	{Warning, "packages and build results that your other projects use", "Extend toolchain/go or toolchain/node, which give the run a store of its own, or point the tool to ${state} with env.set.",
+		stores()},
 	{Warning, "apps you start", "Do this step outside the sandbox.", []string{"/Applications/**", "~/Applications/**"}},
 	{Warning, "git settings, which can name commands to run", "Set what the run needs with GIT_CONFIG_GLOBAL under env.set.",
 		[]string{"~/.gitconfig*", "~/.config/git/**"}},
 	{Warning, "agent settings, which can define hooks, tools, and servers to start", "Grant only the agent's data directories, or give the run a throwaway home.",
 		[]string{"~/.claude.json", "~/.claude/settings*.json", "~/.claude/hooks/**", "~/.claude/plugins/**", "~/.claude/skills/**", "~/.claude/commands/**", "~/.claude/agents/**",
 			"~/.config/opencode/**", "~/.codex/config.toml", "~/.gemini/settings.json", "~/.cursor/mcp.json"}},
+}
+
+func stores() []string {
+	out := []string{"~/Library/Caches/go-build/**", "~/Library/Caches/pip/**", "~/.cache/pip/**", "~/.cache/uv/**"}
+	for _, dir := range policy.PackageStores {
+		out = append(out, dir+"/**")
+	}
+	return out
 }
 
 // tokenFiles exist to hold credentials, but some tasks need them, so they are

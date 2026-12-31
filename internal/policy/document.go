@@ -53,6 +53,7 @@ type Document struct {
 
 	Read, Write, Deny   []Text
 	DenyWrite           []Text
+	NotNeeded           []Text
 	NetAllow, NetDeny   []Text
 	ExecDefault         Text
 	ExecAllow, ExecDeny []Text
@@ -61,6 +62,7 @@ type Document struct {
 	HomeMode            Text
 	CopyIn              []Text
 	MachLookup          []Text
+	MachNotNeeded       []Text
 	RawSBPL             []Text
 
 	// Files are the policy files on disk that were merged into this one. A run
@@ -69,6 +71,25 @@ type Document struct {
 
 	// Whether a file, rather than a preset, chose ExecDefault and HomeMode.
 	execByFile, homeByFile bool
+}
+
+// List is one list of a document.
+type List struct {
+	Section string // as in Rule
+	Texts   *[]Text
+}
+
+// Lists names every list of the document but extends.
+func (d *Document) Lists() []List {
+	return []List{
+		{"filesystem.read", &d.Read}, {"filesystem.write", &d.Write},
+		{"filesystem.deny", &d.Deny}, {"filesystem.deny_write", &d.DenyWrite}, {"filesystem.not_needed", &d.NotNeeded},
+		{"network.allow", &d.NetAllow}, {"network.deny", &d.NetDeny},
+		{"exec.allow", &d.ExecAllow}, {"exec.deny", &d.ExecDeny},
+		{"env.pass", &d.EnvPass}, {"home.copy_in", &d.CopyIn},
+		{"platform.macos.mach_lookup", &d.MachLookup}, {"platform.macos.not_needed", &d.MachNotNeeded},
+		{"platform.macos.raw_sbpl", &d.RawSBPL},
+	}
 }
 
 // parseDocument reads one policy file. Every unknown key, wrong type, and
@@ -179,9 +200,15 @@ func (p *docParser) top(body ast.Node) error {
 			d.Description = t.Value
 			return err
 		},
-		"extends":    p.list(&d.Extends),
-		"filesystem": p.section("filesystem", map[string]field{"read": p.list(&d.Read), "write": p.list(&d.Write), "deny": p.list(&d.Deny), "deny_write": p.list(&d.DenyWrite)}),
-		"network":    p.section("network", map[string]field{"allow": p.list(&d.NetAllow), "deny": p.list(&d.NetDeny)}),
+		"extends": p.list(&d.Extends),
+		"filesystem": p.section("filesystem", map[string]field{
+			"read":       p.list(&d.Read),
+			"write":      p.list(&d.Write),
+			"deny":       p.list(&d.Deny),
+			"deny_write": p.list(&d.DenyWrite),
+			"not_needed": p.list(&d.NotNeeded),
+		}),
+		"network": p.section("network", map[string]field{"allow": p.list(&d.NetAllow), "deny": p.list(&d.NetDeny)}),
 		"exec": p.section("exec", map[string]field{
 			"default": p.choice(&d.ExecDefault, "allow", "deny"),
 			"allow":   p.list(&d.ExecAllow),
@@ -195,6 +222,7 @@ func (p *docParser) top(body ast.Node) error {
 		"platform": p.section("platform", map[string]field{
 			"macos": p.section("platform.macos", map[string]field{
 				"mach_lookup": p.list(&d.MachLookup),
+				"not_needed":  p.list(&d.MachNotNeeded),
 				"raw_sbpl": func(k, v ast.Node) error {
 					t, err := p.text(v, "raw_sbpl")
 					if err == nil {

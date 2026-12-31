@@ -1,18 +1,12 @@
 # Review notes
 
-2 traces, 136 distinct events that a policy decides: 14 covered by base, 118 by the draft's 22 rules, 4 left for you below.
+2 traces, 136 distinct events that a policy decides: 16 covered by base, 118 by the draft's 22 rules, 2 left for you below.
 
 ## On the built-in sensitive list
 
 No policy can allow these, so nothing is proposed for them. If the task cannot be done without one, do that step outside the sandbox.
 
 - write ${workspace}/.git/config.lock (denied): /**/*.git/config*  [2 events in 2 of 2 traces by git]
-
-## Denied by a rule
-
-Somebody decided this already, so nothing is proposed. To change the decision, edit the rule that is named.
-
-- read ~/.CFUserTextEncoding: filesystem.deny ${realhome}/.CFUserTextEncoding (preset:base:32:7)  [2 events in 2 of 2 traces by opencode]
 
 ## System operations the policy language cannot express
 
@@ -22,7 +16,7 @@ The backend's fixed baseline does not cover these. Most programs do without them
 
 ## Entries that reach beyond what was seen
 
-Each covers paths or hosts that no trace used, so that the next run does not fail on a new name. Narrow the ones that say too much. What the agent writes to a shared cache is used later by programs outside the sandbox; env.set can move a cache into ${tmp} instead (GOCACHE, GOMODCACHE, npm_config_cache), and then it needs no entry.
+Each covers paths or hosts that no trace used, so that the next run does not fail on a new name. Narrow the ones that say too much. What the agent writes to a shared cache is used later by programs outside the sandbox; env.set can move a cache into ${state} instead, as toolchain/go and toolchain/node do.
 
 - filesystem.read: ~/go/pkg/**, severity medium  [6 events in 2 of 2 traces by compile, go; a store of downloaded packages]
 - filesystem.write: ~/.cache/opencode/**, severity medium  [6 events in 2 of 2 traces by opencode; a directory where one program keeps its own data]

@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/pogao/agent-sandbox/internal/event"
@@ -72,6 +74,7 @@ func printWouldDeny(path string, p *policy.Policy, events []event.Event) bool {
 	}
 	groups := map[policy.Reason][]denied{}
 	decided, platform := 0, 0
+	spared := map[string]int{} // events by the rule that calls them not needed
 	for _, e := range events {
 		d := policy.Decide(p, e)
 		if d.Reason == policy.NoVocabulary {
@@ -79,7 +82,9 @@ func printWouldDeny(path string, p *policy.Policy, events []event.Event) bool {
 			continue
 		}
 		decided++
-		if !d.Allow {
+		if d.Reason == policy.NotNeeded {
+			spared[d.Rule+"  "+d.Origin.String()]++
+		} else if !d.Allow {
 			groups[d.Reason] = append(groups[d.Reason], denied{e, d})
 		}
 	}
@@ -107,6 +112,12 @@ func printWouldDeny(path string, p *policy.Policy, events []event.Event) bool {
 				line += "  " + note
 			}
 			fmt.Println(line)
+		}
+	}
+	if len(spared) > 0 {
+		fmt.Println("  denied too, but not needed:")
+		for _, rule := range slices.Sorted(maps.Keys(spared)) {
+			fmt.Printf("    %-6d by %s\n", spared[rule], rule)
 		}
 	}
 	if platform > 0 {

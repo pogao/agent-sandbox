@@ -259,6 +259,69 @@ func TestDenySymlinkCoversLinkAndTarget(t *testing.T) {
 	})
 }
 
+// not_needed only gives a denial its reason. An allow rule, a deny rule, and
+// the sensitive list all go before it.
+func TestNotNeeded(t *testing.T) {
+	p := load(t, `version: 0
+exec: {default: allow}
+filesystem:
+  read: [~/cache/mine/**]
+  deny: [~/cache/private/**]
+  not_needed: [~/cache/**, ~/.ssh/**]
+platform:
+  macos:
+    mach_lookup: [com.example.used]
+    not_needed: [com.example.used, com.example.spare]
+`)
+	check(t, p, []want{
+		{event.FSRead, "/Users/dev/cache/x", false, NotNeeded},
+		{event.FSWrite, "/Users/dev/cache/mine/x", false, NotNeeded},
+		{event.FSRead, "/Users/dev/cache/mine/x", true, ByAllow},
+		{event.FSRead, "/Users/dev/cache/private/x", false, ByDeny},
+		{event.FSRead, "/Users/dev/.ssh/id", false, ByFloor},
+		{event.FSRead, "/Users/dev/other", false, ByDefault},
+		{event.Platform, "mach-lookup com.example.used", true, ByAllow},
+		{event.Platform, "mach-lookup com.example.spare", false, NotNeeded},
+		{event.Platform, "mach-lookup com.example.other", false, NoVocabulary},
+	})
+}
+
+func TestDirectoriesOnTheWayToWhatIsNotNeeded(t *testing.T) {
+	p := load(t, "version: 0\nexec: {default: allow}\nfilesystem: {not_needed: [~/Library/tool/**]}\n")
+	for _, tt := range []struct {
+		op     string
+		target string
+		want   Reason
+	}{
+		{event.OpCreate, "/Users/dev/Library", NotNeeded},
+		{event.OpUnlink, "/Users/dev/Library", ByDeny}, // it leads to the sensitive list
+		{"file-write-data", "/Users/dev/Library", ByDefault},
+		{event.OpCreate, "/Users/dev/Library/other", ByDefault},
+	} {
+		if d := Decide(p, event.Event{Kind: event.FSWrite, RawOp: tt.op, Target: tt.target}); d.Allow || d.Reason != tt.want {
+			t.Errorf("%s %s: allow=%v by %q, want a denial by %q", tt.op, tt.target, d.Allow, d.Reason, tt.want)
+		}
+	}
+}
+
+func TestStateBelongsToOneWorkspace(t *testing.T) {
+	p := load(t, "version: 0\nexec: {default: allow}\nfilesystem: {write: ['${state}/go/**']}\nenv: {set: {GOPATH: '${state}/go'}}\n")
+	own := testDirs.State()
+	if want := "/Users/dev/Library/Caches/asbx/proj-"; !strings.HasPrefix(own, want) || p.EnvSet[0].Value != own+"/go" {
+		t.Errorf("${state} is %s, GOPATH is %s; want a directory below %s", own, p.EnvSet[0].Value, want)
+	}
+	d := testDirs
+	d.Workspace = "/Users/dev/other/proj"
+	check(t, p, []want{
+		{event.FSWrite, own + "/go/pkg/x", true, ByAllow},
+		{event.FSWrite, d.State() + "/go/pkg/x", false, ByDefault},
+	})
+	d.Home = "/private/tmp/throwaway"
+	if s := d.State(); !strings.HasPrefix(s, d.Home+"/") {
+		t.Errorf("the state of a run with a throwaway home outlives it: %s", s)
+	}
+}
+
 func TestVariablesAreLiteral(t *testing.T) {
 	doc := &Document{ExecDefault: Text{Value: "allow"}, Write: []Text{{Value: "${workspace}/**"}}}
 	d := testDirs
@@ -289,7 +352,7 @@ func TestErrorsPointAtTheProblem(t *testing.T) {
 		line       int
 		msg        string
 	}{
-		{"unknown key", "version: 0\nfilesystem:\n  reed: [/a]\n", 3, `unknown key "reed" in filesystem; allowed keys are deny, deny_write, read, write`},
+		{"unknown key", "version: 0\nfilesystem:\n  reed: [/a]\n", 3, `unknown key "reed" in filesystem; allowed keys are deny, deny_write, not_needed, read, write`},
 		{"unknown top key", "version: 0\nfiles: {}\n", 2, "unknown key"},
 		{"wrong type", "version: 0\nfilesystem:\n  read: /a\n", 3, "must be a list"},
 		{"number in list", "version: 0\nnetwork:\n  allow:\n    - 443\n", 4, "must be a string"},

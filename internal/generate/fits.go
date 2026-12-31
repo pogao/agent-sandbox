@@ -13,7 +13,7 @@ import (
 // Fit is a preset that answers some of what a policy leaves undecided.
 type Fit struct {
 	Preset string
-	// Answers counts the accesses that this preset allows or denies, and that
+	// Answers counts the accesses that this preset decides, and that
 	// the presets before it in the list do not.
 	Answers int
 	Seen    []string // the first of them
@@ -51,22 +51,26 @@ func Fits(runs []Judged, denied bool) (fits []Fit, undecided int) {
 			if e.Verdict == event.Deny && !denied {
 				continue
 			}
-			if d := policy.Decide(r.Policy, e); d.Allow || d.Reason != policy.ByDefault || e.RawOp == event.OpProxyPaid || search.Only(e) {
+			reason := policy.Decide(r.Policy, e).Reason
+			if reason != policy.ByDefault && reason != policy.NoVocabulary || e.RawOp == event.OpProxyPaid || search.Only(e) {
 				continue
 			}
-			undecided++
-			if _, local := loopbackPort(e.Target); local {
-				continue // any program may open a port; that tells nothing about it
-			}
 			var by []string
-			for name, p := range r.Presets {
-				if d := policy.Decide(p, e); d.Allow || d.Reason == policy.ByDeny {
-					by = append(by, name)
-					names[name] = true
+			// Any program may open a port; that tells nothing about it.
+			if _, local := loopbackPort(e.Target); !local {
+				for name, p := range r.Presets {
+					switch policy.Decide(p, e).Reason {
+					case policy.ByAllow, policy.ByDeny, policy.NotNeeded:
+						by = append(by, name)
+						names[name] = true
+					}
 				}
 			}
 			if len(by) > 0 {
 				open = append(open, question{fmt.Sprintf("%s %s", e.Kind, r.Trace.Short(e.Target)), by})
+			}
+			if len(by) > 0 || reason == policy.ByDefault {
+				undecided++
 			}
 		}
 	}

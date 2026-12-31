@@ -159,7 +159,7 @@ func (b *Bench) Miss(rules []Rule, r Recording) (Miss, []event.Event, error) {
 			continue
 		}
 		m.Targets++
-		if !policy.Decide(p, e).Allow {
+		if d := policy.Decide(p, e); !d.Allow && d.Reason != policy.NotNeeded {
 			m.Denied++
 			denied = append(denied, e)
 		}

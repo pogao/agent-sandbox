@@ -1,6 +1,6 @@
 # Review notes
 
-2 traces, 110 distinct events that a policy decides: 10 covered by base, 94 by the draft's 18 rules, 6 left for you below.
+2 traces, 110 distinct events that a policy decides: 12 covered by base, 94 by the draft's 18 rules, 4 left for you below.
 
 ## On the built-in sensitive list
 
@@ -8,12 +8,6 @@ No policy can allow these, so nothing is proposed for them. If the task cannot b
 
 - read ~/.zsh_history (denied): ~/.zsh_history  [2 events in 2 of 2 traces by zsh]
 - write ${workspace}/.git/config.lock (denied): /**/*.git/config*  [2 events in 2 of 2 traces by git]
-
-## Denied by a rule
-
-Somebody decided this already, so nothing is proposed. To change the decision, edit the rule that is named.
-
-- read ~/.CFUserTextEncoding: filesystem.deny ${realhome}/.CFUserTextEncoding (preset:base:32:7)  [2 events in 2 of 2 traces by claude]
 
 ## System operations the policy language cannot express
 
@@ -23,7 +17,7 @@ The backend's fixed baseline does not cover these. Most programs do without them
 
 ## Entries that reach beyond what was seen
 
-Each covers paths or hosts that no trace used, so that the next run does not fail on a new name. Narrow the ones that say too much. What the agent writes to a shared cache is used later by programs outside the sandbox; env.set can move a cache into ${tmp} instead (GOCACHE, GOMODCACHE, npm_config_cache), and then it needs no entry.
+Each covers paths or hosts that no trace used, so that the next run does not fail on a new name. Narrow the ones that say too much. What the agent writes to a shared cache is used later by programs outside the sandbox; env.set can move a cache into ${state} instead, as toolchain/go and toolchain/node do.
 
 - filesystem.read: /opt/homebrew/**, severity medium  [10 events in 2 of 2 traces by claude, git, node; 4 entries of it were used]
 - filesystem.read: /private/var/folders/*/*/C/com.apple.dyld, severity medium  [2 events in 2 of 2 traces by claude]

@@ -4,6 +4,7 @@
 package policy
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"path"
@@ -24,6 +25,23 @@ type Dirs struct {
 	Tmp       string
 }
 
+// State is ${state}, a directory for the caches of the workspace's sandboxed
+// runs. Programs outside the sandbox do not use it, so what a run leaves there
+// reaches only the next run. It lies in Home, so a throwaway one takes it along.
+func (d Dirs) State() string {
+	if d.Home == "" || d.Workspace == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(d.Workspace))
+	return fmt.Sprintf("%s/Library/Caches/asbx/%s-%x", d.Home, path.Base(d.Workspace), sum[:6])
+}
+
+func (d Dirs) variables() map[string]string {
+	return map[string]string{"workspace": d.Workspace, "tmp": d.Tmp, "state": d.State(), "realhome": d.RealHome}
+}
+
+const variableNames = "~, ${workspace}, ${tmp}, ${state}, or ${realhome}"
+
 // Rule is one entry of a policy list, resolved for a run.
 type Rule struct {
 	Section string // "filesystem.read", "network.allow", ...
@@ -34,6 +52,11 @@ type Rule struct {
 }
 
 func (r Rule) String() string { return r.Section + " " + r.Text }
+
+// Rules lists every rule that somebody wrote, section by section.
+func (p *Policy) Rules() []Rule {
+	return slices.Concat(p.Read, p.Write, p.Deny, p.DenyWrite, p.NotNeeded, p.NetAllow, p.NetDeny, p.ExecAllow, p.ExecDeny, p.MachLookup, p.MachNotNeeded)
+}
 
 // FloorRule is an entry of the built-in sensitive list.
 type FloorRule struct {
@@ -50,11 +73,15 @@ type Policy struct {
 	Read, Write, Deny []Rule
 	// DenyWrite paths may be read but not changed.
 	DenyWrite []Rule
+	// NotNeeded paths and MachNotNeeded services are asked for by programs that
+	// do without them. They stay denied, unless a rule allows them.
+	NotNeeded, MachNotNeeded []Rule
 	// ListDirs are the directories that lead to a path of Read or Write, and
 	// MakeDirs those that lead to a path of Write. A rule is no use without
 	// them: agents list the directories above a file, and create the missing
-	// ones. Neither reaches anything else in those directories.
-	ListDirs, MakeDirs []Rule
+	// ones. Neither reaches anything else in those directories. SpareDirs lead
+	// to a path of NotNeeded; no run needs to create them either.
+	ListDirs, MakeDirs, SpareDirs []Rule
 	// Protected paths cannot be written: the policy files in use, and every
 	// symlink on the way to them or to a denied path.
 	Protected []Rule
@@ -108,19 +135,20 @@ func (rv Resolver) Resolve(d *Document) (*Policy, error) {
 		Write:            r.paths("filesystem.write", d.Write, false),
 		Deny:             r.paths("filesystem.deny", d.Deny, true),
 		DenyWrite:        r.paths("filesystem.deny_write", d.DenyWrite, true),
+		NotNeeded:        r.paths("filesystem.not_needed", d.NotNeeded, false),
 		NetAllow:         r.hosts("network.allow", d.NetAllow),
 		NetDeny:          r.hosts("network.deny", d.NetDeny),
 		ExecDefaultAllow: d.ExecDefault.Value == "allow",
 		ExecAllow:        r.paths("exec.allow", d.ExecAllow, false),
 		ExecDeny:         r.paths("exec.deny", d.ExecDeny, true),
 		ThrowawayHome:    d.HomeMode.Value == "throwaway",
+		MachLookup:       services("platform.macos.mach_lookup", d.MachLookup),
+		MachNotNeeded:    services("platform.macos.not_needed", d.MachNotNeeded),
 		RawSBPL:          d.RawSBPL,
 	}
 	p.ListDirs = dedupe(append(leading(p.Read), leading(p.Write)...))
 	p.MakeDirs = dedupe(leading(p.Write))
-	for _, m := range d.MachLookup {
-		p.MachLookup = append(p.MachLookup, Rule{Section: "platform.macos.mach_lookup", Text: m.Value, Origin: m.Origin})
-	}
+	p.SpareDirs = dedupe(leading(p.NotNeeded))
 	for _, e := range d.EnvPass {
 		if !validEnvName(strings.TrimSuffix(e.Value, "*")) {
 			r.fail(e.Origin, "%q is not a variable name (a trailing * is allowed, as in LC_*)", e.Value)
@@ -259,7 +287,6 @@ func (r *resolver) fail(o Origin, format string, args ...any) {
 // may hold wildcards.
 func (r *resolver) split(t Text) (base, rest string, ok bool) {
 	s := t.Value
-	vars := map[string]string{"workspace": r.Dirs.Workspace, "tmp": r.Dirs.Tmp, "realhome": r.Dirs.RealHome}
 	switch {
 	case s == "~" || strings.HasPrefix(s, "~/"):
 		base, rest = r.Dirs.Home, s[1:]
@@ -268,9 +295,9 @@ func (r *resolver) split(t Text) (base, rest string, ok bool) {
 		return "", "", false
 	case strings.HasPrefix(s, "${"):
 		name, after, closed := strings.Cut(s[2:], "}")
-		val, known := vars[name]
+		val, known := r.Dirs.variables()[name]
 		if !closed || !known {
-			r.fail(t.Origin, "%q uses an unknown variable; use ~, ${workspace}, ${tmp}, or ${realhome}", s)
+			r.fail(t.Origin, "%q uses an unknown variable; use "+variableNames, s)
 			return "", "", false
 		}
 		if after != "" && !strings.HasPrefix(after, "/") {
@@ -337,6 +364,14 @@ func canonPattern(p glob.Pattern, canon func(string) (string, []string)) (real g
 	return real, links
 }
 
+func services(section string, list []Text) []Rule {
+	var out []Rule
+	for _, t := range list {
+		out = append(out, Rule{Section: section, Text: t.Value, Origin: t.Origin})
+	}
+	return out
+}
+
 func (r *resolver) hosts(section string, list []Text) []Rule {
 	var out []Rule
 	for _, t := range list {
@@ -361,12 +396,16 @@ func (r *resolver) hosts(section string, list []Text) []Rule {
 // value expands variables inside an env.set value, where they may appear
 // anywhere.
 func (r *resolver) value(t Text) string {
-	v := strings.NewReplacer("${workspace}", r.Dirs.Workspace, "${tmp}", r.Dirs.Tmp, "${realhome}", r.Dirs.RealHome).Replace(t.Value)
+	var pairs []string
+	for name, dir := range r.Dirs.variables() {
+		pairs = append(pairs, "${"+name+"}", dir)
+	}
+	v := strings.NewReplacer(pairs...).Replace(t.Value)
 	if v == "~" || strings.HasPrefix(v, "~/") {
 		v = r.Dirs.Home + v[1:]
 	}
 	if strings.Contains(v, "${") {
-		r.fail(t.Origin, "%q uses an unknown variable; use ~, ${workspace}, ${tmp}, or ${realhome}", t.Value)
+		r.fail(t.Origin, "%q uses an unknown variable; use "+variableNames, t.Value)
 	}
 	return v
 }

@@ -13,6 +13,7 @@ const (
 	realHome  = "${realhome}"
 	workspace = "${workspace}"
 	tmp       = "${tmp}"
+	state     = "${state}"
 )
 
 // place is a path, or a pattern, seen from one of the policy variables, so
@@ -60,7 +61,7 @@ func splitPath(path string) []string {
 
 // parsePlace reads a pattern as a policy writes it.
 func parsePlace(text string) place {
-	for _, root := range []string{workspace, tmp, home, realHome} {
+	for _, root := range []string{workspace, tmp, state, home, realHome} {
 		if rest, ok := strings.CutPrefix(text, root); ok && (rest == "" || rest[0] == '/') {
 			return place{root, splitPath(rest)}
 		}
@@ -77,7 +78,7 @@ type variable struct {
 // RealHome, so that "~" is used when they are the same.
 func variables(d policy.Dirs) []variable {
 	var out []variable
-	for _, v := range []struct{ name, dir string }{{workspace, d.Workspace}, {tmp, d.Tmp}, {home, d.Home}, {realHome, d.RealHome}} {
+	for _, v := range []struct{ name, dir string }{{workspace, d.Workspace}, {tmp, d.Tmp}, {state, d.State()}, {home, d.Home}, {realHome, d.RealHome}} {
 		if v.dir != "" {
 			out = append(out, variable{v.name, splitPath(v.dir)})
 		}
@@ -129,10 +130,9 @@ var (
 	// stateHomes hold one directory per program, for data the program made
 	// itself.
 	stateHomes = places("~/.cache", "~/.local/share", "~/.local/state", "~/Library/Caches", "~/Library/Logs", "/private/var/folders/*/*/C")
-	// packageDirs hold what a package manager downloaded. A new dependency
-	// adds names that no earlier run could have shown.
-	packageDirs = places("~/go/pkg", "~/.npm", "~/.bun/install/cache", "~/.cargo/registry", "~/.cargo/git", "~/.gradle/caches", "~/.m2/repository",
-		"~/.yarn/berry/cache", "~/Library/pnpm/store")
+	// A new dependency adds names to packageDirs that no earlier run could have
+	// shown.
+	packageDirs = places(policy.PackageStores...)
 	// installDirs hold one directory per installed package. A program loads its
 	// files one after the other, so a denied run shows only the first of them.
 	installDirs = places("/opt/homebrew/Cellar", "/opt/homebrew/lib/node_modules", "/opt/homebrew/lib/node_modules/@*",

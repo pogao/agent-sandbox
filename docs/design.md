@@ -89,6 +89,8 @@ filesystem:
     - ~/.ssh/**
   deny_write:            # may be read, never changed (added after the first recordings)
     - ~/.claude/settings.json
+  not_needed:            # asked for by programs that do without (rule 15)
+    - ~/go/pkg/**
 
 network:
   allow:                 # host or host:port. Port defaults to 443
@@ -124,8 +126,9 @@ development, where §12.1 applies and no paid provider key is ever passed to an 
 2. **Deny beats allow**, whatever the order and wherever the rule came from. A preset cannot be
    used to weaken a deny, and v0 has no "allow inside a deny".
 3. **Write implies read.**
-4. **Patterns** are absolute after expansion. Variables: `~`, `${workspace}`, `${tmp}`, and
-   `${realhome}` (rule 14). `*` matches within one path segment, `**` matches any number of
+4. **Patterns** are absolute after expansion. Variables: `~`, `${workspace}`, `${tmp}`,
+   `${state}` (a directory for the caches of this workspace's sandboxed runs), and `${realhome}`
+   (rule 14). `*` matches within one path segment, `**` matches any number of
    segments, and `dir/**` covers `dir` itself and everything under it. Relative paths and unknown
    variables are errors.
 5. **Paths are canonical on both sides.** Rule patterns are symlink-resolved when the policy is
@@ -159,6 +162,9 @@ development, where §12.1 applies and no paid provider key is ever passed to an 
     `${realhome}`. A program that finds the home directory without consulting `HOME` will reach
     for the real one and be denied; record which programs do. This is an experiment arm (§10.4)
     and is off by default.
+15. **`not_needed` explains a denial and causes none.** It names paths and services that programs ask
+    for and do without. Deny, the floor, and every allow go before it. Presets use it for what their
+    settings make unnecessary, such as Go's shared stores once `GOPATH` points into `${state}`.
 
 ### 5.2 What does not fit the vocabulary
 

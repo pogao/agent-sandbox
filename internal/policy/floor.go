@@ -71,6 +71,14 @@ var (
 	}
 )
 
+// PackageStores hold what package managers downloaded. The managers trust it
+// from then on, so what a run writes there may be built into other projects,
+// outside the sandbox.
+var PackageStores = []string{
+	"~/go/pkg", "~/.npm", "~/.bun/install/cache", "~/.cargo/registry", "~/.cargo/git", "~/.gradle/caches", "~/.m2/repository",
+	"~/.yarn/berry/cache", "~/Library/pnpm/store",
+}
+
 // Floor resolves the sensitive list for a run. The entries for "~" cover both
 // the run's home and the account's real one.
 func Floor(d Dirs, canon func(string) (string, []string)) []FloorRule {
