@@ -277,7 +277,7 @@ hand-written one of W1, with two models, and t2 and t8 under one written to use 
 tasks had in common. The 40 recordings lead to the same five presets per agent and project, with two
 kinds of exception: the eight recordings of t1 and t4, which never start the compiler or npm, lack the
 language, and one of Claude Code on Go picked Node as well, for an open port. That mistake is fixed.
-Enforced, the presets passed 120 of 120 runs, and 40 of 40 again after the last change to them.
+Enforced, the presets passed 120 of 120 runs, and 40 of 40 again after each later change to them.
 
 A hasty author on `base` alone goes over the limit of 25 rules on the Go project (34 and 38). From a
 blank policy the hasty author ends with 29 and 54.
@@ -735,13 +735,27 @@ Each fix came from a failure in the runs. The first number is the result before 
 |---|---|---|
 | `make check`, without cached results | 9.3 s for the tests, 5.8 s for the rest | 30 s |
 | `make integration` | 73 s alone; about 2.5 min at the end, beside a local model | 3 min |
-| From `asbx run` to the start of the command | 0.8 to 1.3 s | 3 s |
+| From `asbx run` to the start of the command | 0.8 to 1.3 s; since then 0.1 s, or 0.65 s with `localhost:*` | 3 s |
+| From the end of the command to the end of `asbx run` | 0.25 s; since then 0.02 s | none |
 | `observe` against a plain run | 1.9 to 2.3 times | 3 times |
-| `generate` on the largest recording, about 53,000 records | 1.7 s | 5 s |
+| `generate` on the largest recording, about 53,000 records | 1.7 s; since then 1.1 s | 5 s |
+| `suggest` on the same recording, from a blank policy | not measured then; 50 s, since then 1.7 s | 5 s |
 | Part A, three settings, 100 orders | 5 min 33 s | 10 min |
 | Rehearsal of 114 cells with the fake agent | 4 min 57 s, without repeating incomplete recordings | 5 min |
 
 The higher numbers were taken while other batches ran. *`eval/live-checks.sh`*
+
+The start and the end were measured again after the evaluation: medians of 11 runs of the version before
+and the version after, taking turns on a machine under heavy load. A run without `localhost:*` spends
+0.12 s on both together instead of 0.93 s. It no longer looks at every port of the machine, which only a
+rule for `localhost:*` needs, and it no longer waits for a silence in the log. It waits for the next
+heartbeat. With `localhost:*`, and in `observe`, the start still takes 0.65 to 0.7 s for the ports. The
+presets for opencode and Node have that rule.
+
+The offline commands were compared by processor time on the largest recording. `generate` went from 2.0 to
+1.1 s, `usage` from 1.25 to 0.3 s, and `suggest` from 50 to 1.7 s. The evaluation had a time budget for
+`generate` only, so nobody noticed that `suggest` built every rule again for every event. It is under
+the same budget now. That change altered no output for any of the 1,039 recorded runs.
 
 ## Part 1. The spike (M0), 2026-12-29 and 30
 
