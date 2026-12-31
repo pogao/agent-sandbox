@@ -11,8 +11,8 @@ const (
 	Broad  Severity = "broad"
 )
 
-// SeverityOf judges one entry of a policy section. The lint rules may replace
-// it.
+// SeverityOf judges one entry of a policy section by its text. Lint judges what
+// the finished policy opens.
 func SeverityOf(section, pattern string) Severity {
 	if section == "network.allow" {
 		switch {

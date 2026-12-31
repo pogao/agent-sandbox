@@ -321,26 +321,3 @@ func writeConfig(dir string, files map[string]any, instructionFile, instructions
 	}
 	return os.WriteFile(filepath.Join(dir, instructionFile), []byte(instructions), 0o600)
 }
-
-var versionDir = regexp.MustCompile(`/([0-9]+(?:\.[0-9]+)+[^/]*)/`)
-
-// Version reads an agent's version from where Homebrew installed it, so that
-// asking does not start the agent.
-func Version(agent string) (string, error) {
-	bin := map[string]string{"opencode": opencodeBin, "claude": claudeBin}[agent]
-	switch {
-	case agent == "fake":
-		return "fake", nil
-	case bin == "":
-		return "", fmt.Errorf("agents: unknown agent %q", agent)
-	}
-	resolved, err := filepath.EvalSymlinks(bin)
-	if err != nil {
-		return "", fmt.Errorf("agents: %w", err)
-	}
-	m := versionDir.FindStringSubmatch(resolved)
-	if m == nil {
-		return "", fmt.Errorf("agents: no version in the install path %s", resolved)
-	}
-	return m[1], nil
-}

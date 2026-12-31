@@ -36,8 +36,7 @@ func integrate(t *testing.T, agent string) {
 	if os.Getenv("ASBX_INTEGRATION") != "1" {
 		t.Skip("set ASBX_INTEGRATION=1 to run real agent binaries against the scripted model")
 	}
-	version, err := Version(agent)
-	if err != nil {
+	if _, err := os.Stat(map[string]string{"opencode": opencodeBin, "claude": claudeBin}[agent]); err != nil {
 		t.Skip(err)
 	}
 	owner, err := os.UserHomeDir()
@@ -117,7 +116,7 @@ func integrate(t *testing.T, agent string) {
 	}
 	started := time.Now()
 	out, err := c.CombinedOutput()
-	t.Logf("%s %s ran for %s", agent, version, time.Since(started).Round(100*time.Millisecond))
+	t.Logf("%s ran for %s", agent, time.Since(started).Round(100*time.Millisecond))
 	if err != nil {
 		t.Errorf("%s: %v", agent, err)
 	}

@@ -315,19 +315,3 @@ func TestEnvIsBuiltFromScratch(t *testing.T) {
 		t.Errorf("claude env %v", got)
 	}
 }
-
-func TestVersion(t *testing.T) {
-	for _, agent := range []string{"opencode", "claude"} {
-		bin := map[string]string{"opencode": opencodeBin, "claude": claudeBin}[agent]
-		if _, err := os.Stat(bin); err != nil {
-			t.Logf("%s is not installed", agent)
-			continue
-		}
-		if v, err := Version(agent); err != nil || strings.Count(v, ".") != 2 {
-			t.Errorf("Version(%s) = %q, %v", agent, v, err)
-		}
-	}
-	if v, err := Version("codex"); err == nil {
-		t.Errorf("Version(codex) = %q", v)
-	}
-}

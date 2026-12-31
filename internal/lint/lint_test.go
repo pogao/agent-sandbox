@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pogao/agent-sandbox/internal/event"
 	"github.com/pogao/agent-sandbox/internal/policy"
 	"github.com/pogao/agent-sandbox/presets"
 )
@@ -246,14 +245,14 @@ func TestWiderIsNeverGradedLower(t *testing.T) {
 		if len(rules) != len(texts) {
 			t.Fatalf("%d rules, want %d", len(rules), len(texts))
 		}
-		pairs := 0
+		l, pairs := newLinter(p), 0
 		for _, wide := range rules {
 			for _, narrow := range rules {
 				if wide.Text == narrow.Text || !wide.Path.Covers(narrow.Path) {
 					continue
 				}
 				pairs++
-				if w, n := SeverityOf(p, wide), SeverityOf(p, narrow); w < n {
+				if w, n := worst(l.risks(wide)), worst(l.risks(narrow)); w < n {
 					t.Errorf("%s is %s, but %s inside it is %s", wide, w, narrow, n)
 				}
 			}
@@ -297,53 +296,6 @@ func TestSymlinksDoNotChangeFindings(t *testing.T) {
 	for i := range got {
 		if got[i].Check != want[i].Check || got[i].Message != want[i].Message {
 			t.Errorf("got %+v, want %+v", got[i], want[i])
-		}
-	}
-}
-
-// A suggested rule is graded before it is part of the policy.
-func TestSeverityOfNewRule(t *testing.T) {
-	p, _ := load(t, withBase+"filesystem: {deny: ['~/.gitconfig']}")
-	for _, c := range []struct {
-		section, text string
-		want          Severity
-	}{
-		{"filesystem.write", "~/**", Error},
-		{"filesystem.write", "~/.config/git/**", Warning},
-		{"filesystem.write", "~/.gitconfig", None}, // denied by the policy
-		{"filesystem.write", "~/.npm/**", Warning},
-		{"filesystem.write", "~/.tool/**", None},
-		{"network.allow", "*", Error},
-		{"network.allow", "*.example.com", Warning},
-		{"network.allow", "example.com", None},
-		{"platform.macos.mach_lookup", "com.apple.trustd.agent", Warning},
-		{"exec.allow", "/bin/ls", None},
-	} {
-		if got := SeverityOf(p, policy.Rule{Section: c.section, Text: c.text}); got != c.want {
-			t.Errorf("%s %s: %s, want %s", c.section, c.text, got, c.want)
-		}
-	}
-}
-
-func TestReach(t *testing.T) {
-	sample := []event.Event{
-		{Kind: event.FSRead, Target: "/Users/dev/notes/a"},
-		{Kind: event.FSRead, Target: "/Users/dev/.ssh/id_rsa"},
-		{Kind: event.FSWrite, Target: "/Users/dev/notes/a"},
-		{Kind: event.NetConnect, Target: "example.com:443"},
-	}
-	for text, want := range map[string]int{
-		"":                      0,
-		read("~/notes/**"):      1,
-		write("~/notes/**"):     2,
-		write("~/**"):           2,
-		connect("*"):            1,
-		connect("example.com"):  1,
-		connect("*.example.co"): 0,
-	} {
-		p, _ := load(t, withBase+text)
-		if got := Reach(p, sample); got != want {
-			t.Errorf("%q reaches %d, want %d", text, got, want)
 		}
 	}
 }

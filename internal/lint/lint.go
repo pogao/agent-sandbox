@@ -111,35 +111,12 @@ func Lint(p *policy.Policy, doc *policy.Document) []Finding {
 	return out
 }
 
-// SeverityOf grades what one allow rule reaches under a policy, which need not
-// contain it. None means nothing to look at.
-func SeverityOf(p *policy.Policy, r policy.Rule) Severity { return worst(Risks(p, r)) }
-
 func worst(findings []Finding) Severity {
 	s := None
 	for _, f := range findings {
 		s = max(s, f.Severity)
 	}
 	return s
-}
-
-// Risks returns the findings about what one allow rule reaches. It leaves out
-// whether the rule is redundant or blocked.
-func Risks(p *policy.Policy, r policy.Rule) []Finding {
-	l := newLinter(p)
-	return l.risks(lexical(p.Dirs, r))
-}
-
-// Reach counts the events that the policy allows. The policy must have been
-// resolved with the directories of the trace they come from.
-func Reach(p *policy.Policy, sample []event.Event) int {
-	n := 0
-	for _, e := range sample {
-		if policy.Decide(p, e).Allow {
-			n++
-		}
-	}
-	return n
 }
 
 // Summary holds the numbers the evaluation compares (docs/evaluation.md §10.3).
@@ -218,20 +195,6 @@ func newLinter(p *policy.Policy) linter {
 		l.homes = append(l.homes, q.Dirs.Home)
 	}
 	return l
-}
-
-// lexical expands one rule the way newLinter does.
-func lexical(d policy.Dirs, r policy.Rule) policy.Rule {
-	doc := &policy.Document{ExecDefault: policy.Text{Value: "deny"}}
-	add(doc, r)
-	p, err := (policy.Resolver{Dirs: systemDirs(d), Canon: systemLinks}).Resolve(doc)
-	if err != nil {
-		return r
-	}
-	if rules := p.AllowRules(); len(rules) == 1 {
-		return rules[0]
-	}
-	return r
 }
 
 func add(doc *policy.Document, r policy.Rule) {
