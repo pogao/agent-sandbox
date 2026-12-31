@@ -230,6 +230,20 @@ func (t *Trace) busyThroughProxy(target string) bool {
 	return loopback && slices.Contains(t.BusyPorts, n)
 }
 
+// RefusedPorts lists the ports that direct connections were refused to.
+func RefusedPorts(records []Record) []int {
+	var out []int
+	for _, r := range records {
+		if KindOf(r.RawOp) != NetConnect || r.Verdict != Deny || strings.HasPrefix(pathArg(r.Arg), "/") {
+			continue
+		}
+		if p, ok := remotePort(r.Arg); ok && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // pathArg strips the "path:" form that some operations use, as in
 // "path:/a/b xattr:com.apple.provenance".
 func pathArg(arg string) string {

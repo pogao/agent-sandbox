@@ -41,6 +41,14 @@ func BusyPorts() ([]int, error) {
 	return ports, errors.Join(errs...)
 }
 
+// PortInUse says whether some program has a TCP port, or it cannot be told.
+func PortInUse(port int) bool {
+	busy, err := inUse(port)
+	return busy || err != nil
+}
+
+// inUse tries both families. A single socket for both would be faster, and does
+// not see a program that shares its port.
 func inUse(port int) (bool, error) {
 	v4, err := bindFails(syscall.AF_INET, &syscall.SockaddrInet4{Port: port})
 	if v4 || err != nil {

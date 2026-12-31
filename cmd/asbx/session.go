@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -39,7 +38,7 @@ type session struct {
 	argv   []string
 	ports  []int
 	labelM map[string]string
-	busy   []int // loopback ports other programs use; set before the run starts
+	busy   []int // loopback ports other programs use
 	// ownTmp is set when this session created the temp directory.
 	ownTmp bool
 }
@@ -199,10 +198,6 @@ func envList(env map[string]string) (list, names []string) {
 
 // execute runs the command and writes the trace.
 func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]string, proxyConfig netproxy.Config, denyRead []string, reportAllows bool, policyHash string) (*event.Trace, *netproxy.Proxy, error) {
-	be := seatbelt.New()
-	if err := be.Available(); err != nil {
-		return nil, nil, err
-	}
 	if err := s.protectOutput(p); err != nil {
 		return nil, nil, err
 	}
@@ -212,12 +207,16 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 	}
 	defer proxy.Close()
 	ports := append([]int{proxy.Port()}, s.ports...)
-	busy, err := seatbelt.BusyPorts()
-	if err != nil {
-		return nil, nil, err
+	opensPorts := mode == backend.Observe || p.AnyLoopback()
+	if opensPorts {
+		busy, err := seatbelt.BusyPorts()
+		if err != nil {
+			return nil, nil, err
+		}
+		s.busy = slices.DeleteFunc(busy, func(p int) bool { return slices.Contains(ports, p) })
 	}
-	s.busy = slices.DeleteFunc(busy, func(p int) bool { return slices.Contains(ports, p) })
 	list, names := envList(runtimeEnv(env, s.dirs, proxy.Port()))
+	be := seatbelt.New()
 	res, err := be.Run(context.Background(), backend.Spec{
 		Mode: mode, Argv: s.argv, Dir: s.dirs.Workspace, Env: list, Policy: p,
 		AllowWrite: s.writable(), DenyRead: denyRead, PlumbingPorts: ports, BusyPorts: s.busy, ReportAllows: reportAllows, Anonymous: s.anonymous,
@@ -226,9 +225,14 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 	if err != nil {
 		return nil, proxy, err
 	}
+	if !opensPorts {
+		// Finding them all takes longer than the rest of the start, and here it
+		// only matters whether a refused port leads to a service on this machine.
+		s.busy = slices.DeleteFunc(event.RefusedPorts(res.Records), func(p int) bool { return !seatbelt.PortInUse(p) })
+	}
 	t := &event.Trace{
 		Header: event.Header{
-			Mode: string(mode), Backend: be.Name(), OS: osVersion(), Commit: commit(),
+			Mode: string(mode), Backend: be.Name(), OS: res.OS, Commit: commit(),
 			Executable: s.argv[0], Agent: s.agent, AgentVersion: s.agentVersion, Driver: s.driver, Labels: s.labelM,
 			Home: s.dirs.Home, RealHome: s.dirs.RealHome, Workspace: s.dirs.Workspace, Tmp: s.dirs.Tmp,
 			PolicyHash: policyHash, EnvNames: names, EnvWithheld: s.withheld, PlumbingPorts: ports, BusyPorts: s.busy, Anonymous: s.anonymous,
@@ -250,13 +254,6 @@ func (s *session) writable() []string {
 		}
 	}
 	return dirs
-}
-
-func osVersion() string {
-	if out, err := exec.Command("/usr/bin/sw_vers", "-productVersion").Output(); err == nil {
-		return "macOS " + strings.TrimSpace(string(out))
-	}
-	return runtime.GOOS
 }
 
 func commit() string {

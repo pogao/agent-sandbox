@@ -251,6 +251,17 @@ func TestIntegrationRun(t *testing.T) {
 		in("what rules would allow", "asbx policy suggest --policy "+pf)
 	})
 
+	t.Run("a refused port of another program is told from another machine", func(t *testing.T) {
+		w := newWorld(t, fake)
+		_, _, tr := w.fakeRun(asbx, fake, "run", []string{"--policy", w.policyFile(group{Policy: ordinary})}, "connect 127.0.0.1:$BUSY", "connect 1.1.1.1:443")
+		if e, ok := find(tr, event.NetConnect, fmt.Sprintf("localhost:%d", w.busy)); !ok || !e.Busy {
+			t.Errorf("the port of another program on this machine: found %v, busy %v", ok, e.Busy)
+		}
+		if _, ok := find(tr, event.NetConnect, "direct:443"); !ok {
+			t.Error("the connection to another machine is not in the trace as one")
+		}
+	})
+
 	t.Run("overlay lasts one run", func(t *testing.T) {
 		w := newWorld(t, fake)
 		w.setup(group{Setup: []string{"write $OUT/f x"}})

@@ -22,3 +22,6 @@ func (u unavailable) Run(context.Context, backend.Spec) (*backend.Result, error)
 
 // BusyPorts is not needed where nothing can run.
 func BusyPorts() ([]int, error) { return nil, unavailable{}.Available() }
+
+// PortInUse is not needed either.
+func PortInUse(int) bool { return false }

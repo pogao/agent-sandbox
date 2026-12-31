@@ -23,15 +23,16 @@ import (
 // says nothing about it (docs/FINDINGS.md). So a second sandboxed process, the
 // heartbeat, causes a numbered, harmless denial every few milliseconds for as
 // long as the run lasts. The first beat to arrive shows that the stream is
-// live, one of the last shows that everything before it has arrived, and a
-// missing number shows that reports were lost in between.
+// live, a beat from after the run shows that everything before it has arrived,
+// and a missing number shows that reports were lost in between. Reports arrive
+// in order: of 583,000 on a busy machine, none was more than 1 ms late.
 type collector struct {
 	tag       string
 	log       *exec.Cmd
 	heart     *exec.Cmd
 	heartIn   io.Closer
-	heartOut  *bytes.Buffer
-	closed    chan struct{}
+	sent      chan int      // how often it had beaten when its input closed, 0 if it died
+	closed    chan struct{} // the stream has ended
 	firstBeat chan struct{}
 
 	mu         sync.Mutex
@@ -39,33 +40,26 @@ type collector struct {
 	beats      map[int]bool
 	maxBeat    int
 	lossEvents int
-	lastReport time.Time
 }
 
-const (
-	beatPath = "/private/tmp/asbx-beat-"
-	// tailBeats are sent after the run, so that losing one of them does not
-	// matter.
-	tailBeats = 20
-	// quiet is how long the log must stay silent after a tail beat. Reports
-	// from different processors can arrive slightly out of order.
-	quiet = 150 * time.Millisecond
-)
+const beatPath = "/private/tmp/asbx-beat-"
 
-// heartScript beats until its standard input closes, then prints how often.
-const heartScript = `my ($prefix, $tail, $i, $in, $r) = (@ARGV, 0, "", "");
+// heartScript beats until its standard input closes, prints how often, and goes
+// on until it is killed, for at most half a minute.
+const heartScript = `my ($prefix, $i, $in, $r) = (@ARGV, 0, "", "");
+$| = 1;
 sub beat { $i++; open(my $f, ">", "$prefix$i") and close($f); }
 vec($in, 0, 1) = 1;
 while (1) { beat(); last if select($r = $in, undef, undef, 0.005); }
-for (1..$tail) { select(undef, undef, undef, 0.005); beat(); }
-print "$i\n";`
+print "$i\n";
+for (1..6000) { select(undef, undef, undef, 0.005); beat(); }`
 
 // ownGroup keeps Ctrl-C in the terminal away from the collector, which must
 // outlive the command to record its last operations.
 var ownGroup = &syscall.SysProcAttr{Setpgid: true}
 
 func startCollector(tag string) (_ *collector, err error) {
-	c := &collector{tag: tag, closed: make(chan struct{}), firstBeat: make(chan struct{}), beats: map[int]bool{}, heartOut: new(bytes.Buffer)}
+	c := &collector{tag: tag, closed: make(chan struct{}), firstBeat: make(chan struct{}), beats: map[int]bool{}, sent: make(chan int, 1)}
 	c.log = exec.Command("/usr/bin/log", "stream", "--style", "ndjson", "--predicate",
 		fmt.Sprintf(`sender == "Sandbox" AND eventMessage CONTAINS "%s"`, tag))
 	c.log.SysProcAttr = ownGroup
@@ -79,26 +73,33 @@ func startCollector(tag string) (_ *collector, err error) {
 	go c.read(out)
 
 	profile := fmt.Sprintf(`(version 1)(allow default)(deny file-write-create (regex "^%s%s-[0-9]*$") (with message "%s"))`, beatPath, tag, tag)
-	c.heart = exec.Command(sandboxExec, "-p", profile, "/usr/bin/perl", "-e", heartScript, beatPath+tag+"-", strconv.Itoa(tailBeats))
+	c.heart = exec.Command(sandboxExec, "-p", profile, "/usr/bin/perl", "-e", heartScript, beatPath+tag+"-")
 	c.heart.SysProcAttr = ownGroup
-	c.heart.Stdout = c.heartOut
-	if c.heartIn, err = c.heart.StdinPipe(); err == nil {
+	c.heartIn, err = c.heart.StdinPipe()
+	heartOut, err2 := c.heart.StdoutPipe()
+	if err = errors.Join(err, err2); err == nil {
 		err = c.heart.Start()
 	}
 	if err != nil {
 		c.stopLog()
 		return nil, fmt.Errorf("heartbeat: %w", err)
 	}
+	go func() {
+		n := 0
+		fmt.Fscanln(heartOut, &n)
+		c.sent <- n
+	}()
 	select {
 	case <-c.firstBeat:
 		return c, nil
 	case <-c.closed:
 		err = errors.New("log stream ended early")
+	case <-c.sent:
+		err = errors.New("the heartbeat ended early")
 	case <-time.After(20 * time.Second):
 		err = errors.New("the system log never became readable")
 	}
-	c.heartIn.Close()
-	c.heart.Wait()
+	c.stopHeart()
 	c.stopLog()
 	return nil, err
 }
@@ -141,7 +142,6 @@ func (c *collector) line(line []byte) {
 		return
 	}
 	c.agg.add(r)
-	c.lastReport = time.Now()
 }
 
 // collected is everything one run left in the log.
@@ -154,23 +154,17 @@ type collected struct {
 // finish waits for the last reports, stops the stream, and returns everything.
 func (c *collector) finish() collected {
 	c.heartIn.Close()
-	heartErr := c.heart.Wait()
-	sent, _ := strconv.Atoi(strings.TrimSpace(c.heartOut.String()))
-
-	arrived := false
-	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	sent := <-c.sent
+	arrived := func() bool {
 		c.mu.Lock()
-		arrived = sent > 0 && c.maxBeat > sent-tailBeats
-		still := time.Since(c.lastReport) >= quiet
-		c.mu.Unlock()
-		if arrived && still {
-			break
-		}
-		if sent == 0 {
-			break
-		}
+		defer c.mu.Unlock()
+		return c.maxBeat > sent
 	}
-	time.Sleep(quiet / 3) // the last tail beats
+	for deadline := time.Now().Add(30 * time.Second); sent > 0 && !arrived() && time.Now().Before(deadline); {
+		time.Sleep(2 * time.Millisecond)
+	}
+	confirmed := arrived()
+	c.stopHeart()
 	c.stopLog()
 
 	c.mu.Lock()
@@ -188,8 +182,8 @@ func (c *collector) finish() collected {
 	}
 	switch {
 	case sent == 0:
-		out.incomplete = fmt.Sprintf("the heartbeat stopped early (%v), so lost reports would go unnoticed", heartErr)
-	case !arrived:
+		out.incomplete = "the heartbeat stopped early, so lost reports would go unnoticed"
+	case !confirmed:
 		out.incomplete = "the end of the log was not confirmed"
 	case c.lossEvents > 0:
 		out.incomplete = fmt.Sprintf("the system log reported %d gaps", c.lossEvents)
@@ -197,6 +191,11 @@ func (c *collector) finish() collected {
 		out.incomplete = fmt.Sprintf("the kernel dropped log messages: %d of %d heartbeats lost", out.beatsLost, sent-first+1)
 	}
 	return out
+}
+
+func (c *collector) stopHeart() {
+	c.heart.Process.Kill()
+	c.heart.Wait()
 }
 
 func (c *collector) stopLog() {

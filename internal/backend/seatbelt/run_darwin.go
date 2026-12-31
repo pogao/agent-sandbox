@@ -2,6 +2,7 @@ package seatbelt
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -36,7 +37,6 @@ func (seatbelt) Available() error {
 }
 
 func (s seatbelt) Run(ctx context.Context, spec backend.Spec) (*backend.Result, error) {
-	begin := time.Now()
 	id := make([]byte, 8)
 	rand.Read(id)
 	opts := Options{Tag: "asbx-" + hex.EncodeToString(id), PlumbingPorts: spec.PlumbingPorts, BusyPorts: spec.BusyPorts, ReportAllows: spec.ReportAllows, Anonymous: spec.Anonymous}
@@ -63,10 +63,12 @@ func (s seatbelt) Run(ctx context.Context, spec backend.Spec) (*backend.Result, 
 
 	log, err := startCollector(opts.Tag)
 	if err != nil {
-		return nil, err
+		return nil, cmp.Or(s.Available(), err)
 	}
-	res := &backend.Result{Start: time.Now()}
-	res.Startup = res.Start.Sub(begin)
+	res := &backend.Result{OS: "macOS", Start: time.Now()}
+	if v, err := syscall.Sysctl("kern.osproductversion"); err == nil {
+		res.OS += " " + v
+	}
 	code, runErr := launch(ctx, spec, file.Name())
 	res.End = time.Now()
 	res.ExitCode = code

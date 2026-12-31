@@ -2,6 +2,7 @@ package policy
 
 import (
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/pogao/agent-sandbox/internal/event"
@@ -198,9 +199,15 @@ func (p *Policy) decideNet(e event.Event) Decision {
 	case strings.HasPrefix(e.Target, "direct:"):
 		d.Note = "a direct connection; only the proxy can reach other machines, so this client ignores the proxy settings"
 	case e.Busy:
-		d.Note = "another program was already using this port when the run started, so localhost:* does not cover it"
+		d.Note = "another program is using this port, so localhost:* does not cover it"
 	}
 	return d
+}
+
+// AnyLoopback reports whether the policy opens every port that the run opens
+// itself, so that the ports of other programs must be known.
+func (p *Policy) AnyLoopback() bool {
+	return slices.ContainsFunc(p.NetAllow, func(r Rule) bool { port, ok := r.Host.Loopback(); return ok && port == 0 })
 }
 
 // AllowRules lists the rules that grant something, in file order.

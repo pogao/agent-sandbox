@@ -43,7 +43,8 @@ type Header struct {
 	EnvWithheld []string `json:"env_withheld,omitempty"`
 
 	// PlumbingPorts are loopback ports of the run's own proxy and scripted
-	// model. BusyPorts were already in use when the run started.
+	// model. BusyPorts belonged to other programs: all that were in use when the
+	// run started, or, if no rule depends on that, those among the refused ones.
 	PlumbingPorts []int `json:"plumbing_ports,omitempty"`
 	BusyPorts     []int `json:"busy_ports,omitempty"`
 	// Anonymous says that the run hid the names of accounts and programs,

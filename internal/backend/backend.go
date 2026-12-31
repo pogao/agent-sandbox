@@ -54,11 +54,10 @@ type Spec struct {
 
 // Result is what a run did.
 type Result struct {
+	OS         string // name and version
 	ExitCode   int
 	Records    []event.Record
 	Start, End time.Time
-	// Startup is the delay before the command started.
-	Startup time.Duration
 	// Heartbeats were logged beside the run, and HeartbeatsLost never arrived.
 	// Their ratio estimates the share of Records that is missing.
 	Heartbeats, HeartbeatsLost int
