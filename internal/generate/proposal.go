@@ -106,21 +106,11 @@ func plural(n int, what string) string {
 // Add returns a copy of the document with the proposals as extra allow rules.
 func Add(doc *policy.Document, rules []Proposal) *policy.Document {
 	out := *doc
-	for _, l := range []*[]policy.Text{&out.Read, &out.Write, &out.NetAllow, &out.ExecAllow} {
-		*l = slices.Clip(*l)
+	for _, l := range out.Lists() {
+		*l.Texts = slices.Clip(*l.Texts)
 	}
 	for _, r := range rules {
-		text := policy.Text{Value: r.Pattern, Origin: policy.Origin{File: "proposal"}}
-		switch r.Section {
-		case "filesystem.read":
-			out.Read = append(out.Read, text)
-		case "filesystem.write":
-			out.Write = append(out.Write, text)
-		case "network.allow":
-			out.NetAllow = append(out.NetAllow, text)
-		case "exec.allow":
-			out.ExecAllow = append(out.ExecAllow, text)
-		}
+		out.Add(r.Section, policy.Text{Value: r.Pattern, Origin: policy.Origin{File: "proposal"}})
 	}
 	return &out
 }

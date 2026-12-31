@@ -92,6 +92,15 @@ func (d *Document) Lists() []List {
 	}
 }
 
+// Add appends an entry to the list of a section.
+func (d *Document) Add(section string, t Text) {
+	for _, l := range d.Lists() {
+		if l.Section == section {
+			*l.Texts = append(*l.Texts, t)
+		}
+	}
+}
+
 // parseDocument reads one policy file. Every unknown key, wrong type, and
 // misplaced value is an error with its position.
 func parseDocument(name string, data []byte) (*Document, error) {

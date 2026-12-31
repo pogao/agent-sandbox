@@ -182,7 +182,7 @@ func newLinter(p *policy.Policy) linter {
 		doc.HomeMode.Value = "throwaway"
 	}
 	for _, r := range p.Rules() {
-		add(doc, r)
+		doc.Add(r.Section, policy.Text{Value: r.Text, Origin: r.Origin})
 	}
 	// Every text was resolved before, and only the treatment of symlinks
 	// differs, so this fails only for a Policy that was not made by Resolve.
@@ -195,14 +195,6 @@ func newLinter(p *policy.Policy) linter {
 		l.homes = append(l.homes, q.Dirs.Home)
 	}
 	return l
-}
-
-func add(doc *policy.Document, r policy.Rule) {
-	for _, l := range doc.Lists() {
-		if l.Section == r.Section {
-			*l.Texts = append(*l.Texts, policy.Text{Value: r.Text, Origin: r.Origin})
-		}
-	}
 }
 
 // systemLinks undoes the aliases that every Mac has: three symlinks, and the
