@@ -17,7 +17,7 @@ func Describe(p *Policy) string {
 	if slices.ContainsFunc(p.Write, ofState) {
 		line("Package and build caches are private to this sandbox. Leave the variables alone that point to them, such as GOCACHE.")
 	}
-	line("Files you may read as well: %s", texts(ownRules(p.Read), "only system files"))
+	line("Files you may read as well: %s", texts(p.Read, "only system files"))
 	if deny := texts(p.Deny, ""); deny != "" {
 		line("Never accessible: %s", deny)
 	}
@@ -35,14 +35,10 @@ func Describe(p *Policy) string {
 	return b.String()
 }
 
-// ownRules drops rules that came from the base preset, which only describe the
-// operating system.
-func ownRules(rules []Rule) []Rule {
-	return slices.DeleteFunc(slices.Clone(rules), func(r Rule) bool { return r.Origin.File == "preset:base" })
-}
-
 func ofState(r Rule) bool { return strings.HasPrefix(r.Text, "${state}") }
 
+// texts lists rules as written, without those of the base preset, which only
+// describe the operating system.
 func texts(rules []Rule, none string) string {
 	var out []string
 	for _, r := range rules {
