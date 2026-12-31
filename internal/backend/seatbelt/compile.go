@@ -60,10 +60,10 @@ type profile struct {
 	rule string
 }
 
-func newProfile(o Options, reportAllows bool) *profile {
+func newProfile(o Options) *profile {
 	p := &profile{message: " (with message " + quote(o.Tag) + ")", rule: " (with message " + quote(o.Tag+"-rule") + ")"}
 	p.anonymous = o.Anonymous
-	if reportAllows {
+	if o.ReportAllows {
 		p.report = " (with report)" + p.message
 	}
 	p.WriteString("(version 1)\n")
@@ -84,7 +84,7 @@ func (p *profile) deny(ops, filter string) {
 // policy.Decide for everything the policy language can say; the conformance
 // suite checks that.
 func Compile(p *policy.Policy, o Options) string {
-	b := newProfile(o, o.ReportAllows)
+	b := newProfile(o)
 	b.WriteString("(deny default" + b.message + ")\n")
 
 	b.section("baseline")
@@ -273,9 +273,6 @@ var telltales = []string{"/Users", "/Volumes", "/Applications", "/Library/Applic
 // Telltale says whether --anonymous hides the listing of a directory.
 func Telltale(dir string) bool { return slices.Contains(telltales, dir) }
 
-// observeDevices may be written in observe mode besides AllowWrite.
-var observeDevices = []string{"/dev/**"}
-
 // launchOps start something outside the sandbox, or control it. Observe mode
 // allows almost everything, but a program started by launchd or another app
 // would run unobserved and unguarded.
@@ -293,7 +290,8 @@ var tempServices = []string{"com.apple.bsd.dirhelper", "com.apple.system.opendir
 // CompileObserve builds the permissive, reporting, but guarded profile of
 // observe mode. The policy supplies only the floor and the pinned paths.
 func CompileObserve(p *policy.Policy, o ObserveOptions) (string, error) {
-	b := newProfile(o.Options, true)
+	o.ReportAllows = true
+	b := newProfile(o.Options)
 	b.WriteString("(allow default" + b.report + ")\n")
 	quietBaseline(&b.Builder)
 
@@ -306,13 +304,7 @@ func CompileObserve(p *policy.Policy, o ObserveOptions) (string, error) {
 		}
 		b.allow(writeOps, pathFilters(pat))
 	}
-	for _, dev := range observeDevices {
-		pat, err := glob.Parse(dev)
-		if err != nil {
-			return "", err
-		}
-		b.allow(writeOps, pathFilters(pat))
-	}
+	b.allow(writeOps, `(subpath "/dev")`)
 
 	b.section("network only through the proxy, loopback only to ports the run opened")
 	fmt.Fprintf(b, "(deny network*%s)\n", b.message)
