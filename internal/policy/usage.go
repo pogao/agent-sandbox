@@ -42,7 +42,7 @@ func (u *Use) Add(p *Policy, events []event.Event) {
 			if leads {
 				_, leads = firstPath(ways[i], target)
 			}
-			if leads || r.Grants(e) {
+			if leads || r.Grants(e, target) {
 				by = append(by, i)
 			}
 		}

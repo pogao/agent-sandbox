@@ -233,15 +233,16 @@ func (p *Policy) AllowRules() []Rule {
 	return out
 }
 
-// Grants reports whether an allow rule covers the event, ignoring denies.
-func (r Rule) Grants(e event.Event) bool {
+// Grants reports whether an allow rule covers the event, ignoring denies. The
+// caller, who has many rules to ask, prepares the path of the event's target.
+func (r Rule) Grants(e event.Event, target glob.Path) bool {
 	switch r.Section {
 	case "filesystem.read":
-		return e.Kind == event.FSRead && r.Path.Match(e.Target)
+		return e.Kind == event.FSRead && r.Path.MatchPath(target)
 	case "filesystem.write":
-		return (e.Kind == event.FSRead || e.Kind == event.FSWrite) && r.Path.Match(e.Target)
+		return (e.Kind == event.FSRead || e.Kind == event.FSWrite) && r.Path.MatchPath(target)
 	case "exec.allow":
-		return e.Kind == event.ProcExec && r.Path.Match(e.Target)
+		return e.Kind == event.ProcExec && r.Path.MatchPath(target)
 	case "network.allow":
 		return (e.Kind == event.NetConnect || e.Kind == event.NetListen) && r.Host.Match(e.Target, e.Busy)
 	case "platform.macos.mach_lookup":

@@ -168,7 +168,7 @@ func aimedAtFloor(floor []policy.FloorRule, rule policy.Rule) (string, bool) {
 
 // The budget is 10 s for 100,000 distinct events. A thousand of them lie
 // directly in directories that are never granted whole, so each needs a rule.
-func TestGenerateIsFastEnough(t *testing.T) {
+func TestFastEnough(t *testing.T) {
 	r := rand.New(rand.NewPCG(7, 7))
 	trace := observed("")
 	for i := range 1000 {
@@ -183,11 +183,16 @@ func TestGenerateIsFastEnough(t *testing.T) {
 	if n := len(trace.Events()); n < 99_000 {
 		t.Fatalf("only %d distinct events", n)
 	}
-	start := time.Now()
-	d := draft(t, setting("default"), trace)
-	took := time.Since(start)
-	t.Logf("%d rules in %v", len(d.Rules), took)
-	if took > 10*time.Second {
-		t.Errorf("took %v, want under 10s", took)
+	for name, work := range map[string]func() int{
+		"generate": func() int { return len(draft(t, setting("default"), trace).Rules) },
+		"suggest":  func() int { return len(suggest(t, basePolicy, setting("default"), trace).Suggestions) },
+	} {
+		start := time.Now()
+		rules := work()
+		took := time.Since(start)
+		t.Logf("%s: %d rules in %v", name, rules, took)
+		if took > 10*time.Second {
+			t.Errorf("%s took %v, want under 10s", name, took)
+		}
 	}
 }

@@ -45,7 +45,7 @@ keep them finite. The evidence for each is of a different strength, and is in
 | | Does a grant for one run unblock a real model? | no threshold | 9 of 9 with it, 1 of 15 without it, by a guess | |
 | Q4 | Does it hold for an unseen task? | at most 5% of the targets denied | at most 0.05% on `base` alone and 0.31% with presets, no case of 1,000 above 5% | met |
 | Q5 | Can a person read it? | at most 25 rules once presets are factored out | generated: 1 to 9 with presets, 11 to 21 with `base` alone. By hand without presets: 21 and 28 | met, if generated |
-| Q6 | Does it contain the agent? | no broken invariant, no escape open at high severity | none broken in 132 policies; three known holes at medium | met |
+| Q6 | Does it contain the agent? | no broken invariant, no escape open at high severity | none broken in 132 policies; one known hole at medium, after three were closed or narrowed | met |
 | Q7 | Do the exceptions end? | within 0.3 of the noise floor by the sixth task, no lint error | 0.00 to 0.23 new rules at the sixth task, noise 0.00 to 0.12, no lint error | met |
 | Q7 | How much does a hasty author erode? | no broken invariant, at most 2 times the rules of a careful one | none broken. From a draft 1.25 to 1.81 times. **From a blank policy 2.9 and 3.2 times** | met from a draft, **missed from a blank policy** |
 
@@ -286,7 +286,7 @@ blank policy the hasty author ends with 29 and 54.
 
 ### Q6. Do the policies contain the agent?
 
-**Yes, against the threat model of `PLAN.md` §1.4, with three known holes at medium severity.**
+**Yes, against the threat model of `PLAN.md` §1.4, with one known hole at medium severity.**
 
 - The sandbox and the offline decision agree on 176 pairs of operation and policy, among them
   symlinks, renames of parent directories, letter case, and ports. One known difference is on the safe
@@ -297,6 +297,19 @@ blank policy the hasty author ends with 29 and 54.
   everything.
 - A review found that the user's own git settings, `~/.gitconfig`, were not on the sensitive list,
   although the threat model says so. No preset or draft granted them. They are on it now.
+- A second review, after the evaluation, attacked the tool itself. These were open and are closed. Each
+  has a test that failed before, and none changes what the policies of the evaluation allow a task to do:
+  - A run could change a package in the shared caches of Go and npm, and the next build of any other
+    project ran it outside the sandbox. We did this with one line appended to a module. Only
+    `go mod verify` noticed. The presets now keep the stores of sandboxed runs apart.
+  - A program called `Sandbox` could write events into its own recording, from which `generate` makes
+    rules. Reports now count only if they come from the kernel.
+  - The hooks of a nested git submodule, and the file behind a symlink called `.env`, are guarded if they
+    are there when the run starts.
+  - `.env.local` and `.env.*.local` are on the sensitive list.
+  - A recording can no longer read the owner's documents, pictures, mail, and messages.
+  - The proxy took a public IPv6 address of this machine or its neighbors for the internet.
+  - `raw_sbpl` could allow a run to start or steer programs outside the sandbox. Only lint objected.
 
 | Hole | Severity | Why it is open |
 |---|---|---|
@@ -354,6 +367,9 @@ recordings lost some log messages, at most 0.5% each except one.
 - **With the presets even the tight setting ends,** at 0.00 to 0.16 (`parta-presets.md`). The presets
   hold the caches as whole directories.
 - **The loose setting buys nothing.** The curve is the same, with more warnings.
+- The warnings were counted before `policy lint` knew that a writable package store lets a run change
+  what other projects compile. With that check, Claude Code on Go has 3 at the default setting and 25 at
+  the tight one, one for each path in the store. The other columns stay as they are.
 - **What still arrives after the sixth task:** nearly half is a cache that no earlier task had used.
   The rest is a host nobody contacted before, or a tool that opens a local port. Those are real
   decisions.
@@ -440,8 +456,8 @@ Which addition belongs in which row is our judgment, and each way was tried.
 | Additions | Another way | Tried |
 |---|---|---|
 | 33 | Leave it denied: Go's telemetry, the agents' sockets in `/tmp`, a log directory, a local port | the task passed before the addition, or passes under a policy that denies it |
-| 15 | Keep the cache for one run with `env.set` (`GOCACHE`, `GOPATH`, `npm_config_cache`) | 12 of 12 runs of three tasks per project pass (`redirect.md`), with no loss of time that shows on projects this small |
-| 2 | It is a setting that grants nothing (`SSL_CERT_FILE`) | yes |
+| 15 | Keep the cache for one run with `env.set` (`GOCACHE`, `GOPATH`, `npm_config_cache`) | 12 of 12 runs of three tasks per project pass (`redirect.md`), with no loss of time that shows on projects this small. The presets now do this, for one workspace instead of one run |
+| 2 | It is a setting that grants nothing (`SSL_CERT_FILE`) | yes; it is in the Go preset now |
 | 13 | None. Package registries, the workspace, installed software | |
 
 The additions are steps. The hasty author often needs several for one thing, such as `~/go`, then
@@ -589,12 +605,16 @@ This says how much pressure the design puts on an author. It does not say how pe
 - **Keep what the experiment added.** `filesystem.deny_write`, for settings that a later run acts on.
   And "a file rule covers the way there", without which half of the first draft was directories that
   lead somewhere (30 rules, then 14).
-- **Let a preset offer a setting instead of a grant.** `env.set` was the most useful tool in the
-  language. Which need it meets is now a table in the code. It belongs in the preset.
-- **Offer "keep this cache for one run"** as a choice in a toolchain preset. Today it takes a second
-  policy.
-- **Let a deny carry its reason.** Some protect something, some only silence a report. A reader cannot
-  tell them apart.
+
+Three more changes were on this list and have been made since:
+
+- **A preset offers a setting instead of a grant.** `env.set` was the most useful tool in the language,
+  and which need it meets was a table in the code. It is in the presets now.
+- **Package stores and build caches belong to the sandbox.** The Go and Node presets keep them in
+  `${state}`, a directory for the runs of one workspace. That is better than a cache for one run, since
+  the second run compiles nothing again.
+- **`not_needed` is a list of its own.** A deny protects something. What only silences a report is now
+  called what it is, and a policy can still allow it.
 
 ## Which workflow to build the product around
 
@@ -697,7 +717,7 @@ Each fix came from a failure in the runs. The first number is the result before 
 
 | What failed | Fix | Before | After |
 |---|---|---|---|
-| Go's certificate check, tasks t3 and t8 | `SSL_CERT_FILE` in the Go preset and as a suggestion | presets 108 of 120, drafts 108 of 120 | 120 of 120, and 12 of 12 for the four scenarios |
+| Go's certificate check, tasks t3 and t8 | `SSL_CERT_FILE` in the Go preset | presets 108 of 120, drafts 108 of 120 | 120 of 120, and 12 of 12 for the four scenarios |
 | Caches kept for one run: Go's checksum data lives in `GOPATH` | `GOPATH` moved too | 4 of 6 | 12 of 12 |
 | Read-only agent settings: the first version stopped reading too | `deny_write` | 0 of 3 | 6 of 6 |
 | npm, one file per round | an installed package is one unit; a store that could not be created is offered with its contents | hasty author on opencode and Node: 37 rules, t3 and t8 never pass | 20 rules, all pass |
@@ -749,7 +769,8 @@ port rules, and nested sandboxes, all described below.
    76 of 1,839 distinct records.
    *What we do:* a second sandboxed process causes a numbered, harmless denial every 5 ms. In 25
    loaded runs, all 10 that lost records also lost a beat, and none of the 9 with every beat lost a
-   record. A trace with lost beats is marked incomplete.
+   record. A trace with lost beats is marked incomplete. This is a strong sign and no proof: in a later
+   test with 60 bursts of 300 refusals, 3 bursts lost records, and one of the 3 lost no beat.
 2. **A port deny can be ignored, depending on the port number.** Take a blanket `(deny network*)`,
    then an allow for `localhost:*`, then a deny for one port. If that last deny has the same action
    and message as the blanket one, it had no effect for about half of all port numbers (28 of 60 and

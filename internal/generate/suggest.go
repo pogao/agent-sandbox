@@ -172,8 +172,12 @@ func (s *study) again(p Proposal, t Thresholds) []Proposal {
 		var reads []*access
 		writes := slices.DeleteFunc(slices.Clone(p.from), func(a *access) bool { return a.Kind != event.FSWrite })
 		out = other.files(p.Section, t, writes)
+		if len(out) > maxExact {
+			return nil // too long to offer already
+		}
+		granted := s.granting(out...)
 		for _, a := range p.from {
-			if a.Kind == event.FSRead && !slices.ContainsFunc(out, func(r Proposal) bool { return s.grants(r, a) }) {
+			if a.Kind == event.FSRead && !granted(a) {
 				reads = append(reads, a)
 			}
 		}
@@ -205,13 +209,25 @@ func (s *study) contents(p Proposal, need []*access) (Proposal, bool) {
 }
 
 func (s *study) granted(p Proposal, need []*access) []*access {
-	var out []*access
-	for _, a := range need {
-		if s.grants(p, a) {
-			out = append(out, a)
+	granted := s.granting(p)
+	return slices.DeleteFunc(slices.Clone(need), func(a *access) bool { return !granted(a) })
+}
+
+// granting resolves proposals once for each run, and then says of any event
+// whether one of them allows it.
+func (s *study) granting(proposals ...Proposal) func(*access) bool {
+	rules := make([][]policy.Rule, len(s.runs))
+	for run := range rules {
+		for _, p := range proposals {
+			if r, ok := s.rule(p, run); ok {
+				rules[run] = append(rules[run], r)
+			}
 		}
 	}
-	return out
+	return func(a *access) bool {
+		target := glob.NewPath(a.Target)
+		return slices.ContainsFunc(rules[a.run], func(r policy.Rule) bool { return r.Grants(a.Event, target) })
+	}
 }
 
 // wider offers the next larger thing that still has a meaning: the directory
@@ -279,11 +295,6 @@ func (s *study) rule(p Proposal, run int) (policy.Rule, bool) {
 	pat, err := glob.Under(base, rest)
 	r.Path = pat
 	return r, ok && err == nil
-}
-
-func (s *study) grants(p Proposal, a *access) bool {
-	r, ok := s.rule(p, a.run)
-	return ok && r.Grants(a.Event)
 }
 
 // widens finds the rules of the policy that an option goes beyond: those it
