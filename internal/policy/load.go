@@ -20,7 +20,7 @@ type Loader struct {
 // add rules or replace single-valued settings. A deny always survives, because
 // Decide lets deny beat allow whatever the order.
 func (l Loader) Load(file string, overlays ...string) (*Document, error) {
-	m := merger{loader: l, state: map[string]loadState{}, docs: map[string]*Document{}, doc: &Document{}}
+	m := merger{loader: l, docs: map[string]*Document{}, doc: &Document{}}
 	for _, f := range append([]string{file}, overlays...) {
 		abs, err := filepath.Abs(f)
 		if err != nil {
@@ -44,7 +44,7 @@ func (l Loader) Load(file string, overlays ...string) (*Document, error) {
 
 // LoadPresets merges presets by name, without any policy file.
 func (l Loader) LoadPresets(names ...string) (*Document, error) {
-	m := merger{loader: l, state: map[string]loadState{}, docs: map[string]*Document{}, doc: &Document{}}
+	m := merger{loader: l, docs: map[string]*Document{}, doc: &Document{}}
 	for _, n := range names {
 		if err := m.addPreset(Text{Value: n}); err != nil {
 			return nil, err
@@ -53,17 +53,9 @@ func (l Loader) LoadPresets(names ...string) (*Document, error) {
 	return m.doc, nil
 }
 
-type loadState int
-
-const (
-	loading loadState = iota + 1
-	loaded
-)
-
 type merger struct {
 	loader Loader
-	state  map[string]loadState
-	docs   map[string]*Document
+	docs   map[string]*Document // the files and presets seen; nil while one is loading
 	doc    *Document
 }
 
@@ -114,13 +106,12 @@ func (m *merger) addPreset(name Text) error {
 }
 
 func (m *merger) add(key string, from Origin, load func() (*Document, error), extend func(Text) error) error {
-	switch m.state[key] {
-	case loading:
-		return positioned(from, "extends forms a loop")
-	case loaded:
+	if done, seen := m.docs[key]; done != nil {
 		return nil
+	} else if seen {
+		return positioned(from, "extends forms a loop")
 	}
-	m.state[key] = loading
+	m.docs[key] = nil
 	doc, err := load()
 	if err != nil {
 		return err
@@ -130,7 +121,6 @@ func (m *merger) add(key string, from Origin, load func() (*Document, error), ex
 			return err
 		}
 	}
-	m.state[key] = loaded
 	m.docs[key] = doc
 	m.doc.merge(doc, strings.HasPrefix(key, "file "))
 	return nil
