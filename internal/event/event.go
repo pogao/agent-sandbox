@@ -84,6 +84,15 @@ type Event struct {
 	Count   int
 }
 
+// Key is what tells the events of a trace apart.
+type Key struct {
+	Kind    Kind
+	Target  string
+	Verdict Verdict
+}
+
+func (e Event) Key() Key { return Key{e.Kind, e.Target, e.Verdict} }
+
 // kinds maps raw operation names to event kinds. Names ending in "*" are the
 // kernel's own generic names, not patterns.
 var kinds = map[string]Kind{
@@ -124,8 +133,7 @@ func KindOf(rawOp string) Kind {
 	return Platform
 }
 
-// Events derives the events of a trace, merged by kind, target, and verdict,
-// in first-seen order.
+// Events derives the events of a trace, one for each key, in first-seen order.
 func (t *Trace) Events() []Event {
 	listened := map[int]bool{}
 	for _, r := range t.Records {
@@ -136,17 +144,11 @@ func (t *Trace) Events() []Event {
 		}
 	}
 
-	type key struct {
-		kind    Kind
-		target  string
-		verdict Verdict
-	}
-	at := map[key]int{}
+	at := map[Key]int{}
 	var out []Event
 	for _, r := range t.Records {
 		e := t.derive(r, listened)
-		k := key{e.Kind, e.Target, e.Verdict}
-		if i, ok := at[k]; ok {
+		if i, ok := at[e.Key()]; ok {
 			out[i].Count += e.Count
 			switch e.RawOp {
 			case OpUnlink, OpProxyPaid, OpProxyLocal: // these decide more than the target does
@@ -158,7 +160,7 @@ func (t *Trace) Events() []Event {
 			}
 			continue
 		}
-		at[k] = len(out)
+		at[e.Key()] = len(out)
 		out = append(out, e)
 	}
 	return out

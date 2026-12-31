@@ -19,7 +19,7 @@ const wide = 40
 // search into needs.
 type Search struct {
 	Programs []string // those that searched
-	only     map[eventKey]bool
+	only     map[event.Key]bool
 }
 
 type process struct {
@@ -32,7 +32,7 @@ type process struct {
 // a later process of the same name read counts for the search.
 func SearchOf(t *event.Trace) Search {
 	places := areasRead(t, variables(policy.DirsOf(t)))
-	s := Search{only: map[eventKey]bool{}}
+	s := Search{only: map[event.Key]bool{}}
 	searched := func(r event.Record) bool { return len(places[process{r.Proc, r.PID}]) >= wide }
 	for p, in := range places {
 		if len(in) >= wide && !slices.Contains(s.Programs, p.name) {
@@ -48,10 +48,10 @@ func SearchOf(t *event.Trace) Search {
 		return (&event.Trace{Header: t.Header, Records: records}).Events()
 	}
 	for _, e := range part(true) {
-		s.only[eventKey{e.Kind, e.Target, e.Verdict}] = e.Kind == event.FSRead
+		s.only[e.Key()] = e.Kind == event.FSRead
 	}
 	for _, e := range part(false) {
-		delete(s.only, eventKey{e.Kind, e.Target, e.Verdict})
+		delete(s.only, e.Key())
 	}
 	return s
 }
@@ -77,7 +77,7 @@ func areasRead(t *event.Trace, vars []variable) map[process]map[string]bool {
 }
 
 // Only reports a read that nothing but searches made.
-func (s Search) Only(e event.Event) bool { return s.only[eventKey{e.Kind, e.Target, e.Verdict}] }
+func (s Search) Only(e event.Event) bool { return s.only[e.Key()] }
 
 // area is the part of the disk that one rule could open for a path: the first
 // directory that may be granted whole, or the file, if there is none. Names that

@@ -125,8 +125,7 @@ func (s *study) accesses() []*access {
 		r := &s.runs[i]
 		procs, dirs := processes(r.Trace), directories(r.Trace)
 		for _, e := range r.Events() {
-			k := eventKey{e.Kind, e.Target, e.Verdict}
-			a := &access{Event: e, run: i, procs: procs[k], dir: dirs[k]}
+			a := &access{Event: e, run: i, procs: procs[e.Key()], dir: dirs[e.Key()]}
 			switch e.Kind {
 			case event.FSRead, event.FSWrite, event.ProcExec:
 				a.at = locate(r.vars, e.Target)
@@ -144,28 +143,21 @@ func (s *study) accesses() []*access {
 	return out
 }
 
-type eventKey struct {
-	kind    event.Kind
-	target  string
-	verdict event.Verdict
-}
-
 // processes lists every process behind an event. Trace.Events keeps only the
 // first one.
-func processes(t *event.Trace) map[eventKey][]string {
+func processes(t *event.Trace) map[event.Key][]string {
 	byProc := map[string][]event.Record{}
 	for _, r := range t.Records {
 		byProc[r.Proc] = append(byProc[r.Proc], r)
 	}
-	out := map[eventKey][]string{}
+	out := map[event.Key][]string{}
 	if len(byProc) < 2 {
 		return out
 	}
 	for proc, records := range byProc {
 		part := event.Trace{Header: t.Header, Records: records}
 		for _, e := range part.Events() {
-			k := eventKey{e.Kind, e.Target, e.Verdict}
-			out[k] = append(out[k], proc)
+			out[e.Key()] = append(out[e.Key()], proc)
 		}
 	}
 	return out
@@ -176,13 +168,13 @@ var listers = []string{"du", "fd", "find", "ls", "mkdir", "tree"}
 
 // directories finds the events that were about a directory. The attributes that
 // ls -l@ reads can be those of a file.
-func directories(t *event.Trace) map[eventKey]bool {
+func directories(t *event.Trace) map[event.Key]bool {
 	records := slices.DeleteFunc(slices.Clone(t.Records), func(r event.Record) bool {
 		return !slices.Contains(listers, r.Proc) || r.RawOp == "file-read-xattr"
 	})
-	out := map[eventKey]bool{}
+	out := map[event.Key]bool{}
 	for _, e := range (&event.Trace{Header: t.Header, Records: records}).Events() {
-		out[eventKey{e.Kind, e.Target, e.Verdict}] = true
+		out[e.Key()] = true
 	}
 	return out
 }
