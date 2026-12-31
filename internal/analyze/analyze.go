@@ -137,7 +137,7 @@ func (b *Bench) Shape(rules []Rule, like Recording) (Shape, error) {
 }
 
 func resolve(doc *policy.Document, t *event.Trace) (*policy.Policy, error) {
-	return policy.Resolver{Dirs: policy.Dirs{Home: t.Home, RealHome: t.RealHome, Workspace: t.Workspace, Tmp: t.Tmp}, Canon: policy.Canon}.Resolve(doc)
+	return policy.Resolver{Dirs: policy.DirsOf(t), Canon: policy.Canon}.Resolve(doc)
 }
 
 // Miss counts what a policy would have denied of what a run did.

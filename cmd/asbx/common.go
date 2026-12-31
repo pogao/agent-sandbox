@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/pogao/agent-sandbox/internal/event"
 	"github.com/pogao/agent-sandbox/internal/policy"
 	"github.com/pogao/agent-sandbox/presets"
 )
@@ -82,10 +81,6 @@ func currentDirs(workspace string) (policy.Dirs, error) {
 		return policy.Dirs{}, err
 	}
 	return policy.Dirs{Home: home, RealHome: real, Workspace: canon(ws), Tmp: canon(os.TempDir())}, nil
-}
-
-func traceDirs(t *event.Trace) policy.Dirs {
-	return policy.Dirs{Home: t.Home, RealHome: t.RealHome, Workspace: t.Workspace, Tmp: t.Tmp}
 }
 
 func loadDocument(file string, overlays ...string) (*policy.Document, error) {

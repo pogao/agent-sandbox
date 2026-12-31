@@ -98,7 +98,7 @@ func fitting(in []generate.Input) ([]generate.Fit, error) {
 	}
 	var runs []generate.Judged
 	for _, t := range in {
-		p, err := resolve(base, traceDirs(t.Trace))
+		p, err := resolve(base, policy.DirsOf(t.Trace))
 		if err != nil {
 			return nil, err
 		}

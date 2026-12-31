@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/pogao/agent-sandbox/internal/event"
 	"github.com/pogao/agent-sandbox/internal/policy/glob"
 )
 
@@ -24,6 +25,11 @@ type Dirs struct {
 	RealHome  string
 	Workspace string
 	Tmp       string
+}
+
+// DirsOf returns the directories that a recorded run had.
+func DirsOf(t *event.Trace) Dirs {
+	return Dirs{Home: t.Home, RealHome: t.RealHome, Workspace: t.Workspace, Tmp: t.Tmp}
 }
 
 // State is ${state}, a directory for the caches of the workspace's sandboxed

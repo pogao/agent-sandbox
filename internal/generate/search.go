@@ -31,7 +31,7 @@ type process struct {
 // with a given name for what several of them read, so a file that a search and
 // a later process of the same name read counts for the search.
 func SearchOf(t *event.Trace) Search {
-	places := areasRead(t, variables(policy.Dirs{Home: t.Home, RealHome: t.RealHome, Workspace: t.Workspace, Tmp: t.Tmp}))
+	places := areasRead(t, variables(policy.DirsOf(t)))
 	s := Search{only: map[eventKey]bool{}}
 	searched := func(r event.Record) bool { return len(places[process{r.Proc, r.PID}]) >= wide }
 	for p, in := range places {
@@ -101,7 +101,7 @@ func (p place) area() string {
 // Areas lists where paths of a run lie, each area once. Those in the home come
 // first, because a task is more likely to need them.
 func Areas(t *event.Trace, paths []string) []string {
-	vars := variables(policy.Dirs{Home: t.Home, RealHome: t.RealHome, Workspace: t.Workspace, Tmp: t.Tmp})
+	vars := variables(policy.DirsOf(t))
 	names := map[string]bool{}
 	for _, path := range paths {
 		names[locate(vars, path).area()] = true

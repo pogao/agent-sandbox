@@ -34,7 +34,7 @@ func policyUsage(args []string) error {
 		if err != nil {
 			return err
 		}
-		p, err := resolve(doc, traceDirs(t))
+		p, err := resolve(doc, policy.DirsOf(t))
 		if err != nil {
 			return err
 		}

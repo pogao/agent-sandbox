@@ -91,7 +91,7 @@ type study struct {
 func newStudy(in []Input, o Options) *study {
 	s := &study{Options: o, ceilings: map[string]bool{}, unstable: map[string]bool{}}
 	for _, t := range in {
-		d := policy.Dirs{Home: t.Home, RealHome: t.RealHome, Workspace: t.Workspace, Tmp: t.Tmp}
+		d := policy.DirsOf(t.Trace)
 		r := run{Input: t, dirs: d, vars: variables(d), listened: map[string]bool{}, search: SearchOf(t.Trace)}
 		for _, e := range t.Events() {
 			if e.Kind == event.NetListen {

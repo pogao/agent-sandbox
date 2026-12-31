@@ -40,7 +40,7 @@ func TestBreadth(t *testing.T) {
 			continue
 		}
 		runs++
-		vars := variables(policy.Dirs{Home: trace.Home, RealHome: trace.RealHome, Workspace: trace.Workspace, Tmp: trace.Tmp})
+		vars := variables(policy.DirsOf(trace))
 		for p, areas := range areasRead(trace, vars) {
 			readers = append(readers, reader{len(areas), p.name, strings.TrimPrefix(filepath.Dir(f), dir)})
 		}

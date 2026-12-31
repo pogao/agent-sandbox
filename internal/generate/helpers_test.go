@@ -138,7 +138,7 @@ func noteItems(notes []Note, title string) []string {
 
 func resolved(t testing.TB, text string, trace *event.Trace) *policy.Policy {
 	t.Helper()
-	p, err := policy.Resolver{Dirs: policy.Dirs{Home: trace.Home, RealHome: trace.RealHome, Workspace: trace.Workspace, Tmp: trace.Tmp}}.Resolve(document(t, text))
+	p, err := policy.Resolver{Dirs: policy.DirsOf(trace)}.Resolve(document(t, text))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/pogao/agent-sandbox/internal/event"
 	"github.com/pogao/agent-sandbox/internal/generate"
+	"github.com/pogao/agent-sandbox/internal/policy"
 )
 
 const suggestUsage = "policy suggest --policy FILE [--overlay FILE]... [--pick narrow|general] [--setting tight|default|loose] [--siblings N] [--subdomains N] [--state-dirs=BOOL] TRACE..."
@@ -45,7 +46,7 @@ func policySuggest(args []string) error {
 		return err
 	}
 	for _, t := range in {
-		p, err := resolve(doc, traceDirs(t.Trace))
+		p, err := resolve(doc, policy.DirsOf(t.Trace))
 		if err != nil {
 			return err
 		}
