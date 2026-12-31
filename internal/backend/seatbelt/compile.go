@@ -278,10 +278,6 @@ func Telltale(dir string) bool { return slices.Contains(telltales, dir) }
 // would run unobserved and unguarded.
 const launchOps = "lsopen appleevent-send job-creation"
 
-// credentialServices give access to the login keychain, which holds real
-// tokens that some command-line tools can read without a prompt.
-var credentialServices = []string{"com.apple.SecurityServer", "com.apple.securityd.xpc"}
-
 // tempServices tell a program where the account keeps its temporary files.
 // Apple's mktemp prefers that place to TMPDIR, and observe mode refuses to write
 // there. Without an answer it uses TMPDIR, as it does under a policy.
@@ -317,7 +313,7 @@ func CompileObserve(p *policy.Policy, o ObserveOptions) (string, error) {
 	b.section("nothing may start or control programs outside the sandbox")
 	fmt.Fprintf(b, "(deny %s%s)\n", launchOps, b.message)
 	fmt.Fprintf(b, "(deny signal%s)\n(allow signal (target same-sandbox))\n", b.message)
-	for _, name := range credentialServices {
+	for _, name := range policy.KeychainServices {
 		b.deny("mach-lookup", "(global-name "+quote(name)+")")
 	}
 

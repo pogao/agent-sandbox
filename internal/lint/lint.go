@@ -275,11 +275,8 @@ func isLocalNetwork(a netip.Addr) bool {
 	return a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsMulticast()
 }
 
-// keychainServices hand out keychain items, some of them without a prompt.
-var keychainServices = []string{"com.apple.SecurityServer", "com.apple.securityd.xpc"}
-
 func machFinding(r policy.Rule) Finding {
-	if slices.Contains(keychainServices, r.Text) {
+	if slices.Contains(policy.KeychainServices, r.Text) {
 		return finding(Warning, Platform, r,
 			"opens the login keychain, where other programs keep their tokens. Pass the one token the task needs with env.pass, or do this step outside the sandbox.")
 	}

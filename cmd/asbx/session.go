@@ -207,6 +207,7 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 		AllowWrite: s.writable(), DenyRead: denyRead, PlumbingPorts: ports, BusyPorts: s.busy, ReportAllows: reportAllows, Anonymous: s.anonymous,
 		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
 	})
+	reportPaid(proxy)
 	if err != nil {
 		return nil, err
 	}
@@ -227,11 +228,7 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 		},
 		Records: append(res.Records, proxy.Records()...),
 	}
-	if err := t.WriteFile(s.tracePath()); err != nil {
-		return nil, err
-	}
-	reportPaid(proxy)
-	return t, nil
+	return t, t.WriteFile(s.tracePath())
 }
 
 func (s *session) tracePath() string { return filepath.Join(s.out, "trace.jsonl") }

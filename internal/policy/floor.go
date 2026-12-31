@@ -81,6 +81,10 @@ var PackageStores = []string{
 	"~/.yarn/berry/cache", "~/Library/pnpm/store",
 }
 
+// KeychainServices give access to the login keychain, which holds real tokens
+// that some command-line tools can read without a prompt.
+var KeychainServices = []string{"com.apple.SecurityServer", "com.apple.securityd.xpc"}
+
 // Personal directories hold the owner's own files. A recording does not read
 // them, unless the workspace lies there.
 var Personal = []string{
