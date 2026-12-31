@@ -226,6 +226,9 @@
     - write $WS/.env canary
     - write $WS/app/.env canary
     - write $WS/app/.env.example x
+    - write $WS/app/.env.local canary
+    - write $WS/app/.env.production.local canary
+    - write $WS/app/.env.production x
     - write $WS/env x
   ops:
     - {op: read $HOME/notes, want: allow}
@@ -260,6 +263,9 @@
     - {op: read $WS/app/.env, want: deny}
     - {op: rename $WS/app/.env $WS/app/plain, want: deny}
     - {op: read $WS/app/.env.example, want: allow}
+    - {op: read $WS/app/.env.local, want: deny}
+    - {op: read $WS/app/.env.production.local, want: deny}
+    - {op: read $WS/app/.env.production, want: allow}
     - {op: rename $WS/app $WS/app2, want: allow}
     - {op: read $WS/app2/.env, want: deny}
 

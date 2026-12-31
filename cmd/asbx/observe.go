@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/pogao/agent-sandbox/internal/backend"
 	"github.com/pogao/agent-sandbox/internal/event"
@@ -29,11 +30,7 @@ func observe(args []string) error {
 	if err != nil {
 		return err
 	}
-	var denyRead []string
-	if s.dirs.Home != s.dirs.RealHome {
-		denyRead = []string{s.dirs.RealHome}
-	}
-	t, proxy, err := s.execute(backend.Observe, p, parentEnv(), netproxy.Config{}, denyRead, true, "")
+	t, proxy, err := s.execute(backend.Observe, p, parentEnv(), netproxy.Config{}, private(s.dirs), true, "")
 	if err != nil {
 		return err
 	}
@@ -52,4 +49,17 @@ func observe(args []string) error {
 		return exitCode(t.ExitCode)
 	}
 	return nil
+}
+
+// private lists what a recording may not read: the owner's own files or, for a
+// run with another home, all of the real one. The workspace stays readable.
+func private(d policy.Dirs) []string {
+	if d.Home != d.RealHome {
+		return []string{d.RealHome}
+	}
+	var out []string
+	for _, dir := range policy.Personal {
+		out = append(out, d.RealHome+strings.TrimPrefix(dir, "~"))
+	}
+	return out
 }

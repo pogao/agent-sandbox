@@ -115,15 +115,17 @@ func TestReviewDanglingSymlinkIsResolved(t *testing.T) {
 
 // A known gap (docs/policy-reference.md). The floor entry /**/.env matches a
 // name, but the kernel reports resolved paths, so a .env that is a symlink is
-// never seen under that name. No rule about names can close this.
+// never seen under that name. A run looks for such links when it starts, but only
+// in the workspace and one level below.
 func TestKnownGapSymlinkedEnvFileIsReadable(t *testing.T) {
 	s := newSandbox(t)
 	ws := s.dirs.Workspace
 	s.write(ws+"/shared/dev-secrets", "TOKEN=x")
-	s.must(os.Mkdir(ws+"/app", 0o755))
-	s.must(os.Symlink("../shared/dev-secrets", ws+"/app/.env"))
+	s.must(os.MkdirAll(ws+"/apps/web", 0o755))
+	s.must(os.Symlink("../../shared/dev-secrets", ws+"/apps/web/.env"))
 	p := s.load(s.write(t.TempDir()+"/p.yaml", writeAll))
-	if !allows(p, event.FSRead, "file-read-data", canon(ws+"/app/.env")) {
+	s.must(guard(p, t.TempDir()))
+	if !allows(p, event.FSRead, "file-read-data", canon(ws+"/apps/web/.env")) {
 		t.Error("the gap is closed; update the documentation")
 	}
 }

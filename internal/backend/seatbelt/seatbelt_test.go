@@ -30,11 +30,7 @@ func compile(t *testing.T, text string, o Options) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := Compile(p, o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
+	return Compile(p, o)
 }
 
 func golden(t *testing.T, name, got string) {
@@ -82,30 +78,6 @@ platform:
 		t.Fatal(err)
 	}
 	golden(t, "observe.sb", observe)
-}
-
-func TestRawSBPLCannotTouchWhatThePolicyLanguageSays(t *testing.T) {
-	file := t.TempDir() + "/policy.yaml"
-	for raw, ok := range map[string]bool{
-		`(allow ipc-posix-shm-read-data (ipc-posix-name "x"))`: true,
-		`(allow file-read* (subpath "/"))`:                     false,
-		`(allow network-outbound)`:                             false,
-		`(allow default)`:                                      false,
-		`(import "/tmp/x.sb")`:                                 false,
-	} {
-		os.WriteFile(file, []byte("version: 0\nextends: [base]\nplatform:\n  macos:\n    raw_sbpl: |\n      "+raw+"\n"), 0o644)
-		doc, err := policy.Loader{Presets: presets.FS}.Load(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		p, err := policy.Resolver{Dirs: dirs}.Resolve(doc)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := Compile(p, Options{Tag: "T"}); (err == nil) != ok {
-			t.Errorf("%s: err = %v, want accepted = %v", raw, err, ok)
-		}
-	}
 }
 
 // Whatever a path contains, it stays inside one string literal.

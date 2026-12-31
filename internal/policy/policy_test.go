@@ -259,6 +259,26 @@ func TestDenySymlinkCoversLinkAndTarget(t *testing.T) {
 	})
 }
 
+// raw_sbpl is for what the language has no word for. It cannot say what the
+// language can, nor lead out of the sandbox.
+func TestRawSBPL(t *testing.T) {
+	for raw, ok := range map[string]bool{
+		`(allow ipc-posix-shm-read-data (ipc-posix-name "x"))`: true,
+		`(allow file-read* (subpath "/"))`:                     false,
+		`(allow network-outbound)`:                             false,
+		`(allow default)`:                                      false,
+		`(import "/tmp/x.sb")`:                                 false,
+		`(allow signal)`:                                       false,
+		`(allow lsopen)`:                                       false,
+		`(allow appleevent-send)`:                              false,
+		`(allow job-creation)`:                                 false,
+	} {
+		if _, err := tryLoad(t, "version: 0\nextends: [base]\nplatform:\n  macos:\n    raw_sbpl: |\n      "+raw+"\n"); (err == nil) != ok {
+			t.Errorf("%s: err = %v, want accepted = %v", raw, err, ok)
+		}
+	}
+}
+
 // not_needed only gives a denial its reason. An allow rule, a deny rule, and
 // the sensitive list all go before it.
 func TestNotNeeded(t *testing.T) {

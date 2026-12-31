@@ -340,7 +340,7 @@ review notes with the evidence instead), and the default invariants for lint. St
 keys and config, cloud provider credentials (`~/.aws`, `~/.config/gcloud`, `~/.azure`, `~/.kube`),
 `~/.gnupg`, `~/.netrc`, `~/.docker/config.json`,
 password-manager and browser profile directories, shell history, shell startup files (write),
-`~/Library/LaunchAgents` (write), `.env` files, and in any git repository the `hooks` directory
+`~/Library/LaunchAgents` (write), `.env` and `.env.local` files, and in any git repository the `hooks` directory
 and the `config` file (write), because what is planted there runs later outside the sandbox.
 Keychain files are flagged for review but are not part of the floor, because agents may
 legitimately store their own credentials there (§11.4).

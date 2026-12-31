@@ -41,15 +41,14 @@ func (s seatbelt) Run(ctx context.Context, spec backend.Spec) (*backend.Result, 
 	rand.Read(id)
 	opts := Options{Tag: "asbx-" + hex.EncodeToString(id), PlumbingPorts: spec.PlumbingPorts, BusyPorts: spec.BusyPorts, ReportAllows: spec.ReportAllows, Anonymous: spec.Anonymous}
 
-	var text string
-	var err error
+	text := ""
 	if spec.Mode == backend.Observe {
-		text, err = CompileObserve(spec.Policy, ObserveOptions{Options: opts, AllowWrite: spec.AllowWrite, DenyRead: spec.DenyRead})
+		var err error
+		if text, err = CompileObserve(spec.Policy, ObserveOptions{Options: opts, AllowWrite: spec.AllowWrite, DenyRead: spec.DenyRead}); err != nil {
+			return nil, err
+		}
 	} else {
-		text, err = Compile(spec.Policy, opts)
-	}
-	if err != nil {
-		return nil, err
+		text = Compile(spec.Policy, opts)
 	}
 	file, err := os.CreateTemp("", "asbx-*.sb")
 	if err != nil {

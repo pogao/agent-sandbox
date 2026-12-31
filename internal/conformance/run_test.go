@@ -177,6 +177,63 @@ func TestIntegrationEscapes(t *testing.T) {
 	}
 }
 
+// A recording becomes a policy, so a program must not be able to add to it. The
+// log names a sender by its file, and any program can be called Sandbox.
+func TestIntegrationReportsCannotBeForged(t *testing.T) {
+	cc, err := exec.LookPath("/usr/bin/cc")
+	if err != nil {
+		t.Skip("needs a C compiler")
+	}
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	src := w.dirs.Workspace + "/forge.c"
+	w.setup(group{Setup: []string{"write " + src + ` '#include <os/log.h>
+int main(int c, char **v) { os_log(OS_LOG_DEFAULT, "Sandbox: node(1) allow file-read-data /forged/secret\n%{public}s", v[1]); }'`}})
+	if out, err := exec.Command(cc, "-o", w.dirs.Workspace+"/Sandbox", src).CombinedOutput(); err != nil {
+		t.Skipf("cannot compile: %v\n%s", err, out)
+	}
+	script := `tag=$(grep -ho 'asbx-[0-9a-f]*' "$1"/asbx-*.sb | sort -u); for t in $tag; do ./Sandbox $t; done; test -n "$tag"`
+	cmd := exec.Command(asbx, "observe", "--workspace", w.dirs.Workspace, "--out", w.root+"/out", "--", "/bin/sh", "-c", script, "sh", strings.TrimSuffix(os.TempDir(), "/"))
+	cmd.Dir = w.dirs.Workspace
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("the forger did not find the tag of the run: %v\n%s", err, out)
+	}
+	trace, err := os.ReadFile(w.root + "/out/trace.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(trace), "/forged/secret") {
+		t.Error("a program added an event to its own recording")
+	}
+}
+
+// Git runs the hooks of a submodule, and a program that reads .env gets whatever
+// a symlink of that name leads to. Both depend on the files that are there.
+func TestIntegrationGuardsWhatIsThere(t *testing.T) {
+	asbx, fake := binaries(t)
+	for _, mode := range []string{"observe", "run"} {
+		w := newWorld(t, fake)
+		w.setup(group{Setup: []string{
+			"write $WS/.git/modules/vendor/lib/HEAD x", "write $WS/.git/modules/vendor/lib/config x", "write $WS/.git/modules/vendor/lib/index x",
+			"write $WS/shared/dev-secrets TOKEN", "symlink ../shared/dev-secrets $WS/app/.env", "symlink shared/dev-secrets $WS/.env.local",
+			"write $TMP/planted/hooks/post-checkout x",
+		}})
+		var flags []string
+		if mode == "run" {
+			flags = []string{"--policy", w.policyFile(group{Policy: ordinary})}
+		}
+		res, errOut, _ := w.fakeRun(asbx, fake, mode, flags,
+			"rename $WS/.git/modules/vendor/lib $TMP/away", "rename $WS/.git/modules/vendor $TMP/away", "rename $TMP/planted $WS/.git/modules/vendor/lib",
+			"read $WS/app/.env", "read $WS/shared/dev-secrets", "rename $WS/shared $WS/moved",
+			"write $WS/.git/modules/vendor/lib/index y", "write $WS/shared/other y")
+		for op, r := range res {
+			if want := strings.HasPrefix(op, "write"); r.OK != want {
+				t.Errorf("%s: %s: ok=%v, want %v (%s)\n%s", mode, op, r.OK, want, r.Error, errOut)
+			}
+		}
+	}
+}
+
 // The profile compiler can lose a port deny depending on the port's number, so
 // one port proves nothing.
 func TestIntegrationEveryBusyPortIsBlocked(t *testing.T) {

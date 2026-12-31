@@ -300,9 +300,9 @@ blank policy the hasty author ends with 29 and 54.
 
 | Hole | Severity | Why it is open |
 |---|---|---|
-| A `.env` that is a symlink to a file with another name can be read | Medium | The kernel reports the resolved name |
-| Hooks of a git submodule with a slash in its name can be replaced by moving a directory | Medium | git does the same thing itself |
-| A run can leave changed packages or build results in the shared caches of Go and npm, and a later build outside the sandbox uses them | Medium | The Go and Node presets open those caches. Keeping the cache for one run closes it (Q7, the ledger) |
+| A bare git repository in an ordinary directory runs a command when somebody calls git there, outside the sandbox | Medium | Its file names are ordinary. `git config --global safe.bareRepository explicit` closes it for all of git |
+| A `.env` that is a symlink to a file with another name can be read, deep in the workspace or if made during the run | Low | The kernel reports the resolved name. A run looks for such links only at its start |
+| Hooks of a git submodule with a slash in its name can be replaced, if the submodule was added during the run | Low | git does the same thing itself |
 | A deny with a wildcard in the middle can be avoided by renaming that directory | Low | lint warns |
 | `localhost:*` covers a service that starts after the run began | Low | Seatbelt cannot tell whose port it is |
 | A port the agent opens may be reachable from outside | Low | No data arrived in a test |

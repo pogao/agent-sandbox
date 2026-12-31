@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -146,6 +147,11 @@ func (rv Resolver) Resolve(d *Document) (*Policy, error) {
 		MachNotNeeded:    services("platform.macos.not_needed", d.MachNotNeeded),
 		RawSBPL:          d.RawSBPL,
 	}
+	for _, raw := range d.RawSBPL {
+		if m := rawForbidden.FindString(raw.Value); m != "" {
+			r.fail(raw.Origin, "raw_sbpl may not contain %q: files, network, and exec have their own sections, and no policy lets a run start or control programs outside the sandbox", m)
+		}
+	}
 	p.ListDirs = dedupe(append(leading(p.Read), leading(p.Write)...))
 	p.MakeDirs = dedupe(leading(p.Write))
 	p.SpareDirs = dedupe(leading(p.NotNeeded))
@@ -228,10 +234,22 @@ func within(path, dir string) bool {
 	return path == dir || strings.HasPrefix(path, dir+"/")
 }
 
+// Protect adds a path that the run may read but not change.
+func (p *Policy) Protect(r Rule) {
+	p.Protected = append(p.Protected, r)
+	p.Pinned = append(p.Pinned, pin(r)...)
+}
+
+// Hide adds a path to the sensitive list of this run.
+func (p *Policy) Hide(r Rule) {
+	p.Floor = append(p.Floor, FloorRule{Rule: r})
+	p.Pinned = append(p.Pinned, pin(r)...)
+}
+
 func pin(rule Rule) []Rule {
 	var out []Rule
 	for _, a := range rule.Path.Ancestors() {
-		out = append(out, Rule{Section: rule.Section, Text: rule.Text, Origin: rule.Origin, Path: a})
+		out = append(out, rule.at(a)...)
 	}
 	return out
 }
@@ -261,6 +279,11 @@ func dedupe(rules []Rule) []Rule {
 	}
 	return out
 }
+
+// rawForbidden finds operations raw_sbpl may not mention. The first have words
+// in the policy language, and a narrower raw rule could slip past the denies.
+// The last would lead out of the sandbox.
+var rawForbidden = regexp.MustCompile(`\b(file|network|process-exec|import|default|debug|trace|lsopen|appleevent-send|job-creation|signal)\b`)
 
 type resolver struct {
 	Resolver

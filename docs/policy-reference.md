@@ -25,7 +25,8 @@ network:
 1. Record the agent once on a harmless task that edits, builds, and tests, with the commands the
    project uses every day (`make`, a linter, a test server). The draft covers the tools that it saw. A
    task that only reads code gives a draft that cannot build. `observe` blocks the sensitive list and
-   writes outside a few directories, but the agent can read the rest of the disk.
+   writes outside a few directories, and it hides personal ones such as `~/Documents` and `~/Library/Mail`,
+   except for a workspace that lies there. The agent can read the rest of the disk.
 
    ```
    asbx observe --out rec -- opencode run "fix the failing test"
@@ -153,7 +154,7 @@ network:
 
 All traffic to other machines goes through a proxy that `asbx` starts. A program that ignores
 `HTTPS_PROXY` cannot reach them, whatever the policy says. A name that resolves to this machine or
-the local network is refused, unless the policy lists the address itself.
+a network this machine is on is refused, unless the policy lists the address itself.
 
 ### `exec.default`, `exec.allow`, `exec.deny`
 
@@ -204,7 +205,8 @@ home:
 An escape hatch for needs the other keys cannot express. `mach_lookup` names system services, and
 `not_needed` those that programs ask for and do without.
 `raw_sbpl` is text for the Seatbelt profile. It may not mention files, network, or exec, which have
-their own keys.
+their own keys, nor `signal`, `lsopen`, `appleevent-send`, or `job-creation`, which lead out of the
+sandbox.
 
 ```yaml
 platform:
@@ -278,7 +280,8 @@ Denied in every mode. No policy, preset, or overlay can allow these.
 
 **Neither read nor written:** `~/.ssh`, `~/.aws`, `~/.config/gcloud`, `~/.azure`, `~/.kube`,
 `~/.gnupg`, `~/.netrc`, `~/.git-credentials`, `~/.docker/config.json`, the data of password managers
-and browsers, shell history, and every file called `.env`.
+and browsers, shell history, and every file called `.env`, `.env.local`, or `.env.*.local`. Other names,
+such as `.env.production`, are often committed, so they stay readable. Deny them if yours hold secrets.
 
 **Read but never written:** shell startup files, `~/Library/LaunchAgents`, `~/.gitconfig`,
 `~/.config/git/config`, and in every git repository `hooks/` and `config`.
@@ -291,8 +294,9 @@ sandbox. Do those steps outside. For the same reason, nothing whose name ends in
 | Gap | Severity | Why it stays |
 |-----|----------|--------------|
 | With a deny such as `${workspace}/*/secret` or `${workspace}/**/*.pem`, a directory that the wildcard stands for can be renamed to a place the deny does not cover, and the file read there | Low | Preventing it would forbid removing any file beside that directory. `policy lint` warns. Name the directory, or start the pattern with `/**/` |
-| The hooks and config of a git submodule whose name holds a slash (`.git/modules/a/b`) can be replaced by moving its directory away and back | Medium | Git replaces its own files there in the same way, and the kernel does not say which is a directory |
-| A `.env` that is a symlink to a file with another name can be read | Medium | The kernel reports the resolved name. Deny the real file |
+| An agent can build a git repository in an ordinary directory, such as `docs/`, without a `.git`. Git takes it for a bare one, and `git status` there, outside the sandbox, runs a command from its config. Many shell prompts call git by themselves | Medium | `HEAD`, `config`, and `objects` are ordinary names, and agents and Go keep such repositories themselves. Run `git config --global safe.bareRepository explicit` once, outside the sandbox. Git then ignores them |
+| The hooks and config of a git submodule whose name holds a slash (`.git/modules/a/b`) can be replaced by moving its directory away and back, if the submodule was added during the run | Low | Those that exist when the run starts are guarded. Git replaces its own files there in the same way, and the kernel does not say which is a directory |
+| A `.env` that is a symlink to a file with another name can be read, if it lies more than one level below the workspace or was made during the run | Low | The kernel reports the resolved name. A run looks for such links when it starts. Deny the real file |
 | `localhost:*` does not cover ports that were in use when the run started, but does cover a service that starts later | Low | Seatbelt cannot tell whose port it is |
 | A port opened under a `localhost` rule may be bound to all interfaces | Low | Seatbelt does not distinguish them. An outside client could open a connection in a test, but no data arrived |
 | `exec.deny` matches a path, not a program | Low | A copy has another path |

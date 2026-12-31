@@ -61,7 +61,7 @@ var ownGroup = &syscall.SysProcAttr{Setpgid: true}
 func startCollector(tag string) (_ *collector, err error) {
 	c := &collector{tag: tag, closed: make(chan struct{}), firstBeat: make(chan struct{}), beats: map[int]bool{}, sent: make(chan int, 1)}
 	c.log = exec.Command("/usr/bin/log", "stream", "--style", "ndjson", "--predicate",
-		fmt.Sprintf(`sender == "Sandbox" AND eventMessage CONTAINS "%s"`, tag))
+		fmt.Sprintf(`processID == 0 AND sender == "Sandbox" AND eventMessage CONTAINS "%s"`, tag))
 	c.log.SysProcAttr = ownGroup
 	out, err := c.log.StdoutPipe()
 	if err != nil {

@@ -29,10 +29,6 @@ func policyCompile(args []string) error {
 	if err != nil {
 		return err
 	}
-	text, err := seatbelt.Compile(p, seatbelt.Options{Tag: "asbx-example"})
-	if err != nil {
-		return err
-	}
-	fmt.Print(text)
+	fmt.Print(seatbelt.Compile(p, seatbelt.Options{Tag: "asbx-example"}))
 	return nil
 }

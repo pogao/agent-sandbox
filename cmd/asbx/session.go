@@ -22,7 +22,6 @@ import (
 	"github.com/pogao/agent-sandbox/internal/event"
 	"github.com/pogao/agent-sandbox/internal/netproxy"
 	"github.com/pogao/agent-sandbox/internal/policy"
-	"github.com/pogao/agent-sandbox/internal/policy/glob"
 )
 
 // session is what observe and run have in common: one command, one proxy, one
@@ -114,20 +113,6 @@ func (s *session) cleanup() {
 	}
 }
 
-// protectOutput keeps the run from changing its own record.
-func (s *session) protectOutput(p *policy.Policy) error {
-	pat, err := glob.Under(s.out, "/**")
-	if err != nil {
-		return err
-	}
-	rule := policy.Rule{Section: "run output", Text: s.out, Path: pat}
-	p.Protected = append(p.Protected, rule)
-	for _, a := range pat.Ancestors() {
-		p.Pinned = append(p.Pinned, policy.Rule{Section: rule.Section, Text: rule.Text, Path: a})
-	}
-	return nil
-}
-
 // providerVars hold credentials or addresses of model providers. No run ever
 // sees them (PLAN.md §12.1).
 var providerVars = []string{
@@ -198,7 +183,7 @@ func envList(env map[string]string) (list, names []string) {
 
 // execute runs the command and writes the trace.
 func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]string, proxyConfig netproxy.Config, denyRead []string, reportAllows bool, policyHash string) (*event.Trace, *netproxy.Proxy, error) {
-	if err := s.protectOutput(p); err != nil {
+	if err := guard(p, s.out); err != nil {
 		return nil, nil, err
 	}
 	proxy, err := netproxy.Start(proxyConfig)

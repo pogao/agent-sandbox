@@ -131,6 +131,36 @@ func raw(t *testing.T, p *Proxy, target string) (int, string) {
 }
 
 // The cost guard holds even when the policy allows everything.
+func TestLocalAddresses(t *testing.T) {
+	for text, want := range map[string]bool{
+		"127.0.0.1": true, "::1": true, "10.1.2.3": true, "169.254.169.254": true, "fe80::1": true, "fd00::1": true, "100.64.0.1": true,
+		"64:ff9b::7f00:1": true, "64:ff9b::a00:1": true, "::ffff:192.168.1.1": true,
+		"192.0.2.7": false, "2001:db8::7": false, "64:ff9b::c000:207": false,
+	} {
+		if got := local(netip.MustParseAddr(text)); got != want {
+			t.Errorf("%s: local = %v, want %v", text, got, want)
+		}
+	}
+}
+
+// With IPv6, this machine and its neighbors have public addresses.
+func TestNetworksOfThisMachineAreLocal(t *testing.T) {
+	_, n, err := net.ParseCIDR("2001:db8:1:2::5/64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for text, want := range map[string]bool{"2001:db8:1:2::5": true, "2001:db8:1:2::99": true, "2001:db8:1:3::5": false} {
+		if got := attached(netip.MustParseAddr(text), []net.Addr{n}); got != want {
+			t.Errorf("%s: attached = %v, want %v", text, got, want)
+		}
+	}
+	for _, n := range interfaces() {
+		if !local(netip.MustParsePrefix(n.String()).Addr()) {
+			t.Error("an address of this machine counts as public")
+		}
+	}
+}
+
 func TestPaidHostsAreAlwaysRefused(t *testing.T) {
 	p, _ := start(t, "127.0.0.1:1", Config{Allow: func(string) bool { return true }, AllowLiteral: func(string) bool { return true }}, nil)
 	for _, h := range []string{"api.anthropic.com", "API.Anthropic.com.", "api.openai.com", "us-east5-aiplatform.googleapis.com", "bedrock-runtime.us-east-1.amazonaws.com"} {

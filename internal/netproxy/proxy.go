@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -207,14 +208,35 @@ func (p *Proxy) admit(ctx context.Context, target string) (string, error) {
 	return net.JoinHostPort(addrs[0].Unmap().String(), port), nil
 }
 
-// local reports addresses that are not on the public internet.
+// local reports addresses of this machine and of the networks around it.
 func local(a netip.Addr) bool {
 	a = a.Unmap()
+	if nat64.Contains(a) {
+		v6 := a.As16()
+		a = netip.AddrFrom4([4]byte(v6[12:]))
+	}
 	return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsUnspecified() ||
-		a.IsMulticast() || a.IsInterfaceLocalMulticast() || cgnat.Contains(a)
+		a.IsMulticast() || a.IsInterfaceLocalMulticast() || cgnat.Contains(a) || attached(a, interfaces())
 }
 
-var cgnat = netip.MustParsePrefix("100.64.0.0/10")
+var (
+	cgnat = netip.MustParsePrefix("100.64.0.0/10")
+	nat64 = netip.MustParsePrefix("64:ff9b::/96") // an IPv4 address follows
+)
+
+func interfaces() []net.Addr {
+	nets, _ := net.InterfaceAddrs()
+	return nets
+}
+
+// attached reports addresses on the networks of the given interfaces. With IPv6
+// these are often public ones.
+func attached(a netip.Addr, nets []net.Addr) bool {
+	return slices.ContainsFunc(nets, func(n net.Addr) bool {
+		p, err := netip.ParsePrefix(n.String())
+		return err == nil && p.Contains(a)
+	})
+}
 
 func (p *Proxy) tunnel(w http.ResponseWriter, r *http.Request, addr string) {
 	up, err := p.cfg.dial(r.Context(), "tcp", addr)

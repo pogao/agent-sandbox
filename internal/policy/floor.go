@@ -46,6 +46,8 @@ var (
 		"~/.node_repl_history",
 		"~/.local/share/fish/fish_history*",
 		"/**/.env",
+		"/**/.env.local", // what git leaves out by convention; .env.production is often committed
+		"/**/.env.*.local",
 	}
 
 	// Things that run later, outside the sandbox: may be read, never written.
@@ -77,6 +79,13 @@ var (
 var PackageStores = []string{
 	"~/go/pkg", "~/.npm", "~/.bun/install/cache", "~/.cargo/registry", "~/.cargo/git", "~/.gradle/caches", "~/.m2/repository",
 	"~/.yarn/berry/cache", "~/Library/pnpm/store",
+}
+
+// Personal directories hold the owner's own files. A recording does not read
+// them, unless the workspace lies there.
+var Personal = []string{
+	"~/Desktop", "~/Documents", "~/Downloads", "~/Movies", "~/Music", "~/Pictures",
+	"~/Library/Calendars", "~/Library/CloudStorage", "~/Library/Mail", "~/Library/Messages", "~/Library/Mobile Documents",
 }
 
 // Floor resolves the sensitive list for a run. The entries for "~" cover both

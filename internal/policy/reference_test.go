@@ -46,9 +46,9 @@ func TestReferenceNamesTheSensitiveList(t *testing.T) {
 	}
 	_, section, _ := strings.Cut(string(data), "## The sensitive list")
 	for _, entry := range sensitive {
-		base := strings.TrimSuffix(entry, "/**")
+		base := strings.TrimPrefix(strings.TrimSuffix(entry, "/**"), "/**/")
 		grouped := strings.Contains(base, "/Library/") || strings.Contains(base, "history") || strings.Contains(base, "sessions") ||
-			strings.Contains(base, "password-store") || strings.Contains(base, "config/op") || strings.HasSuffix(base, ".env")
+			strings.Contains(base, "password-store") || strings.Contains(base, "config/op")
 		if !grouped && !strings.Contains(section, "`"+base+"`") {
 			t.Errorf("%s is on the sensitive list but not in the reference", entry)
 		}

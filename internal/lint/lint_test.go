@@ -132,7 +132,6 @@ var checks = []struct {
 	{Platform, Warning, mach("com.apple.trustd.agent"), mach("com.example.service")},
 	{Platform, Warning, mach("com.apple.SecurityServer"), read("/usr/lib/**")},
 	{Platform, Warning, raw("(allow iokit-open)"), read("/usr/lib/**")},
-	{Platform, Error, raw("(allow lsopen)"), raw("(allow iokit-open)")},
 
 	{RealHome, Info, throwaway + read("${realhome}/.gitconfig"), throwaway + read("~/.gitconfig")},
 	{RealHome, Info, throwaway + write("${realhome}/.tool/**"), read("${realhome}/.tool/**")},

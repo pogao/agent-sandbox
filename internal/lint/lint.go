@@ -336,18 +336,10 @@ func machFinding(r policy.Rule) Finding {
 		"uses the macOS-only section. Say what it is for in a comment; it is counted as something the policy language lacks.")
 }
 
-// launchOps ask the system to start or steer a program outside the sandbox.
-var launchOps = regexp.MustCompile(`\b(lsopen|appleevent-send|job-creation)\b`)
-
 func rawFinding(raw policy.Text) Finding {
 	first, _, _ := strings.Cut(strings.TrimSpace(raw.Value), "\n")
-	f := Finding{Warning, Platform, "platform.macos.raw_sbpl " + first, raw.Origin,
+	return Finding{Warning, Platform, "platform.macos.raw_sbpl " + first, raw.Origin,
 		"adds Seatbelt rules that policy check, explain, and the invariants cannot see. Use mach_lookup if that is all it needs."}
-	if op := launchOps.FindString(raw.Value); op != "" {
-		f.Severity = Error
-		f.Message = "allows " + op + ", which starts or steers programs outside the sandbox. Do this step outside the sandbox."
-	}
-	return f
 }
 
 var secretName = regexp.MustCompile(`(?i)(^|_)([A-Z]*TOKEN|SECRETS?|PASSWORD|PASSWD|CREDENTIALS?|PAT|[A-Z]*KEY)(_|$)`)

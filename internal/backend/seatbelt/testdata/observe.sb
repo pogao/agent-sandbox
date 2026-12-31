@@ -64,6 +64,8 @@
 (deny file-read-data file-read-xattr file-map-executable file-write* (literal "/Users/dev/.node_repl_history") (with message "TAG-rule"))
 (deny file-read-data file-read-xattr file-map-executable file-write* (regex "^/Users/dev/\\.local/share/fish/fish_history[^/]*$") (with message "TAG-rule"))
 (deny file-read-data file-read-xattr file-map-executable file-write* (regex "^/\\.env$") (regex "^/.*/\\.env$") (with message "TAG-rule"))
+(deny file-read-data file-read-xattr file-map-executable file-write* (regex "^/\\.env\\.local$") (regex "^/.*/\\.env\\.local$") (with message "TAG-rule"))
+(deny file-read-data file-read-xattr file-map-executable file-write* (regex "^/\\.env\\.[^/]*\\.local$") (regex "^/.*/\\.env\\.[^/]*\\.local$") (with message "TAG-rule"))
 (deny file-write* (literal "/Users/dev/.zshrc") (with message "TAG-rule"))
 (deny file-write* (literal "/Users/dev/.zshenv") (with message "TAG-rule"))
 (deny file-write* (literal "/Users/dev/.zprofile") (with message "TAG-rule"))

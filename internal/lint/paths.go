@@ -33,7 +33,7 @@ var shared = []place{
 		[]string{"~/.local", "~/.local/share", "~/.local/state", "~/Library/Application Support", "~/Library/Containers", "~/Library/Group Containers"}},
 	{Warning, "the caches of every program", "~/Library/Caches/mytool/**", []string{"~/Library/Caches", "~/.cache"}},
 	{Warning, "your personal files", "~/Documents/project/**",
-		[]string{"~/Documents", "~/Desktop", "~/Downloads", "~/Library/Mobile Documents"}},
+		policy.Personal},
 	{Warning, "the temporary files of every program", "${tmp}/**",
 		[]string{"/private/tmp", "/private/var/folders", "/private/var/folders/*/*", "/private/var/folders/*/*/T", "/private/var/folders/*/*/C"}},
 }

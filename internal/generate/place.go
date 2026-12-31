@@ -115,18 +115,17 @@ var (
 	// ceilings are directories that hold unrelated things. Granting one whole
 	// would say nothing about what the agent needs, so no rule ends in
 	// "CEILING/**".
-	ceilings = places(
+	ceilings = append(places(policy.Personal...), places(
 		"/", "/Applications", "/Library", "/Library/Application Support", "/Library/Caches", "/Library/Keychains", "/Library/Preferences",
 		"/System", "/System/Volumes", "/System/Volumes/*", "/Users", "/Users/*", "/Volumes", "/Volumes/*", "/dev", "/home", "/home/*", "/opt",
 		"/private", "/private/etc", "/private/tmp", "/private/var", "/private/var/*",
 		"/private/var/folders/*", "/private/var/folders/*/*", "/private/var/folders/*/*/*",
 		"/usr", "/usr/local",
-		"~", "~/Desktop", "~/Documents", "~/Downloads", "~/Library", "~/Library/Application Support", "~/Library/Caches", "~/Library/Containers",
+		"~", "~/Library", "~/Library/Application Support", "~/Library/Caches", "~/Library/Containers",
 		"~/Library/Group Containers", "~/Library/Keychains", "~/Library/Logs", "~/Library/Preferences",
-		"~/Library/CloudStorage", "~/Library/CloudStorage/*", "~/Library/CloudStorage/*/My Drive", "~/Library/Mail", "~/Library/Mail/*", "~/Library/Messages", "~/Library/Mobile Documents", "~/Library/Mobile Documents/*",
-		"~/Movies", "~/Music", "~/Pictures",
+		"~/Library/CloudStorage/*", "~/Library/CloudStorage/*/My Drive", "~/Library/Mail/*", "~/Library/Mobile Documents/*",
 		"~/.cache", "~/.config", "~/.local", "~/.local/share", "~/.local/state",
-	)
+	)...)
 	// stateHomes hold one directory per program, for data the program made
 	// itself.
 	stateHomes = places("~/.cache", "~/.local/share", "~/.local/state", "~/Library/Caches", "~/Library/Logs", "/private/var/folders/*/*/C")

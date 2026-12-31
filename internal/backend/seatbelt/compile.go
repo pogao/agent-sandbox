@@ -2,7 +2,6 @@ package seatbelt
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -84,7 +83,7 @@ func (p *profile) deny(ops, filter string) {
 // Compile turns a policy into an enforcing profile. Its meaning must equal
 // policy.Decide for everything the policy language can say; the conformance
 // suite checks that.
-func Compile(p *policy.Policy, o Options) (string, error) {
+func Compile(p *policy.Policy, o Options) string {
 	b := newProfile(o, o.ReportAllows)
 	b.WriteString("(deny default" + b.message + ")\n")
 
@@ -125,9 +124,7 @@ func Compile(p *policy.Policy, o Options) (string, error) {
 	b.section("network: everything but loopback and sockets goes through the proxy")
 	b.network(p, o)
 
-	if err := b.platform(p); err != nil {
-		return "", err
-	}
+	b.platform(p)
 
 	b.section("denies: last, so that they win")
 	for _, r := range p.Deny {
@@ -137,7 +134,7 @@ func Compile(p *policy.Policy, o Options) (string, error) {
 		b.deny(writeOps, pathFilters(r.Path))
 	}
 	b.guards(p)
-	return b.String(), nil
+	return b.String()
 }
 
 func (b *profile) files(p *policy.Policy, include func(policy.Rule) bool) {
@@ -244,25 +241,17 @@ func (b *profile) loopbackPorts(ports, plumbing []int) {
 	}
 }
 
-// rawForbidden finds operations raw_sbpl may not mention. They have words in
-// the policy language, and a narrower raw rule could slip past the denies.
-var rawForbidden = regexp.MustCompile(`\b(file|network|process-exec|import|default|debug|trace)\b`)
-
-func (b *profile) platform(p *policy.Policy) error {
+func (b *profile) platform(p *policy.Policy) {
 	if len(p.MachLookup)+len(p.RawSBPL) == 0 {
-		return nil
+		return
 	}
 	b.section("platform.macos")
 	for _, r := range p.MachLookup {
 		b.allow("mach-lookup", "(global-name "+quote(r.Text)+")")
 	}
 	for _, raw := range p.RawSBPL {
-		if m := rawForbidden.FindString(raw.Value); m != "" {
-			return &policy.Error{Origin: raw.Origin, Msg: fmt.Sprintf("raw_sbpl may not contain %q; files, network, and exec have their own sections", m)}
-		}
 		b.WriteString(raw.Value + "\n")
 	}
-	return nil
 }
 
 // ObserveOptions adds what observe mode needs to know.
