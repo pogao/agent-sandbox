@@ -10,7 +10,7 @@ import (
 const summaryUsage = "trace summary TRACE"
 
 func traceSummary(args []string) error {
-	paths, err := parse(newFlags(summaryUsage), summaryUsage, args)
+	paths, err := parse(newFlags(), summaryUsage, args)
 	if err != nil {
 		return err
 	}

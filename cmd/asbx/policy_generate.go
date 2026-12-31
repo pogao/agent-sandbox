@@ -20,7 +20,7 @@ import (
 const generateUsage = "policy generate [--extends PRESET]... [--out DIR] [--setting tight|default|loose] [--siblings N] [--subdomains N] [--state-dirs=BOOL] TRACE..."
 
 func policyGenerate(args []string) error {
-	fs := newFlags(generateUsage)
+	fs := newFlags()
 	var extends list
 	fs.Var(&extends, "extends", "")
 	out := fs.String("out", "", "")

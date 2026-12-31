@@ -17,7 +17,7 @@ const checkUsage = "policy check --policy FILE [--invariants FILE|builtin] [--js
 // denied, and which invariants it violates. It exits 1 if there is anything to
 // list.
 func policyCheck(args []string) error {
-	fs := newFlags(checkUsage)
+	fs := newFlags()
 	file := fs.String("policy", "", "")
 	invariants := fs.String("invariants", "", "")
 	asJSON := fs.Bool("json", false, "")

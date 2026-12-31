@@ -20,7 +20,7 @@ type list []string
 func (l *list) String() string     { return strings.Join(*l, ",") }
 func (l *list) Set(s string) error { *l = append(*l, s); return nil }
 
-func newFlags(usage string) *flag.FlagSet {
+func newFlags() *flag.FlagSet {
 	fs := flag.NewFlagSet("asbx", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}

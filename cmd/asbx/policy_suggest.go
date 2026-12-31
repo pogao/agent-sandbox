@@ -13,7 +13,7 @@ const suggestUsage = "policy suggest --policy FILE [--overlay FILE]... [--pick n
 
 // policySuggest prints additions for recorded denials. It never edits a file.
 func policySuggest(args []string) error {
-	fs := newFlags(suggestUsage)
+	fs := newFlags()
 	var overlays list
 	file := fs.String("policy", "", "")
 	fs.Var(&overlays, "overlay", "")

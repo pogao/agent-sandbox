@@ -15,7 +15,7 @@ const observeUsage = "observe [--workspace DIR] [--allow-write PATH]... [--out D
 
 func observe(args []string) error {
 	var s session
-	fs := newFlags(observeUsage)
+	fs := newFlags()
 	s.register(fs)
 	argv, err := parse(fs, observeUsage, args)
 	if err != nil {

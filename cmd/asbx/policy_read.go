@@ -13,7 +13,7 @@ const usageUsage = "policy usage --policy FILE TRACE..."
 
 // policyUsage reports which traces need each allow rule. It never edits.
 func policyUsage(args []string) error {
-	fs := newFlags(usageUsage)
+	fs := newFlags()
 	file := fs.String("policy", "", "")
 	traces, err := parse(fs, usageUsage, args)
 	if err != nil {
@@ -102,7 +102,7 @@ func policyUsage(args []string) error {
 const explainUsage = "policy explain --policy FILE [--workspace DIR] KIND TARGET"
 
 func policyExplain(args []string) error {
-	fs := newFlags(explainUsage)
+	fs := newFlags()
 	file := fs.String("policy", "", "")
 	ws := fs.String("workspace", "", "")
 	rest, err := parse(fs, explainUsage, args)
@@ -168,7 +168,7 @@ func policyExplain(args []string) error {
 const showUsage = "policy show --policy FILE [--resolved] [--workspace DIR]"
 
 func policyShow(args []string) error {
-	fs := newFlags(showUsage)
+	fs := newFlags()
 	file := fs.String("policy", "", "")
 	resolved := fs.Bool("resolved", false, "")
 	ws := fs.String("workspace", "", "")
@@ -211,7 +211,7 @@ func policyShow(args []string) error {
 const describeUsage = "policy describe --policy FILE"
 
 func policyDescribe(args []string) error {
-	fs := newFlags(describeUsage)
+	fs := newFlags()
 	file := fs.String("policy", "", "")
 	if _, err := parse(fs, describeUsage, args); err != nil {
 		return err

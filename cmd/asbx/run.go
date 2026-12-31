@@ -26,7 +26,7 @@ const runUsage = "run --policy FILE [--overlay FILE]... [--workspace DIR] [--out
 func run(args []string) error {
 	var s session
 	var overlays list
-	fs := newFlags(runUsage)
+	fs := newFlags()
 	s.register(fs)
 	file := fs.String("policy", "", "")
 	fs.Var(&overlays, "overlay", "")

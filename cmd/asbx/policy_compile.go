@@ -9,7 +9,7 @@ import (
 const compileUsage = "policy compile --policy FILE [--overlay FILE]... [--workspace DIR]"
 
 func policyCompile(args []string) error {
-	fs := newFlags(compileUsage)
+	fs := newFlags()
 	file := fs.String("policy", "", "")
 	ws := fs.String("workspace", "", "")
 	var overlays list

@@ -15,7 +15,7 @@ const lintUsage = "policy lint [--overlay FILE]... [--json] [--workspace DIR] FI
 // policyLint reports grants worth a second look. It exits 1 on an error-level
 // finding; warnings alone do not fail.
 func policyLint(args []string) error {
-	fs := newFlags(lintUsage)
+	fs := newFlags()
 	var overlays list
 	fs.Var(&overlays, "overlay", "")
 	asJSON := fs.Bool("json", false, "")
