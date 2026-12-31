@@ -177,7 +177,7 @@ func overlapName(a, b string) bool {
 	}
 	if !strings.Contains(b, "*") {
 		pat, err := glob.Parse("/" + a)
-		return err != nil || pat.MatchFolded("/"+b)
+		return err != nil || pat.Match("/"+b)
 	}
 	head := func(s string) string { return s[:strings.IndexByte(s, '*')] }
 	tail := func(s string) string { return s[strings.LastIndexByte(s, '*')+1:] }

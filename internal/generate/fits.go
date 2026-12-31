@@ -27,9 +27,10 @@ type Judged struct {
 	Presets map[string]*policy.Policy
 }
 
-type openEvent struct {
-	event.Event
-	in *Judged
+// question is an access that nobody has decided, and the presets that would.
+type question struct {
+	text string
+	by   []string
 }
 
 // Fits names the presets that would answer the undecided accesses of the runs,
@@ -42,13 +43,9 @@ type openEvent struct {
 // With denied, what was refused counts too. Leave it out when nobody will look
 // at the choice before it is used: a refusal is a question for the author.
 func Fits(runs []Judged, denied bool) (fits []Fit, undecided int) {
-	var open []openEvent
+	var open []question
 	names := map[string]bool{}
-	for i := range runs {
-		r := &runs[i]
-		for name := range r.Presets {
-			names[name] = true
-		}
+	for _, r := range runs {
 		search := SearchOf(r.Trace)
 		for _, e := range r.Trace.Events() {
 			if e.Verdict == event.Deny && !denied {
@@ -58,28 +55,32 @@ func Fits(runs []Judged, denied bool) (fits []Fit, undecided int) {
 				continue
 			}
 			undecided++
-			if _, local := loopbackPort(e.Target); !local { // any program may open a port; that tells nothing about it
-				open = append(open, openEvent{e, r})
+			if _, local := loopbackPort(e.Target); local {
+				continue // any program may open a port; that tells nothing about it
+			}
+			var by []string
+			for name, p := range r.Presets {
+				if d := policy.Decide(p, e); d.Allow || d.Reason == policy.ByDeny {
+					by = append(by, name)
+					names[name] = true
+				}
+			}
+			if len(by) > 0 {
+				open = append(open, question{fmt.Sprintf("%s %s", e.Kind, r.Trace.Short(e.Target)), by})
 			}
 		}
 	}
-	take := func(name string) (Fit, []openEvent) {
+	take := func(name string) (Fit, []question) {
 		f := Fit{Preset: name}
-		var left []openEvent
-		for _, o := range open {
-			p := o.in.Presets[name]
-			if p == nil {
-				left = append(left, o)
-				continue
+		left := slices.DeleteFunc(slices.Clone(open), func(q question) bool {
+			answers := slices.Contains(q.by, name)
+			if answers {
+				if f.Answers++; len(f.Seen) < 3 {
+					f.Seen = append(f.Seen, q.text)
+				}
 			}
-			if d := policy.Decide(p, o.Event); !d.Allow && d.Reason != policy.ByDeny {
-				left = append(left, o)
-				continue
-			}
-			if f.Answers++; len(f.Seen) < 3 {
-				f.Seen = append(f.Seen, fmt.Sprintf("%s %s", o.Kind, o.in.Trace.Short(o.Target)))
-			}
-		}
+			return answers
+		})
 		return f, left
 	}
 	// The other presets rely on base, so what base answers says nothing for them.

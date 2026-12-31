@@ -169,21 +169,26 @@ func Fold(s string) string {
 	return strings.ToLower(s)
 }
 
-// Match reports whether the pattern covers a canonical absolute path.
-func (p Pattern) Match(path string) bool { return p.MatchFolded(Fold(path)) }
+// Path is a canonical absolute path, folded and split. Holding one path against
+// many patterns prepares it once.
+type Path struct {
+	text  string
+	names []string
+}
 
-// MatchFolded is Match for a path that already went through Fold. Checking
-// one path against many patterns folds it once.
-func (p Pattern) MatchFolded(path string) bool {
-	if !p.ok || !strings.HasPrefix(path, "/") {
-		return false
-	}
+func NewPath(path string) Path {
+	text := Fold(path)
+	return Path{text, splitPath(text)}
+}
+
+// Match reports whether the pattern covers a canonical absolute path.
+func (p Pattern) Match(path string) bool { return p.MatchPath(NewPath(path)) }
+
+func (p *Pattern) MatchPath(path Path) bool {
 	// "/a/**" has the prefix "/a", which "/ab" also starts with; the full
-	// comparison below settles that.
-	if !strings.HasPrefix(path, p.prefix) {
-		return false
-	}
-	return matchSegs(p.segs, splitPath(path), func(s segment, name string) bool { return s.match(name) })
+	// comparison settles that.
+	return p.ok && strings.HasPrefix(path.text, "/") && strings.HasPrefix(path.text, p.prefix) &&
+		matchSegs(p.segs, path.names, segment.match)
 }
 
 // matchSegs matches names against segments, treating "**" as a star over whole

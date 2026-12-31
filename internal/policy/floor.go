@@ -117,10 +117,13 @@ func floor(d Dirs, canon func(string) (string, []string)) (out []FloorRule, link
 
 // OnFloor returns the floor rule that covers a path for the given access.
 func OnFloor(floor []FloorRule, path string, write bool) (FloorRule, bool) {
-	path = glob.Fold(path)
-	for _, f := range floor {
-		if (write || !f.WriteOnly) && f.Path.MatchFolded(path) {
-			return f, true
+	return firstFloor(floor, glob.NewPath(path), write)
+}
+
+func firstFloor(floor []FloorRule, path glob.Path, write bool) (FloorRule, bool) {
+	for i := range floor {
+		if (write || !floor[i].WriteOnly) && floor[i].Path.MatchPath(path) {
+			return floor[i], true
 		}
 	}
 	return FloorRule{}, false

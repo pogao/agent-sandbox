@@ -65,10 +65,10 @@ func by(reason Reason, r Rule) Decision {
 	return Decision{Allow: reason == ByAllow, Reason: reason, Rule: r.String(), Origin: r.Origin}
 }
 
-func firstPath(rules []Rule, folded string) (Rule, bool) {
-	for _, r := range rules {
-		if r.Path.MatchFolded(folded) {
-			return r, true
+func firstPath(rules []Rule, path glob.Path) (Rule, bool) {
+	for i := range rules {
+		if rules[i].Path.MatchPath(path) {
+			return rules[i], true
 		}
 	}
 	return Rule{}, false
@@ -78,12 +78,10 @@ func (p *Policy) decideFile(e event.Event) Decision {
 	if path.Clean(e.Target) != e.Target {
 		return Decision{Reason: ByDefault, Note: "the path is not resolved, so no rule can be applied to it"}
 	}
-	path := glob.Fold(e.Target)
+	path := glob.NewPath(e.Target)
 	write := e.Kind == event.FSWrite
-	for _, f := range p.Floor {
-		if (write || !f.WriteOnly) && f.Path.MatchFolded(path) {
-			return by(ByFloor, f.Rule)
-		}
+	if f, ok := firstFloor(p.Floor, path, write); ok {
+		return by(ByFloor, f.Rule)
 	}
 	if r, ok := firstPath(p.Deny, path); ok {
 		return by(ByDeny, r)
@@ -114,11 +112,11 @@ func (p *Policy) decideFile(e event.Event) Decision {
 			}
 		}
 	}
-	hidden := p.HiddenHome != nil && p.HiddenHome.Path.MatchFolded(path)
+	hidden := p.HiddenHome != nil && p.HiddenHome.Path.MatchPath(path)
 	grants := func(rules []Rule) (Rule, bool) {
-		for _, r := range rules {
-			if (!hidden || r.ReachesHiddenHome()) && r.Path.MatchFolded(path) {
-				return r, true
+		for i := range rules {
+			if (!hidden || rules[i].ReachesHiddenHome()) && rules[i].Path.MatchPath(path) {
+				return rules[i], true
 			}
 		}
 		return Rule{}, false
@@ -151,9 +149,9 @@ func (p *Policy) decideFile(e event.Event) Decision {
 func (p *Policy) Leads(e event.Event) (Rule, bool) {
 	switch {
 	case e.Kind == event.FSRead:
-		return firstPath(p.ListDirs, glob.Fold(e.Target))
+		return firstPath(p.ListDirs, glob.NewPath(e.Target))
 	case e.Kind == event.FSWrite && e.RawOp == event.OpCreate:
-		return firstPath(p.MakeDirs, glob.Fold(e.Target))
+		return firstPath(p.MakeDirs, glob.NewPath(e.Target))
 	}
 	return Rule{}, false
 }
@@ -165,7 +163,7 @@ func (r Rule) ReachesHiddenHome() bool {
 }
 
 func (p *Policy) decideExec(e event.Event) Decision {
-	path := glob.Fold(e.Target)
+	path := glob.NewPath(e.Target)
 	if r, ok := firstPath(p.ExecDeny, path); ok {
 		return by(ByDeny, r)
 	}

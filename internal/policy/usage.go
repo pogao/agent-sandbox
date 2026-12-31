@@ -34,7 +34,7 @@ func (u *Use) Add(p *Policy, events []event.Event) {
 			continue // with exec.default allow, no exec rule is ever the reason
 		}
 		var by []int
-		target := glob.Fold(e.Target)
+		target := glob.NewPath(e.Target)
 		for i, r := range rules {
 			// A rule also lets a run list the directories on the way, and
 			// create them if it may write.
