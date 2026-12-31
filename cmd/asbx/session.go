@@ -181,14 +181,14 @@ func envList(env map[string]string) (list, names []string) {
 	return list, names
 }
 
-// execute runs the command and writes the trace.
-func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]string, proxyConfig netproxy.Config, denyRead []string, reportAllows bool, policyHash string) (*event.Trace, *netproxy.Proxy, error) {
+// execute runs the command, writes the trace, and warns of paid attempts.
+func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]string, proxyConfig netproxy.Config, denyRead []string, reportAllows bool, policyHash string) (*event.Trace, error) {
 	if err := guard(p, s.out); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	proxy, err := netproxy.Start(proxyConfig)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	defer proxy.Close()
 	ports := append([]int{proxy.Port()}, s.ports...)
@@ -196,7 +196,7 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 	if opensPorts {
 		busy, err := seatbelt.BusyPorts()
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		s.busy = slices.DeleteFunc(busy, func(p int) bool { return slices.Contains(ports, p) })
 	}
@@ -208,7 +208,7 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
 	})
 	if err != nil {
-		return nil, proxy, err
+		return nil, err
 	}
 	busy := s.busy
 	if !opensPorts {
@@ -227,7 +227,11 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 		},
 		Records: append(res.Records, proxy.Records()...),
 	}
-	return t, proxy, t.WriteFile(s.tracePath())
+	if err := t.WriteFile(s.tracePath()); err != nil {
+		return nil, err
+	}
+	reportPaid(proxy)
+	return t, nil
 }
 
 func (s *session) tracePath() string { return filepath.Join(s.out, "trace.jsonl") }

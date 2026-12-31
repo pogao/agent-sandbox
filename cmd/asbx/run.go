@@ -74,15 +74,11 @@ func run(args []string) error {
 	}
 	// A private address passes only when a rule names it; a public name that
 	// resolves to one does not.
-	literal := func(target string) bool {
-		host := event.ProxyEvent(target, s.busy)
-		return isLocalTarget(target) && policy.Decide(p, host).Allow
-	}
-	t, proxy, err := s.execute(backend.Enforce, p, env, netproxy.Config{Allow: allow, AllowLiteral: literal}, nil, *reportAllows, hashFiles(doc.Files))
+	literal := func(target string) bool { return isLocalTarget(target) && allow(target) }
+	t, err := s.execute(backend.Enforce, p, env, netproxy.Config{Allow: allow, AllowLiteral: literal}, nil, *reportAllows, hashFiles(doc.Files))
 	if err != nil {
 		return err
 	}
-	reportPaid(proxy)
 	fmt.Fprint(os.Stderr, denialReport(p, t, s.tracePath(), *file, overlays, presetHint(p, t)))
 	if t.ExitCode != 0 {
 		if len(s.withheld) > 0 {

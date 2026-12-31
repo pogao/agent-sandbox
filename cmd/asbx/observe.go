@@ -30,11 +30,10 @@ func observe(args []string) error {
 	if err != nil {
 		return err
 	}
-	t, proxy, err := s.execute(backend.Observe, p, parentEnv(), netproxy.Config{}, private(s.dirs), true, "")
+	t, err := s.execute(backend.Observe, p, parentEnv(), netproxy.Config{}, private(s.dirs), true, "")
 	if err != nil {
 		return err
 	}
-	reportPaid(proxy)
 	events, denied := t.Events(), 0
 	for _, e := range events {
 		if e.Verdict == event.Deny {
