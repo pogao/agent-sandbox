@@ -90,6 +90,19 @@ func loadDocument(file string, overlays ...string) (*policy.Document, error) {
 	return policy.Loader{Presets: presets.FS}.Load(file, overlays...)
 }
 
+// loadPolicy gives a policy file the meaning it has in a workspace now.
+func loadPolicy(file, workspace string, overlays ...string) (*policy.Policy, error) {
+	doc, err := loadDocument(file, overlays...)
+	if err != nil {
+		return nil, err
+	}
+	dirs, err := currentDirs(workspace)
+	if err != nil {
+		return nil, err
+	}
+	return resolve(doc, dirs)
+}
+
 func resolve(doc *policy.Document, dirs policy.Dirs) (*policy.Policy, error) {
 	return policy.Resolver{Dirs: dirs, Canon: policy.Canon}.Resolve(doc)
 }

@@ -118,22 +118,14 @@ func policyExplain(args []string) error {
 	default:
 		return fmt.Errorf("unknown kind %q; use fs.read, fs.write, fs.meta, net.connect, net.listen, proc.exec, or platform", rest[0])
 	}
-	doc, err := loadDocument(*file)
-	if err != nil {
-		return err
-	}
-	dirs, err := currentDirs(*ws)
-	if err != nil {
-		return err
-	}
-	p, err := resolve(doc, dirs)
+	p, err := loadPolicy(*file, *ws)
 	if err != nil {
 		return err
 	}
 	target := rest[1]
 	if strings.HasPrefix(string(kind), "fs.") || kind == event.ProcExec {
 		if target == "~" || strings.HasPrefix(target, "~/") {
-			target = dirs.Home + target[1:]
+			target = p.Dirs.Home + target[1:]
 		}
 		if !strings.HasPrefix(target, "/") {
 			return fmt.Errorf("%q is not an absolute path", target)
@@ -191,19 +183,11 @@ func policyShow(args []string) error {
 		_, err = os.Stdout.Write(data)
 		return err
 	}
-	doc, err := loadDocument(*file)
+	p, err := loadPolicy(*file, *ws)
 	if err != nil {
 		return err
 	}
-	dirs, err := currentDirs(*ws)
-	if err != nil {
-		return err
-	}
-	p, err := resolve(doc, dirs)
-	if err != nil {
-		return err
-	}
-	fmt.Printf("~ = %s\n${workspace} = %s\n${tmp} = %s\n${state} = %s\n", dirs.Home, dirs.Workspace, dirs.Tmp, dirs.State())
+	fmt.Printf("~ = %s\n${workspace} = %s\n${tmp} = %s\n${state} = %s\n", p.Dirs.Home, p.Dirs.Workspace, p.Dirs.Tmp, p.Dirs.State())
 	section := ""
 	for _, r := range append(p.Rules(), p.Protected...) {
 		if r.Section != section {

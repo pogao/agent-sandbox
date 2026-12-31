@@ -17,15 +17,7 @@ func policyCompile(args []string) error {
 	if _, err := parse(fs, compileUsage, args); err != nil {
 		return err
 	}
-	doc, err := loadDocument(*file, overlays...)
-	if err != nil {
-		return err
-	}
-	dirs, err := currentDirs(*ws)
-	if err != nil {
-		return err
-	}
-	p, err := resolve(doc, dirs)
+	p, err := loadPolicy(*file, *ws, overlays...)
 	if err != nil {
 		return err
 	}
