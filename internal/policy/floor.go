@@ -106,19 +106,7 @@ func floor(d Dirs, canon func(string) (string, []string)) (out []FloorRule, link
 	}
 	add := func(list []string, writeOnly bool) {
 		for _, text := range list {
-			bases := []string{"/"}
-			rest := text
-			if r, ok := strings.CutPrefix(text, "~"); ok {
-				bases, rest = homes, r
-			}
-			for _, base := range bases {
-				if base == "" {
-					continue
-				}
-				pat, err := glob.Under(base, rest)
-				if err != nil {
-					panic("built-in sensitive list: " + text + ": " + err.Error())
-				}
+			for _, pat := range Places(homes, text) {
 				rule := Rule{Section: "floor", Text: text, Origin: Origin{File: "built-in sensitive list"}}
 				real, chain := canonPattern(pat, canon)
 				rule.Path = real
@@ -130,6 +118,29 @@ func floor(d Dirs, canon func(string) (string, []string)) (out []FloorRule, link
 	add(sensitive, false)
 	add(planted, true)
 	return out, links
+}
+
+// Places reads entries of a built-in list. One that starts with "~" stands for a
+// place in each of the homes.
+func Places(homes []string, entries ...string) []glob.Pattern {
+	var out []glob.Pattern
+	for _, text := range entries {
+		bases, rest := []string{"/"}, text
+		if r, ok := strings.CutPrefix(text, "~"); ok {
+			bases, rest = homes, r
+		}
+		for _, base := range bases {
+			if base == "" {
+				continue
+			}
+			pat, err := glob.Under(base, rest)
+			if err != nil {
+				panic("built-in place " + text + ": " + err.Error())
+			}
+			out = append(out, pat)
+		}
+	}
+	return out
 }
 
 // OnFloor returns the floor rule that covers a path for the given access.

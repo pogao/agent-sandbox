@@ -85,24 +85,6 @@ func (l linter) ownGround(pat glob.Pattern) bool {
 	return within(pat.Dir(), l.p.Dirs.Workspace) || within(pat.Dir(), l.p.Dirs.Tmp)
 }
 
-func (l linter) patterns(at []string) []glob.Pattern {
-	var out []glob.Pattern
-	for _, text := range at {
-		bases, rest := []string{"/"}, text
-		if r, ok := strings.CutPrefix(text, "~"); ok {
-			bases, rest = l.homes, r
-		}
-		for _, base := range bases {
-			pat, err := glob.Under(base, rest)
-			if err != nil {
-				panic("lint: built-in place " + text + ": " + err.Error())
-			}
-			out = append(out, pat)
-		}
-	}
-	return out
-}
-
 func (l linter) fileRisk(r policy.Rule) (Finding, bool) {
 	if l.ownGround(r.Path) {
 		return Finding{}, false
@@ -142,7 +124,7 @@ func (l linter) sharedPlace(pat glob.Pattern) (found place, all, ok bool) {
 		places = append(slices.Clone(shared), place{Warning, "every project beside this one", "~/code/other-project/**", []string{path.Dir(ws)}})
 	}
 	for _, s := range places {
-		for _, c := range l.patterns(s.at) {
+		for _, c := range policy.Places(l.homes, s.at...) {
 			for _, root := range instances(c, pat) {
 				// Hidden names are a class of their own: "~/.*" spans those.
 				for _, child := range []string{canary, "." + canary} {
@@ -175,7 +157,7 @@ func instances(c, pat glob.Pattern) []string {
 // no deny protects.
 func (l linter) reached(pat glob.Pattern, at []string, write bool) string {
 	for _, text := range at {
-		for _, c := range l.patterns([]string{text}) {
+		for _, c := range policy.Places(l.homes, text) {
 			for _, p := range overlap(pat, c) {
 				if !l.blocked(p, write) {
 					return text
@@ -201,7 +183,7 @@ func (l linter) socketRisk(r policy.Rule, sock glob.Pattern) (Finding, bool) {
 	}
 	for _, s := range controlSockets {
 		for _, text := range s.at {
-			for _, c := range l.patterns([]string{text}) {
+			for _, c := range policy.Places(l.homes, text) {
 				hit := c.Covers(sock)
 				if !strings.HasPrefix(text, "/**") {
 					hit = hit || slices.ContainsFunc(overlap(sock, c), func(p string) bool {
