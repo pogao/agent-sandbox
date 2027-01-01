@@ -383,3 +383,45 @@ func TestPackageFilesTheRunCannotRead(t *testing.T) {
 		}
 	}
 }
+
+// Yarn 2 and later ignore HTTPS_PROXY, so for a package proxy on another
+// machine they get the run's proxy in variables of their own. On loopback
+// they connect directly, and nothing is added.
+func TestPackageRunProxyVars(t *testing.T) {
+	s := newSandbox(t)
+	yarn := []string{"YARN_HTTP_PROXY", "YARN_HTTPS_PROXY"}
+	for _, c := range []struct {
+		packages string
+		want     []string
+	}{
+		{"proxy: http://127.0.0.1:8080", nil},
+		{"proxy: http://localhost:8080", nil},
+		{"proxy: 'http://[::1]:8080'", nil},
+		{"proxy: https://pkgs.example.com/team/", yarn},
+		{"proxy: http://10.0.0.5:4873", yarn},
+		{"registries: {npm: 'https://npm.example.com/'}", yarn},
+		{"{proxy: http://127.0.0.1:8080, registries: {npm: 'https://npm.example.com/'}}", yarn},
+		{"{proxy: https://pkgs.example.com, registries: {npm: 'http://127.0.0.1:4873/'}}", nil},
+		{"registries: {go: 'https://goproxy.example.com'}", nil},
+	} {
+		text := "version: 0\nextends: [base]\npackages:\n  " + c.packages + "\n"
+		if strings.HasPrefix(c.packages, "{") {
+			text = "version: 0\nextends: [base]\npackages: " + c.packages + "\n"
+		}
+		p := s.load(s.write(s.dirs.Tmp+"/policy.yaml", text))
+		got := p.Packages.RunProxyVars()
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.packages, got, c.want)
+		}
+		env := runtimeEnv(map[string]string{"YARN_HTTPS_PROXY": "http://elsewhere.example:3128"}, s.dirs, 4321, got...)
+		for _, name := range got {
+			if env[name] != "http://127.0.0.1:4321" {
+				t.Errorf("%s: %s=%q, want the run's proxy", c.packages, name, env[name])
+			}
+		}
+	}
+	var none *policy.Packages
+	if got := none.RunProxyVars(); got != nil {
+		t.Errorf("without packages: %q", got)
+	}
+}
