@@ -1,12 +1,16 @@
 package main
 
 import (
+	"errors"
 	"maps"
+	"net"
+	"net/netip"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/pogao/agent-sandbox/internal/event"
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
 
@@ -178,5 +182,77 @@ func TestPackageFiles(t *testing.T) {
 	}
 	if _, err := os.Stat(s.dirs.Workspace + "/.cargo"); err == nil {
 		t.Error("asbx wrote outside the throwaway home")
+	}
+}
+
+// docs/package-proxy-plan.md, unit 4: the line at the start, a proxy that
+// cannot be reached, a name that the run's proxy would refuse, and the line at
+// the end after a refused registry.
+func TestPackageStartLine(t *testing.T) {
+	s := newSandbox(t)
+	load := func(packages string) *policy.Packages {
+		return s.load(s.write(s.dirs.Tmp+"/policy.yaml", "version: 0\nextends: [base]\npackages:\n"+packages)).Packages
+	}
+	fine := func(string) error { return nil }
+	nowhere := func(string) ([]netip.Addr, error) { return nil, errors.New("no such host") }
+	got := packageStart(load("  proxy: http://127.0.0.1:8080\n"), nil, fine, nowhere)
+	if got != "asbx: dependencies only through the package proxy: http://127.0.0.1:8080 for npm, pypi, rubygems, go, cargo; the public registries are closed\n" {
+		t.Errorf("start line:\n%s", got)
+	}
+
+	// A proxy that refuses connections: a port that was just closed.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	s.must(err)
+	closed := l.Addr().String()
+	l.Close()
+	k := load("  proxy: https://pkgs.example.com\n  registries: {go: 'http://" + closed + "/go', cargo: 'https://pkgs.example.com/cargo/index/'}\n")
+	got = packageStart(k, []string{"cargo is not set up: reasons"}, dialCheck, func(host string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("192.168.1.20")}, nil // pkgs.example.com on the local network
+	})
+	for _, want := range []string{
+		"asbx: dependencies only through the package proxy: https://pkgs.example.com for npm, pypi, rubygems; http://" + closed + "/go for go; https://pkgs.example.com/cargo/index/ for cargo; the public registries are closed\n",
+		"asbx: cargo is not set up: reasons\n",
+		"asbx: the package proxy's name pkgs.example.com leads to this machine or the local network, and the run's proxy refuses such names; write the address in the URL instead\n",
+		"asbx: cannot connect to the package proxy at " + closed + " (connect: connection refused); the run goes on",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Count(got, "\n") != 4 {
+		t.Errorf("want 4 lines:\n%s", got)
+	}
+	got = packageStart(load("  registries: {npm: 'http://localhost:4873/'}\n"), nil, fine, nowhere)
+	if !strings.Contains(got, "http://localhost:4873/ for npm; no URL for pypi, so none of its packages can be downloaded; no URL for rubygems") {
+		t.Errorf("registries alone:\n%s", got)
+	}
+	if packageStart(nil, nil, fine, nowhere) != "" {
+		t.Error("a line without a package proxy")
+	}
+}
+
+func TestPackageEndLine(t *testing.T) {
+	s := newSandbox(t)
+	p := s.load(s.write(s.dirs.Tmp+"/policy.yaml", "version: 0\nextends: [base, toolchain/node]\npackages:\n  registries: {npm: 'http://127.0.0.1:4873/'}\n"))
+	trace := &event.Trace{Header: event.Header{Mode: "enforce", Workspace: s.dirs.Workspace, Home: s.dirs.Home, RealHome: s.dirs.RealHome, Tmp: s.dirs.Tmp, ExitCode: 1}}
+	for _, target := range []string{"registry.npmjs.org:443", "registry.npmjs.org:443", "registry.yarnpkg.com:443", "index.crates.io:443", "example.com:443"} {
+		trace.Records = append(trace.Records, event.Record{RawOp: event.OpProxyConnect, Arg: target, Verdict: event.Deny, Count: 1, Proc: "proxy"})
+	}
+	got := denialReport(p, trace, "trace.jsonl", "policy.yaml", nil, "")
+	for _, want := range []string{
+		"asbx: registry.npmjs.org and registry.yarnpkg.com, the public npm registry, was refused: a client was not pointed at the package proxy. asbx points npm_config_registry (npm, pnpm), YARN_REGISTRY (Yarn 1), YARN_NPM_REGISTRY_SERVER (Yarn 2 and later), or BUN_CONFIG_REGISTRY at http://127.0.0.1:4873/;",
+		"asbx: index.crates.io, the public crates.io registry, was refused: the package proxy has no URL for cargo; add one under packages.registries\n",
+		"net.connect registry.npmjs.org:443  by packages registry.npmjs.org at ",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Count(got, "the public") != 2 || strings.Contains(got, "example.com, the public") {
+		t.Errorf("a line too many:\n%s", got)
+	}
+	p = s.load(s.write(s.dirs.Tmp+"/without.yaml", "version: 0\nextends: [base]\n"))
+	if got := denialReport(p, trace, "trace.jsonl", "policy.yaml", nil, ""); strings.Contains(got, "the public") {
+		t.Errorf("a registry line without a package proxy:\n%s", got)
 	}
 }

@@ -95,7 +95,7 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	_ = notSetUp
+	fmt.Fprint(os.Stderr, packageStart(p.Packages, notSetUp, dialCheck, lookupHost))
 
 	s.withheld = withheld(env)
 

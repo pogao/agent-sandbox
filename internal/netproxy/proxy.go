@@ -208,6 +208,10 @@ func (p *Proxy) admit(ctx context.Context, target string) (string, error) {
 	return net.JoinHostPort(addrs[0].Unmap().String(), port), nil
 }
 
+// IsLocal reports addresses of this machine and of the networks around it,
+// which the proxy refuses for a name.
+func IsLocal(a netip.Addr) bool { return local(a) }
+
 // local reports addresses of this machine and of the networks around it.
 func local(a netip.Addr) bool {
 	a = a.Unmap()

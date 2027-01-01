@@ -60,6 +60,15 @@ type Packages struct {
 	sections map[string]string
 }
 
+// Key names the setting that gave an ecosystem its URL: packages.proxy, or
+// packages.registries.NAME. "" means it has none.
+func (k *Packages) Key(ecosystem string) string {
+	if k == nil {
+		return ""
+	}
+	return k.sections[ecosystem]
+}
+
 // URL returns the URL of an ecosystem, or "".
 func (k *Packages) URL(ecosystem string) string {
 	if k == nil {
