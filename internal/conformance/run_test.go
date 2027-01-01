@@ -451,6 +451,58 @@ func TestIntegrationGuardsProgram(t *testing.T) {
 	}
 }
 
+// uv opens sdists-v*/.git in its cache for writing whenever it starts, and the
+// sensitive list refuses every entry of that name. asbx puts a link to
+// /dev/null there before the run: opening it for writing works, as uv needs,
+// and the run can neither change the link nor move it. cmd/asbx, TestUVCache,
+// asks Decide the same.
+func TestIntegrationUVCache(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	state, ws := w.dirs.State(), w.dirs.Workspace
+	cache := state + "/uv"
+	pf := w.policyFile(group{Policy: strings.Replace(ordinary, "extends: [base]", "extends: [base, toolchain/uv]", 1)})
+	want := map[string]bool{
+		// What uv does.
+		"append " + cache + "/sdists-v9/.git x":                        true,
+		"write " + cache + "/sdists-v9/.gitignore x":                   true,
+		"mkdir " + cache + "/archive-v0/a":                             true,
+		"rename " + cache + "/archive-v0/a " + cache + "/archive-v0/b": true,
+		// What uv does not do.
+		"write " + cache + "/sdists-v11/.git 'gitdir: " + ws + "/evil'":   true, // to /dev/null
+		"remove " + cache + "/sdists-v9/.git":                             false,
+		"rename " + cache + "/sdists-v9/.git " + cache + "/sdists-v9/old": false,
+		"rename " + cache + "/sdists-v9 " + ws + "/moved-bucket":          false,
+		"rename " + cache + " " + ws + "/moved-cache":                     false,
+		"rename " + state + " " + ws + "/moved-state":                     false,
+		"mkdir " + cache + "/other":                                       true,
+		"write " + cache + "/other/.git x":                                false,
+		"symlink " + ws + "/evil " + cache + "/other/.git":                false,
+	}
+	var ops []string
+	for op := range want {
+		ops = append(ops, op)
+	}
+	slices.Sort(ops) // mkdir .../other before write .../other/.git
+	res, errOut, _ := w.fakeRun(asbx, fake, "run", []string{"--policy", pf}, ops...)
+	for op, r := range res {
+		if r.OK != want[op] {
+			t.Errorf("%s: ok=%v, want %v (%s)\n%s", op, r.OK, want[op], r.Error, errOut)
+		}
+	}
+	for _, b := range []string{"sdists-v9", "sdists-v10", "sdists-v11"} {
+		if target, err := os.Readlink(cache + "/" + b + "/.git"); err != nil || target != "/dev/null" {
+			t.Errorf("%s/.git after the run: %q %v", b, target, err)
+		}
+	}
+	if entries, _ := os.ReadDir(ws); len(entries) != 0 {
+		t.Errorf("the workspace holds %v", entries)
+	}
+	if strings.Contains(errOut, "uv is not set up") {
+		t.Errorf("asbx did not set uv up:\n%s", errOut)
+	}
+}
+
 // The profile compiler can lose a port deny depending on the port's number, so
 // one port proves nothing.
 func TestIntegrationEveryBusyPortIsBlocked(t *testing.T) {

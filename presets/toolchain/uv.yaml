@@ -1,0 +1,32 @@
+version: 0
+description: uv, the Python package manager, and packages from the public index. The run gets a cache of its own, because uv trusts whatever lies in yours, and uses a Python that is already installed.
+# uv asks the first Python on PATH and stops if it cannot read it: add
+# toolchain/homebrew for Homebrew's, toolchain/apple for /usr/bin/python3, or
+# a read of /Library/Frameworks/Python.framework/** for python.org's.
+filesystem:
+  write:
+    # uv opens sdists-v*/.git in its cache for writing whenever it starts,
+    # and the built-in sensitive list refuses every entry of that name.
+    # asbx puts a link to /dev/null there before the run, and the run can
+    # neither change it nor move the directories that hold it.
+    - ${state}/uv/**
+  not_needed: # with the settings below
+    - ~/.cache/uv/**
+network:
+  allow:
+    - pypi.org
+    - files.pythonhosted.org
+env:
+  set:
+    UV_CACHE_DIR: ${state}/uv
+    # A Python that uv downloads would be a program that later runs outside
+    # the sandbox.
+    UV_PYTHON_DOWNLOADS: never
+    # uv 0.14 asks com.apple.trustd.agent to check certificates unless it is
+    # given a file of them. The sandbox denies that service, because it can be
+    # made to fetch any address. uv 0.8 reads the same variable.
+    SSL_CERT_FILE: /etc/ssl/cert.pem
+# uv 0.8 stops with a panic when it cannot ask com.apple.SystemConfiguration.configd
+# for the system's proxy settings, before it makes any request; uv 0.14 does
+# without. That service also tells the run the DNS servers and network names,
+# so it is not granted here (docs/policy-reference.md, toolchain/uv).
