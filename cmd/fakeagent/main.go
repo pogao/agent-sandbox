@@ -8,7 +8,7 @@
 //
 // Each line is one operation; words may be quoted with '...' or "...".
 //
-//	read P | list P | stat P | write P [TEXT] | append P TEXT | mkdir P
+//	read P | list P | stat P | open P [r|w] | write P [TEXT] | append P TEXT | mkdir P
 //	remove P | rename A B | link A B | symlink A B | chmod P | touch P
 //	exec PATH ARG... | http URL | connect HOST:PORT | unix PATH
 //	listen PORT | loopback | lookup HOST | signal PID | sleep DURATION
@@ -114,6 +114,17 @@ func do(op string, args []string) error {
 	case "stat":
 		_, err := os.Lstat(args[0])
 		return err
+	case "open":
+		// Opens and closes, never reads or writes: safe on a terminal or a device.
+		flag := os.O_RDONLY
+		if arg(1) == "w" {
+			flag = os.O_WRONLY
+		}
+		f, err := os.OpenFile(args[0], flag|syscall.O_NOCTTY|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			return err
+		}
+		return f.Close()
 	case "write":
 		return os.WriteFile(args[0], []byte(arg(1)), 0o644)
 	case "append":

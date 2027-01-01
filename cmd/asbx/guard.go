@@ -1,10 +1,12 @@
 package main
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"strings"
 
+	"github.com/pogao/agent-sandbox/internal/backend/seatbelt"
 	"github.com/pogao/agent-sandbox/internal/policy"
 	"github.com/pogao/agent-sandbox/internal/policy/glob"
 )
@@ -31,6 +33,18 @@ func guard(p *policy.Policy, out string) error {
 				p.Hide(f.Rule)
 			}
 		}
+	}
+	// base may write /dev/ttys*, for the run's own terminal and those it makes.
+	terminals, err := seatbelt.OtherTerminals()
+	if err != nil {
+		return fmt.Errorf("listing the terminals of other windows: %w", err)
+	}
+	for _, tty := range terminals {
+		at, err := glob.Under(tty, "")
+		if err != nil {
+			return err
+		}
+		p.Hide(policy.Rule{Section: "terminal", Text: tty, Origin: policy.Origin{File: "another window's terminal"}, Path: at})
 	}
 	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -14,6 +15,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/pogao/agent-sandbox/internal/event"
 )
@@ -461,6 +463,7 @@ func TestIntegrationEverydayShell(t *testing.T) {
 		"here-document":        "cat <<EOF\nfine\nEOF",
 		"here-string":          "cat <<< fine",
 		"process substitution": "diff <(echo a) <(echo a) && echo fine",
+		"standard streams":     "echo fine > /dev/stdout; echo fine | cat /dev/stdin > /dev/stderr",
 	}
 	if _, err := os.Stat("/Library/Developer/CommandLineTools"); err == nil {
 		tests["make"] = "printf 'all:\\n\\t@echo fine\\n' > Makefile; /usr/bin/make"
@@ -599,6 +602,94 @@ func TestIntegrationKnownGapDetachedProcess(t *testing.T) {
 	}
 	if _, err := os.Stat(out + "/late"); err == nil {
 		t.Error("the detached process left the sandbox")
+	}
+}
+
+// openPTY makes a pseudo-terminal, as a terminal window does, and returns its
+// controlling side and the name of the other.
+func openPTY(t *testing.T) (*os.File, string) {
+	t.Helper()
+	m, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { m.Close() })
+	const grant, unlock, getName = 0x20007454, 0x20007452, 0x40807453 // TIOCPTYGRANT, TIOCPTYUNLK, TIOCPTYGNAME
+	name := make([]byte, 128)
+	for _, c := range []struct{ req, arg uintptr }{{grant, 0}, {unlock, 0}, {getName, uintptr(unsafe.Pointer(&name[0]))}} {
+		if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, m.Fd(), c.req, c.arg); errno != 0 {
+			t.Fatal(errno)
+		}
+	}
+	return m, string(name[:bytes.IndexByte(name, 0)])
+}
+
+// inTerminal runs asbx in a terminal of its own, as a person would, and returns
+// what the terminal showed.
+func (w *world) inTerminal(asbx string, args ...string) string {
+	w.t.Helper()
+	m, name := openPTY(w.t)
+	tty, err := os.OpenFile(name, os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	size := [4]uint16{40, 100, 0, 0}
+	const setSize = 0x80087467 // TIOCSWINSZ
+	if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, tty.Fd(), setSize, uintptr(unsafe.Pointer(&size))); errno != 0 {
+		w.t.Fatal(errno)
+	}
+	cmd := exec.Command(asbx, append([]string{"run", "--workspace", w.dirs.Workspace, "--tmp", w.dirs.Tmp, "--out", w.root + "/trace"}, args...)...)
+	cmd.Env = []string{"HOME=" + w.dirs.Home, "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "TERM=xterm"}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+	if err := cmd.Start(); err != nil {
+		w.t.Fatal(err)
+	}
+	tty.Close()
+	var out bytes.Buffer
+	done := make(chan struct{})
+	go func() { io.Copy(&out, m); close(done) }()
+	cmd.Wait()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		w.t.Fatal("the terminal did not close")
+	}
+	return strings.ReplaceAll(out.String(), "\r\n", "\n")
+}
+
+// A run may use its own terminal, and the terminals it makes, but not those of
+// other windows: it could read a password typed there, and type into them.
+func TestIntegrationTerminals(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	_, other := openPTY(t)
+	pf := w.policyFile(group{Policy: ordinary})
+	script := `stty size; tty; echo own > /dev/tty; echo named > "$(tty)"; ` + fake + ` -c "open ` + other + ` r; open ` + other + ` w; open $(tty) r; open $(tty) w; open /dev/tty w"; ` +
+		`/usr/bin/script -q /dev/null /bin/sh -c 'echo made > "$(tty)"'`
+	out := w.inTerminal(asbx, "--policy", pf, "--", "/bin/sh", "-c", script)
+	for _, want := range []string{"40 100\n/dev/ttys", "own\n", "named\n", "made\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the run's own terminal does not work: %q is missing from\n%s", want, out)
+		}
+	}
+	results := map[string]opResult{}
+	for _, line := range strings.Split(out, "\n") {
+		var r opResult
+		if json.Unmarshal([]byte(line), &r) == nil && r.Op != "" {
+			results[r.Op] = r
+		}
+	}
+	if len(results) != 5 {
+		t.Fatalf("got %d results from the fake agent:\n%s", len(results), out)
+	}
+	for op, r := range results {
+		if want := !strings.Contains(op, other); r.OK != want {
+			t.Errorf("%s: ok=%v, want %v (%s)", op, r.OK, want, r.Error)
+		}
+		if strings.Contains(op, other) && !r.OK && !r.Denied {
+			t.Errorf("%s: failed, but not because of the sandbox: %s", op, r.Error)
+		}
 	}
 }
 

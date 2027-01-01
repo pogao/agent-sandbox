@@ -202,6 +202,13 @@
     - {op: write /tmp/asbx-conformance-stray y, want: deny, why: "/tmp itself is not the run's temporary directory"}
     - {op: read $WS/a, want: deny, setup: write $WS/a x, why: a workspace gets nothing by itself}
     - {op: write /dev/null x, want: allow}
+    - {op: open /dev/zero r, want: allow}
+    - {op: open /dev/random r, want: allow}
+    - {op: open /dev/urandom r, want: allow}
+    - {op: open /dev/autofs_nowait r, want: allow, why: the C library opens it}
+    - {op: open /dev/stdin r, want: allow}
+    - {op: list /dev, want: allow, why: it leads to the devices base lists}
+    - {op: open /dev/profile r, want: deny, why: "base lists the devices programs need, not /dev/**"}
 
 - name: the floor wins over any allow
   policy: |
