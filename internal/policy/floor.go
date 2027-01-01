@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/pogao/agent-sandbox/internal/policy/glob"
@@ -92,6 +93,46 @@ var Personal = []string{
 	"~/Library/Calendars", "~/Library/CloudStorage", "~/Library/Mail", "~/Library/Messages", "~/Library/Mobile Documents",
 }
 
+// Shared places hold the data of many programs or projects. A workspace may
+// lie inside one, but may not be one or hold one. lint warns about rules that
+// reach into them.
+var Shared = append([]string{
+	"/", "/Users", "/Users/*", "~", "/Volumes", "/Volumes/*",
+	"~/Library", "~/Library/Preferences", "~/Library/Application Support", "~/Library/Containers", "~/Library/Group Containers", "~/Library/Caches",
+	"~/.config", "~/.local", "~/.local/share", "~/.local/state", "~/.cache",
+	"/private/tmp", "/private/var/folders", "/private/var/folders/*/*", "/private/var/folders/*/*/T", "/private/var/folders/*/*/C",
+}, Personal...)
+
+// checkWorkspace refuses a workspace that is, or holds, a place on the floor
+// or a shared one. A run may write everything in its workspace.
+func checkWorkspace(d Dirs, fl []FloorRule) error {
+	if d.Workspace == "" {
+		return nil
+	}
+	ws := glob.NewPath(d.Workspace)
+	holds := func(pat glob.Pattern) bool {
+		return within(pat.Dir(), d.Workspace) || pat.MatchPath(ws)
+	}
+	for _, f := range fl {
+		if f.Path.Dir() != "/" && holds(f.Path) { // not those that apply everywhere, such as /**/.env
+			return fmt.Errorf("workspace %s is or holds %s, which is on the built-in sensitive list; run from a project directory instead", d.Workspace, f.Text)
+		}
+	}
+	for _, pat := range Places(homesOf(d), Shared...) {
+		if holds(pat) {
+			return fmt.Errorf("workspace %s is or holds %s, which holds the data of many programs or projects; run from a project directory instead", d.Workspace, pat)
+		}
+	}
+	return nil
+}
+
+func homesOf(d Dirs) []string {
+	if d.RealHome != d.Home {
+		return []string{d.Home, d.RealHome}
+	}
+	return []string{d.Home}
+}
+
 // Floor resolves the sensitive list for a run. The entries for "~" cover both
 // the run's home and the account's real one.
 func Floor(d Dirs, canon func(string) (string, []string)) []FloorRule {
@@ -104,10 +145,7 @@ func floor(d Dirs, canon func(string) (string, []string)) (out []FloorRule, link
 	if canon == nil {
 		canon = func(p string) (string, []string) { return p, nil }
 	}
-	homes := []string{d.Home}
-	if d.RealHome != d.Home {
-		homes = append(homes, d.RealHome)
-	}
+	homes := homesOf(d)
 	add := func(list []string, writeOnly bool) {
 		for _, text := range list {
 			for _, pat := range Places(homes, text) {

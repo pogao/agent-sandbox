@@ -103,8 +103,12 @@ func (p *Policy) decideFile(e event.Event) Decision {
 				d.Note = "a run cannot change its own policy"
 			case "run output":
 				d.Note = "a run cannot change its own record"
-			case "submodule":
+			case "submodule", "hooks":
 				d.Note = "git runs the hooks in this directory, also outside the sandbox"
+			case "program":
+				d.Note = "a run cannot change the program that sandboxes it"
+			case "worktree":
+				d.Note = "git takes its settings, and the way to the repository, from these files, also outside the sandbox"
 			default:
 				d.Note = "replacing this symlink would change what a denied path leads to"
 			}

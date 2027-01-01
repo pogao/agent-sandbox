@@ -366,6 +366,38 @@ func TestWorkspaceMustNotContainHome(t *testing.T) {
 	}
 }
 
+// A run may write everything in its workspace.
+func TestWorkspaceMustNotHoldSensitiveOrSharedPlaces(t *testing.T) {
+	for ws, ok := range map[string]bool{
+		"/Users/dev/Library":                             false,
+		"/Users/dev/Library/Application Support":         false,
+		"/Users/dev/Library/Application Support/mytool":  true,
+		"/Users/dev/Documents":                           false,
+		"/Users/dev/Documents/project":                   true,
+		"/Users/dev/.ssh/work":                           false,
+		"/Users/dev/.config":                             false,
+		"/Users/dev/.config/mytool":                      true,
+		"/Users/dev/repos":                               true,
+		"/private/tmp":                                   false,
+		"/private/tmp/project":                           true,
+		"/private/var":                                   false,
+		"/private/var/folders/xy/abc/T":                  false,
+		"/private/var/folders/xy/abc/T/project":          true,
+		"/Volumes":                                       false,
+		"/Volumes/Backup":                                false,
+		"/Volumes/Backup/project":                        true,
+		"/Library":                                       true, // holds nothing on the list
+		"/Users/dev/Library/Application Support/Firefox": false,
+	} {
+		d := testDirs
+		d.Workspace = ws
+		_, err := (Resolver{Dirs: d}).Resolve(&Document{})
+		if (err == nil) != ok {
+			t.Errorf("workspace %s: err = %v, want accepted = %v", ws, err, ok)
+		}
+	}
+}
+
 func TestErrorsPointAtTheProblem(t *testing.T) {
 	tests := []struct {
 		name, text string

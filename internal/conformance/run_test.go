@@ -237,6 +237,111 @@ func TestIntegrationGuardsWhatIsThere(t *testing.T) {
 	}
 }
 
+// git runs, outside the sandbox and later, what lies where core.hooksPath
+// points, and takes its settings from the git directory of a worktree.
+func TestIntegrationGuardsGit(t *testing.T) {
+	asbx, fake := binaries(t)
+	git := func(w *world, dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = []string{"HOME=" + w.dirs.Home, "PATH=/usr/bin:/bin:/opt/homebrew/bin", "GIT_CONFIG_NOSYSTEM=1",
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com"}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	check := func(w *world, mode string, want map[string]bool) {
+		t.Helper()
+		var flags []string
+		if mode == "run" {
+			flags = []string{"--policy", w.policyFile(group{Policy: ordinary})}
+		}
+		var ops []string
+		for op := range want {
+			ops = append(ops, op)
+		}
+		res, errOut, _ := w.fakeRun(asbx, fake, mode, flags, ops...)
+		for op, r := range res {
+			if r.OK != want[op] {
+				t.Errorf("%s: %s: ok=%v, want %v (%s)\n%s", mode, op, r.OK, want[op], r.Error, errOut)
+			}
+		}
+	}
+
+	for _, mode := range []string{"observe", "run"} {
+		// A hooks directory that git names in the repository's settings.
+		w := newWorld(t, fake)
+		git(w, w.dirs.Workspace, "init", "-q")
+		git(w, w.dirs.Workspace, "config", "core.hooksPath", ".husky")
+		ws := w.dirs.Workspace
+		check(w, mode, map[string]bool{
+			"mkdir " + ws + "/.husky":              false,
+			"write " + ws + "/.husky/pre-commit x": false,
+			"write " + ws + "/husky-notes x":       true,
+		})
+
+	}
+
+	// A worktree whose main checkout lies outside the workspace. Observe mode
+	// writes only where it is told to, so a worktree cannot commit there.
+	w := newWorld(t, fake)
+	main := w.root + "/main"
+	os.Remove(w.dirs.Workspace)
+	git(w, w.root, "init", "-q", main)
+	git(w, main, "commit", "-q", "--allow-empty", "-m", "init")
+	git(w, main, "worktree", "add", "-q", w.dirs.Workspace)
+	own := main + "/.git/worktrees/ws"
+	check(w, "run", map[string]bool{
+		"read " + main + "/.git/HEAD":                true,
+		"write " + main + "/.git/objects/new x":      true,
+		"write " + main + "/.git/refs/heads/topic x": true,
+		"write " + own + "/index x":                  true,
+		"write " + own + "/config.worktree x":        false,
+		"write " + own + "/commondir x":              false,
+		"write " + own + "/gitdir x":                 false,
+		"write " + main + "/.git/config x":           false,
+		"write " + main + "/.git/description x":      false,
+		"read " + main + "/README":                   false,
+	})
+
+	// A .git file that points at a worktree of a repository that does not
+	// point back.
+	w = newWorld(t, fake)
+	other := w.root + "/other"
+	git(w, w.root, "init", "-q", other)
+	git(w, other, "commit", "-q", "--allow-empty", "-m", "init")
+	git(w, other, "worktree", "add", "-q", w.root+"/real-worktree")
+	w.setup(group{Setup: []string{"write $WS/.git 'gitdir: " + other + "/.git/worktrees/real-worktree'"}})
+	check(w, "run", map[string]bool{
+		"read " + other + "/.git/HEAD":           false,
+		"write " + other + "/.git/objects/new x": false,
+	})
+
+	// A hooks directory that holds the workspace.
+	w = newWorld(t, fake)
+	git(w, w.dirs.Workspace, "init", "-q")
+	git(w, w.dirs.Workspace, "config", "core.hooksPath", ".")
+	cmd := exec.Command(asbx, "run", "--workspace", w.dirs.Workspace, "--tmp", w.dirs.Tmp, "--out", w.root+"/trace",
+		"--policy", w.policyFile(group{Policy: ordinary}), "--", fake, "-c", "write "+w.dirs.Workspace+"/pre-commit x")
+	cmd.Env = []string{"HOME=" + w.dirs.Home, "PATH=/usr/bin:/bin:/opt/homebrew/bin"}
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "core.hooksPath") {
+		t.Errorf("a run started although git takes hooks from the workspace itself (%v):\n%s", err, out)
+	}
+}
+
+// A run cannot replace the program that sandboxes it, even where it may write.
+func TestIntegrationGuardsProgram(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	pf := w.policyFile(group{Policy: strings.Replace(ordinary, `write: ["${workspace}/**"]`, `write: ["${workspace}/**", "`+filepath.Dir(asbx)+`/**"]`, 1)})
+	res, errOut, _ := w.fakeRun(asbx, fake, "run", []string{"--policy", pf}, "write "+asbx+" x", "write "+filepath.Dir(asbx)+"/beside x")
+	for op, r := range res {
+		if want := strings.HasSuffix(op, "beside x"); r.OK != want {
+			t.Errorf("%s: ok=%v, want %v (%s)\n%s", op, r.OK, want, r.Error, errOut)
+		}
+	}
+}
+
 // The profile compiler can lose a port deny depending on the port's number, so
 // one port proves nothing.
 func TestIntegrationEveryBusyPortIsBlocked(t *testing.T) {
@@ -743,7 +848,8 @@ func TestIntegrationSystemServices(t *testing.T) {
 
 	// Refused: each fails or prints nothing, and the trace shows the sandbox
 	// refusing it what it asked for.
-	refused := []struct{ name, cmd, proc, denied string }{
+	type refusal struct{ name, cmd, proc, denied string }
+	refused := []refusal{
 		// The ruler pasteboard, which holds no secret, through the same
 		// service as the clipboard.
 		{"read a pasteboard", "/usr/bin/pbpaste -pboard ruler", "pbpaste", "com.apple.pasteboard.1"},
@@ -786,24 +892,36 @@ func TestIntegrationSystemServices(t *testing.T) {
 	t.Cleanup(func() { exec.Command("/bin/launchctl", "unsetenv", label).Run() })
 	countCmds = append(countCmds, "/bin/launchctl setenv "+label+" canary")
 
-	status, bytes, tr := w.probe(asbx, cmds)
+	// The kernel drops log messages when the machine is busy, so a refusal
+	// that did not show is looked for again in another run.
+	seen := func(denied map[string]bool, proc, what string) bool {
+		return slices.ContainsFunc(slices.Collect(maps.Keys(denied)), func(k string) bool {
+			return strings.HasPrefix(k, proc+" ") && strings.Contains(k, what)
+		})
+	}
 	denied := map[string]bool{}
-	for _, r := range tr.Records {
-		if r.Verdict == event.Deny {
-			denied[r.Proc+" "+r.Arg] = true
+	for attempt := 0; attempt < 3; attempt++ {
+		status, bytes, tr := w.probe(asbx, cmds)
+		for _, r := range tr.Records {
+			if r.Verdict == event.Deny {
+				denied[r.Proc+" "+r.Arg] = true
+			}
+		}
+		for i, p := range refused {
+			if status[i] == 0 && bytes[i] > 0 {
+				t.Errorf("%s: %s succeeded and printed %d bytes", p.name, p.cmd, bytes[i])
+			}
+		}
+		if !slices.ContainsFunc(refused, func(p refusal) bool { return p.proc != "" && !seen(denied, p.proc, p.denied) }) {
+			break
 		}
 	}
-	for i, p := range refused {
-		if status[i] == 0 && bytes[i] > 0 {
-			t.Errorf("%s: %s succeeded and printed %d bytes", p.name, p.cmd, bytes[i])
-		}
-		if p.proc != "" && !slices.ContainsFunc(slices.Collect(maps.Keys(denied)), func(k string) bool {
-			return strings.HasPrefix(k, p.proc+" ") && strings.Contains(k, p.denied)
-		}) {
+	for _, p := range refused {
+		if p.proc != "" && !seen(denied, p.proc, p.denied) {
 			t.Errorf("%s: the sandbox did not refuse %s %s, so the probe shows nothing", p.name, p.proc, p.denied)
 		}
 	}
-	status, _, _ = w.probe(asbx, countCmds)
+	status, _, _ := w.probe(asbx, countCmds)
 	for j, c := range counts {
 		if status[j] == 0 {
 			t.Errorf("%s: %s finds something in the sandbox", c.name, c.cmd)

@@ -313,3 +313,17 @@ func TestSummarize(t *testing.T) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
+
+// A workspace may not be or hold a place that lint calls shared, so the two
+// lists must agree.
+func TestSharedPlacesAgreeWithPolicy(t *testing.T) {
+	var here []string
+	for _, p := range shared {
+		here = append(here, p.at...)
+	}
+	slices.Sort(here)
+	there := slices.Sorted(slices.Values(policy.Shared))
+	if !slices.Equal(here, there) {
+		t.Errorf("lint's shared places differ from policy.Shared:\nlint:   %v\npolicy: %v", here, there)
+	}
+}

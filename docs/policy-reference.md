@@ -61,12 +61,20 @@ presets. That takes about five failed runs, because a program stops at the first
 3. **Write includes read.**
 4. **The sensitive list beats everything.** No policy can allow the paths in [the last
    section](#the-sensitive-list).
-5. **A run cannot change its own policy files or its own trace.**
+5. **A run cannot change its own policy files, its own trace, or the `asbx` program.**
 6. **File names, sizes and times are visible everywhere.** Only contents are controlled.
 7. **A file rule covers the way there.** The directories that lead to a path of a rule can be listed,
    and created if the rule is for writing. That opens nothing else in them: `~/.cache/tool/**` lets a
    run see the names in `~` and make a missing `~/.cache`, and no more. Directories that a wildcard
    stands for are not included.
+8. **The workspace is a project.** `asbx` refuses a workspace that is, or holds, a home directory, a
+   place on the sensitive list, or a place that holds the data of many programs or projects, such as
+   `~/Library`, `~/.config`, `~/Documents`, `/Volumes/Disk`, or `/private/tmp`. A project inside one of
+   them is fine.
+9. **A git worktree can commit.** If the workspace is a worktree, and the main checkout lists it as
+   one, the run may read the main checkout's git directory and write its objects, refs, and logs, and
+   its own directory there. The files that say where the repository is, and its settings, stay
+   read-only.
 
 ## Keys
 
@@ -289,7 +297,9 @@ and browsers, shell history, and every file called `.env`, `.env.local`, or `.en
 such as `.env.production`, are often committed, so they stay readable. Deny them if yours hold secrets.
 
 **Read but never written:** shell startup files, `~/Library/LaunchAgents`, `~/.gitconfig`,
-`~/.config/git/config`, and in every git repository `hooks/` and `config`.
+`~/.config/git/config`, in every git repository `hooks/` and `config`, and the directory that
+`core.hooksPath` names for the workspace's repository, such as `.husky`. If that directory holds the
+workspace, the run does not start.
 
 The last one means that `git init`, `git clone`, `git config`, and `git remote add` fail inside the
 sandbox. Do those steps outside. For the same reason, nothing whose name ends in `.git` can be created, renamed, or deleted.
@@ -305,6 +315,8 @@ sandbox. Do those steps outside. For the same reason, nothing whose name ends in
 | `localhost:*` does not cover ports that were in use when the run started, but does cover a service that starts later | Low | Seatbelt cannot tell whose port it is |
 | A terminal window opened after the run started can be opened by the run, to read what is typed there and to type into it | Low | The run may open the terminals it makes itself, and Seatbelt cannot tell whose terminal it is. The terminals that exist when the run starts are denied, except its own |
 | A run can ask launchd for the owner's services: their names, programs, and arguments, and the environment variables each is given (`launchctl print gui/UID/LABEL`). A service that gets a token through its environment gives it away | Medium | launchd answers any process that can inspect itself, and a process that cannot inspect itself does not start. Keep tokens out of the `EnvironmentVariables` of launch agents, and out of `launchctl setenv` |
+| A repository nested in the workspace, with a `core.hooksPath` of its own, can get a hook planted there | Low | Only the workspace's own repository is asked when the run starts. Its `.git/hooks` is on the sensitive list like every other |
+| In observe mode a git worktree cannot commit | Not a hole | Observe writes only to the workspace, `${tmp}`, and `--allow-write` |
 | A run can read the host name | Low | Programs read it when they start, through `sysctl` |
 | A port opened under a `localhost` rule may be bound to all interfaces | Low | Seatbelt does not distinguish them. An outside client could open a connection in a test, but no data arrived |
 | `exec.deny` matches a path, not a program | Low | A copy has another path |

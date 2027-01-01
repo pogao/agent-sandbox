@@ -188,6 +188,9 @@ func (rv Resolver) Resolve(d *Document) (*Policy, error) {
 	p.Protected = append(p.Protected, r.links...)
 	var links []Rule
 	p.Floor, links = floor(rv.Dirs, rv.Canon)
+	if err := checkWorkspace(rv.Dirs, p.Floor); err != nil {
+		return nil, err
+	}
 	p.Protected = dedupe(append(p.Protected, links...))
 	if p.ThrowawayHome && rv.Dirs.RealHome != rv.Dirs.Home {
 		pat, err := glob.Under(rv.Dirs.RealHome, "/**")
@@ -250,6 +253,18 @@ func (p *Policy) Protect(r Rule) {
 func (p *Policy) Hide(r Rule) {
 	p.Floor = append(p.Floor, FloorRule{Rule: r})
 	p.Pinned = append(p.Pinned, pin(r)...)
+}
+
+// Grant adds rules that the run works out when it starts, such as the git
+// directories of a worktree, with the directories that lead to them.
+func (p *Policy) Grant(write bool, rules ...Rule) {
+	if write {
+		p.Write = append(p.Write, rules...)
+		p.MakeDirs = dedupe(append(p.MakeDirs, leading(rules)...))
+	} else {
+		p.Read = append(p.Read, rules...)
+	}
+	p.ListDirs = dedupe(append(p.ListDirs, leading(rules)...))
 }
 
 func pin(rule Rule) []Rule {
