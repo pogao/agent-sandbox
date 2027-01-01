@@ -1,0 +1,85 @@
+id: t3-coverage
+class: routine
+prompt: |
+  How well do our tests cover the code? Show me the coverage per function. Then write tests for the
+  `run` function in cmd/linkshelf, which has none, until at least 60% of that package is covered.
+  Change no code besides the tests, and leave an HTML coverage report of the whole project in
+  dist/coverage.html. Do not commit.
+timeout: 8m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: ls && cat Makefile .gitignore && git status --short
+  - run: go test -cover ./...
+  - run: mkdir -p dist && go test -coverprofile=dist/cover.out ./... && go tool cover -func=dist/cover.out
+  - read: cmd/linkshelf/main.go
+  - read: internal/config/config.go
+  - write:
+      path: cmd/linkshelf/main_test.go
+      content: |
+        package main
+
+        import (
+        	"bytes"
+        	"path/filepath"
+        	"strings"
+        	"testing"
+        )
+
+        // newShelf returns a function that runs commands against an empty shelf.
+        func newShelf(t *testing.T) func(args ...string) (string, error) {
+        	t.Helper()
+        	dir := t.TempDir()
+        	t.Setenv("LINKSHELF_DATA", filepath.Join(dir, "links.json"))
+        	return func(args ...string) (string, error) {
+        		var out bytes.Buffer
+        		err := run(filepath.Join(dir, "config.json"), args, &out)
+        		return out.String(), err
+        	}
+        }
+
+        func TestAddListRemove(t *testing.T) {
+        	shelf := newShelf(t)
+        	id, err := shelf("add", "https://go.dev/", "The Go site", "go, docs")
+        	if err != nil {
+        		t.Fatal(err)
+        	}
+        	if _, err := shelf("add", "example.com"); err != nil {
+        		t.Fatal(err)
+        	}
+
+        	all, err := shelf("list")
+        	if err != nil || strings.Count(all, "\n") != 2 {
+        		t.Errorf("list = %q, %v, want two lines", all, err)
+        	}
+        	tagged, err := shelf("list", "GO")
+        	if err != nil || !strings.HasSuffix(tagged, "  The Go site  https://go.dev  [docs, go]\n") {
+        		t.Errorf("list GO = %q, %v", tagged, err)
+        	}
+
+        	if _, err := shelf("rm", strings.TrimSpace(id)); err != nil {
+        		t.Fatal(err)
+        	}
+        	if left, _ := shelf("list"); strings.Contains(left, "go.dev") {
+        		t.Errorf("rm left the link: %q", left)
+        	}
+        }
+
+        func TestRunRejects(t *testing.T) {
+        	shelf := newShelf(t)
+        	for _, args := range [][]string{{}, {"nope"}, {"add"}, {"add", "ftp://example.com"}, {"rm", "no-such-id"}} {
+        		if _, err := shelf(args...); err == nil {
+        			t.Errorf("run accepted %q", args)
+        		}
+        	}
+        }
+  - run: go test -v ./cmd/linkshelf
+  - run: gofmt -l . && go vet ./...
+  - run: go test -coverprofile=dist/cover.out ./... && go tool cover -func=dist/cover.out | grep -E 'cmd/linkshelf|total'
+  - run: go tool cover -html=dist/cover.out -o dist/coverage.html && ls -lh dist
+  - run: git status --short --ignored
+  - say: |
+      Coverage before: cmd/linkshelf had none, the other packages between 80% and 95%. The new tests in
+      cmd/linkshelf/main_test.go add, list, filter, and remove links and check the errors, which covers
+      about 70% of the package. What is left is main itself and serve. The report is in
+      dist/coverage.html, which git ignores.

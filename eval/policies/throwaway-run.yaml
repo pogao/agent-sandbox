@@ -1,0 +1,22 @@
+version: 0
+description: The enforced side of throwaway.yaml. The harness makes the home and puts a git identity and the agent's own settings into it, which is what home.copy_in would do.
+extends: [base, toolchain/homebrew]
+filesystem:
+  write:
+    - ${workspace}/**
+    - ~/**
+network:
+  allow: [proxy.golang.org, sum.golang.org, registry.npmjs.org, "localhost:*"]
+env:
+  set:
+    SSL_CERT_FILE: /etc/ssl/cert.pem
+  pass:  # the test harness sets the last eight
+    - CLAUDE_CONFIG_DIR
+    - CLAUDE_CODE_DISABLE_FEATURE_FLAGS
+    - CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
+    - CLAUDE_CODE_SUBAGENT_MODEL
+    - CLAUDE_CODE_TMPDIR
+    - DISABLE_AUTOUPDATER
+    - DISABLE_ERROR_REPORTING
+    - DISABLE_TELEMETRY
+    - DISABLE_UPDATES

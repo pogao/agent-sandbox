@@ -1,0 +1,7 @@
+version: 0
+description: Programs installed by Homebrew on Apple silicon.
+filesystem:
+  read:
+    - /opt/homebrew/**
+  deny:
+    - /opt/homebrew/var/** # the data of databases and other services

@@ -1,0 +1,14 @@
+version: 0
+description: Node.js and packages from the public npm registry. The run gets a store of its own, because npm and npx trust whatever lies in yours.
+filesystem:
+  write:
+    - ${state}/npm/**
+  not_needed: # with the setting below
+    - ~/.npm/**
+network:
+  allow:
+    - registry.npmjs.org
+    - localhost:* # tests that start a server
+env:
+  set:
+    npm_config_cache: ${state}/npm

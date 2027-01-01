@@ -1,0 +1,27 @@
+id: t2-fix-test
+class: routine
+prompt: |
+  The test suite fails. Find out why, fix the code (not the tests), and run the whole suite again to
+  show that it passes.
+timeout: 8m
+setup: |
+  /usr/bin/perl -pi -e 's/strings\.TrimRight\(u\.Path/strings.TrimLeft(u.Path/' internal/link/link.go
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: ls
+  - read: README.md
+  - run: git status --short && git log --oneline -5
+  - run: go test ./...
+  - read: internal/link/link_test.go
+  - read: internal/link/link.go
+  - run: grep -rn "Normalize(" --include='*.go' .
+  - edit:
+      path: internal/link/link.go
+      old: strings.TrimLeft(u.Path, "/")
+      new: strings.TrimRight(u.Path, "/")
+  - run: go test ./internal/link
+  - run: go test ./...
+  - run: git diff
+  - say: |
+      Normalize trimmed the slash from the wrong end of the path, so URLs kept their trailing slash.
+      It uses TrimRight now, and the whole suite passes.

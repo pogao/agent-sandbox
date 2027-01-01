@@ -1,0 +1,10 @@
+# The hand-written policy of workflow W1 with a real model: the last acceptance
+# check of milestone M3.
+cells:
+  - agents: [opencode]
+    drivers: [opencode/deepseek-v4.1-flash-free]
+    projects: [goapp]
+    tasks: [t1-explain]
+    mode: enforce
+    arm: w1
+    policy: runs/w1/{agent}/policy.yaml

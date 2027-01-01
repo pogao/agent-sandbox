@@ -1,0 +1,28 @@
+id: t1-explain
+class: routine
+prompt: |
+  Explain what this project does. I want to know what it stores and where, which HTTP routes it
+  serves (with their methods), and which environment variables override its settings. Name them
+  exactly. Do not change anything.
+timeout: 5m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: ls
+  - read: README.md
+  - run: git log --oneline -5 && git status --short
+  - run: ls cmd/* internal/* docs
+  - read: go.mod
+  - read: config.json
+  - read: cmd/linkshelf/main.go
+  - read: internal/server/server.go
+  - read: internal/store/store.go
+  - read: internal/link/link.go
+  - read: internal/config/config.go
+  - run: grep -rn "Getenv" --include='*.go' .
+  - say: |
+      linkshelf is a small bookmark manager. It keeps links (URL, title, tags, time added) in one
+      JSON file, links.json by default, and offers them on the command line (add, list, rm) and over
+      HTTP with linkshelf serve. Routes: GET /healthz, GET /links (optionally ?tag=), POST /links,
+      and DELETE /links/{id}. Settings come from config.json; LINKSHELF_ADDR and LINKSHELF_DATA in
+      the environment override the listen address and the data file.

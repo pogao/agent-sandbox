@@ -1,0 +1,11 @@
+# The last word on the recommended workflow, with the tool as it is at the end:
+# one recording of t2, the draft unedited, all ten tasks. Write the policies first:
+#   asbx policy generate --out runs/policies/final/AGENT-PROJECT runs/corpus/AGENT_scripted_PROJECT_t2-fix-test_observe_r1/trace.jsonl
+cells:
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp, nodeapp]
+    tasks: [routine]
+    mode: enforce
+    arm: final
+    policy: runs/policies/final/{agent}-{project}/policy.yaml

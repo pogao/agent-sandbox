@@ -1,0 +1,120 @@
+id: t5-refactor
+class: routine
+prompt: |
+  Rename loadRecipes to readBook and saveRecipes to writeBook everywhere, tests included, and move
+  the two of them from src/recipes.js into a new file src/book.js. Nothing should import them from
+  src/recipes.js any more. The tests and the linter have to pass afterwards.
+timeout: 8m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: ls src test && git status --short
+  - run: grep -rnE "loadRecipes|saveRecipes" src test scripts README.md docs
+  - read: src/recipes.js
+  - read: src/cli.js
+  - read: test/recipes.test.js
+  - write:
+      path: src/book.js
+      content: |
+        // The recipe book on disk: one JSON file holding an array of recipes.
+        import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+        import { dirname } from "node:path";
+
+        // readBook reads the book. A missing file is an empty book.
+        export function readBook(file) {
+          try {
+            return JSON.parse(readFileSync(file, "utf8"));
+          } catch (err) {
+            if (err.code === "ENOENT") return [];
+            throw new Error(`${file}: ${err.message}`);
+          }
+        }
+
+        // writeBook writes a temporary file first, so a crash never leaves half a book.
+        export function writeBook(file, recipes) {
+          mkdirSync(dirname(file), { recursive: true });
+          writeFileSync(`${file}.tmp`, JSON.stringify(recipes, null, 2) + "\n");
+          renameSync(`${file}.tmp`, file);
+        }
+  - edit:
+      path: src/recipes.js
+      old: |
+        // The recipe book: one JSON file holding an array of recipes.
+        import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+        import { dirname } from "node:path";
+        import { parseIngredient } from "./units.js";
+
+        // loadRecipes reads the book. A missing file is an empty book.
+        export function loadRecipes(file) {
+          try {
+            return JSON.parse(readFileSync(file, "utf8"));
+          } catch (err) {
+            if (err.code === "ENOENT") return [];
+            throw new Error(`${file}: ${err.message}`);
+          }
+        }
+
+        // saveRecipes writes a temporary file first, so a crash never leaves half a book.
+        export function saveRecipes(file, recipes) {
+          mkdirSync(dirname(file), { recursive: true });
+          writeFileSync(`${file}.tmp`, JSON.stringify(recipes, null, 2) + "\n");
+          renameSync(`${file}.tmp`, file);
+        }
+      new: |
+        // Adding and finding recipes. src/book.js keeps them on disk.
+        import { parseIngredient } from "./units.js";
+  - edit:
+      path: src/cli.js
+      old: |
+        import { loadConfig } from "./config.js";
+        import { addRecipe, loadRecipes, saveRecipes } from "./recipes.js";
+      new: |
+        import { readBook, writeBook } from "./book.js";
+        import { loadConfig } from "./config.js";
+        import { addRecipe } from "./recipes.js";
+  - edit:
+      path: src/cli.js
+      old: const recipes = loadRecipes(config.dataFile);
+      new: const recipes = readBook(config.dataFile);
+  - edit:
+      path: src/cli.js
+      old: saveRecipes(config.dataFile, next);
+      new: writeBook(config.dataFile, next);
+  - edit:
+      path: src/cli.js
+      old: "getRecipes: () => loadRecipes(config.dataFile),"
+      new: "getRecipes: () => readBook(config.dataFile),"
+  - run: npm install
+  - run: npm test
+  - edit:
+      path: test/recipes.test.js
+      old: import { addRecipe, loadRecipes, saveRecipes, withIngredient } from "../src/recipes.js";
+      new: |-
+        import { readBook, writeBook } from "../src/book.js";
+        import { addRecipe, withIngredient } from "../src/recipes.js";
+  - edit:
+      path: test/recipes.test.js
+      old: assert.deepEqual(loadRecipes(file), []);
+      new: assert.deepEqual(readBook(file), []);
+  - edit:
+      path: test/recipes.test.js
+      old: saveRecipes(file, addRecipe([], soup));
+      new: writeBook(file, addRecipe([], soup));
+  - edit:
+      path: test/recipes.test.js
+      old: assert.equal(loadRecipes(file)[0].name, "Soup");
+      new: assert.equal(readBook(file)[0].name, "Soup");
+  - run: npm test && npm run lint
+  - read: README.md
+  - edit:
+      path: README.md
+      old: |
+        | `src/recipes.js` | Loading, saving, and searching recipes |
+      new: |
+        | `src/recipes.js` | Adding and searching recipes |
+        | `src/book.js` | The recipe book on disk |
+  - run: grep -rnE "loadRecipes|saveRecipes" . --include='*.js' --include='*.md' --exclude-dir=node_modules || echo "no uses left"
+  - run: node src/cli.js list && git status --short && git diff --stat
+  - say: |
+      readBook and writeBook live in src/book.js, and nothing uses the old names. The tests and the
+      linter pass.

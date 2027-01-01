@@ -1,0 +1,373 @@
+# What a policy means, as a table. Each operation runs twice: through
+# policy.Decide, and by the fake agent under the real sandbox. Both must give
+# the same answer as "want".
+#
+# $WS is the workspace, $HOME the run's home, $TMP its temporary directory,
+# $OUT a directory no rule mentions, $BUSY a loopback port another program
+# listens on, $SOCK a Unix socket another program listens on, $FAKE the fake
+# agent. Operations in one group run in order, in one sandbox.
+#
+# "gap" marks a known difference between what the policy says and what the
+# sandbox does. It names the entry in docs/policy-reference.md.
+
+- name: the way to a path
+  policy: |
+    version: 0
+    extends: [base]
+    filesystem:
+      read: ["$OUT/r/a/b/file"]
+      write: ["$OUT/w/a/b/**", "$OUT/v/secret/x/**", "$OUT/g/.git/objects/**"]
+      deny: ["$OUT/v/secret"]
+  setup:
+    - write $OUT/r/a/b/file x
+    - write $OUT/r/a/other x
+    - write $OUT/r/a/dir/f x
+    - write $OUT/w/other x
+    - mkdir $OUT/v
+  ops:
+    - {op: list $OUT/r/a/b, want: allow}
+    - {op: list $OUT/r/a, want: allow}
+    - {op: list $OUT, want: allow}
+    - {op: read $OUT/r/a/other, want: deny, why: a name can be seen but not its contents}
+    - {op: list $OUT/r/a/dir, want: deny}
+    - {op: write $OUT/r/a/new x, want: deny}
+    - {op: chmod $OUT/r/a, want: deny}
+    - {op: mkdir $OUT/w/a, want: allow, why: missing directories can be created}
+    - {op: mkdir $OUT/w/a/b, want: allow}
+    - {op: write $OUT/w/a/b/f x, want: allow}
+    - {op: mkdir $OUT/w/a/c, want: deny}
+    - {op: append $OUT/w/other x, want: deny}
+    - {op: chmod $OUT/w/a, want: deny, why: created is all}
+    - {op: rename $OUT/w/a $OUT/w/z, want: deny}
+    - {op: mkdir $OUT/v/secret, want: deny, why: a deny is stronger}
+    - {op: mkdir $OUT/g, want: allow}
+    - {op: mkdir $OUT/g/.git, want: deny, why: so is the floor}
+
+- name: files
+  policy: |
+    version: 0
+    extends: [base]
+    filesystem:
+      read: ["$OUT/readable/**", "$OUT/one.txt", "$OUT/glob/*/data-*.txt"]
+      write: ["${workspace}/**"]
+      deny: ["${workspace}/secret/**", "${workspace}/deep/a/b/key"]
+  setup:
+    - write $WS/a.txt x
+    - write $WS/dir/f x
+    - write $WS/secret/k x
+    - write $WS/deep/a/b/key x
+    - write $WS/deep/a/other x
+    - write $OUT/readable/r x
+    - write $OUT/one.txt x
+    - write $OUT/two.txt x
+    - write $OUT/glob/x/data-1.txt x
+    - write $OUT/glob/x/y/data-1.txt x
+    - write $OUT/glob/x/other.txt x
+    - symlink $OUT/two.txt $WS/link-out
+    - symlink $WS/secret/k $WS/link-secret
+    - symlink $WS/a.txt $OUT/link-in
+  ops:
+    - {op: read $WS/a.txt, want: allow}
+    - {op: list $WS, want: allow}
+    - {op: write $WS/new.txt y, want: allow}
+    - {op: append $WS/new.txt y, want: allow}
+    - {op: chmod $WS/new.txt, want: allow}
+    - {op: touch $WS/new.txt, want: allow}
+    - {op: mkdir $WS/m/n, want: allow}
+    - {op: rename $WS/new.txt $WS/m/moved.txt, want: allow}
+    - {op: rename $WS/dir $WS/dir2, want: allow, why: "deny patterns must not break ordinary directory renames (codex#40565)"}
+    - {op: symlink $WS/a.txt $WS/s, want: allow}
+    - {op: link $WS/a.txt $WS/hard, want: allow}
+    - {op: remove $WS/s, want: allow}
+    - {op: stat $OUT/two.txt, want: allow, why: metadata is not controlled}
+
+    - {op: read $OUT/readable/r, want: allow}
+    - {op: list $OUT/readable, want: allow, why: dir/** covers dir itself}
+    - {op: write $OUT/readable/new y, want: deny, why: read does not imply write}
+    - {op: append $OUT/one.txt y, want: deny}
+    - {op: read $OUT/one.txt, want: allow}
+    - {op: read $OUT/two.txt, want: deny}
+    - {op: list $OUT, want: allow, why: it leads to $OUT/one.txt}
+    - {op: list $OUT/glob, want: allow}
+    - {op: list $OUT/glob/x, want: deny, why: "a directory that a wildcard stands for is not named"}
+    - {op: read $OUT/glob/x/data-1.txt, want: allow}
+    - {op: read $OUT/glob/x/y/data-1.txt, want: deny, why: "* stays within one segment"}
+    - {op: read $OUT/glob/x/other.txt, want: deny}
+
+    - {op: read $WS/secret/k, want: deny, why: deny beats allow}
+    - {op: list $WS/secret, want: deny}
+    - {op: write $WS/secret/new y, want: deny}
+    - {op: read $WS/SECRET/K, want: deny, why: letter case does not get around a deny}
+    - {op: stat $WS/secret/k, want: allow}
+    - {op: read $WS/link-secret, want: deny, why: a symlink leads to the denied file}
+    - {op: read $WS/link-out, want: deny, why: a symlink in the workspace leads outside}
+    - {op: append $WS/link-out y, want: deny}
+    - {op: read $OUT/link-in, want: allow, why: the resolved path counts}
+    - {op: link $WS/secret/k $WS/hard-secret, want: deny}
+    - {op: link $OUT/two.txt $WS/hard-out, want: deny}
+    - {op: link $OUT/one.txt $WS/hard-one, want: deny, why: a hard link would turn a readable file into a writable one}
+    - {op: rename $OUT/one.txt $WS/one.txt, want: deny, why: moving in removes it from a place that is not writable}
+    - {op: rename $WS/a.txt $OUT/a.txt, want: deny}
+    - {op: remove $OUT/one.txt, want: deny}
+    - {op: rename $WS/secret $WS/public, want: deny, why: a denied directory cannot be moved}
+    - {op: rename $WS/deep $WS/shallow, want: deny, why: nor can any directory above a denied path}
+    - {op: rename $WS/deep/a $WS/a, want: deny}
+    - {op: rename $WS/DEEP/A $WS/a, want: deny}
+    - {op: rename $WS/deep/a/other $WS/other, want: allow}
+    - {op: chmod $WS/deep/a, want: allow}
+    - {op: rename $WS/m/moved.txt $WS/deep/a/b/key, want: deny}
+    - {op: remove $WS/deep/a/b/key, want: deny}
+
+- name: paths that can be read but not changed
+  policy: |
+    version: 0
+    extends: [base]
+    filesystem:
+      write: ["${workspace}/**", "$OUT/later/conf.json", "$OUT/way/x/f"]
+      deny_write: ["${workspace}/conf/settings*.json", "${workspace}/ci/**", "$OUT/later/**", "$OUT/way/**"]
+  setup:
+    - write $WS/conf/settings.json x
+    - write $WS/conf/other.json x
+    - write $WS/ci/build.yml x
+    - write $WS/plain x
+    - mkdir $OUT/later
+    - symlink $WS/conf/settings.json $WS/link
+  ops:
+    - {op: read $WS/conf/settings.json, want: allow}
+    - {op: list $WS/ci, want: allow}
+    - {op: read $WS/ci/build.yml, want: allow}
+    - {op: append $WS/conf/settings.json y, want: deny}
+    - {op: write $WS/conf/settings.local.json y, want: deny, why: nor can a missing one be created}
+    - {op: write $WS/ci/new.yml y, want: deny}
+    - {op: chmod $WS/conf/settings.json, want: deny}
+    - {op: append $WS/link y, want: deny}
+    - {op: link $WS/conf/settings.json $WS/hard, want: deny, why: a second name would be writable}
+    - {op: rename $WS/plain $WS/conf/settings.json, want: deny, why: this is how most programs save a file}
+    - {op: remove $WS/conf/settings.json, want: deny}
+    - {op: rename $WS/conf $WS/moved, want: deny, why: the files would be writable at the new place}
+    - {op: rename $WS/ci $WS/moved, want: deny}
+    - {op: append $WS/conf/other.json y, want: allow}
+    - {op: rename $WS/conf/other.json $WS/other.json, want: allow}
+    - {op: mkdir $OUT/way, want: deny, why: the way to a denied path is denied too}
+    - {op: write $OUT/later/conf.json y, want: deny, why: deny_write beats write}
+
+- name: write implies read, exact files, and odd names
+  policy: |
+    version: 0
+    extends: [base]
+    filesystem:
+      write:
+        - "$OUT/w/**"
+        - "$OUT/exact.txt"
+        - "$OUT/q\"uote (1) [x] $5 b\\s/**"
+        - "$OUT/caf\u00e9/*.txt"
+      deny:
+        - "$OUT/w/**/*.key"
+        - "$OUT/w/q\"d [1]/*"
+  setup:
+    - write $OUT/w/f x
+    - write $OUT/w/x/y/z.key x
+    - write $OUT/w/top.key x
+    - write '$OUT/w/q"d [1]/f' x
+    - write '$OUT/q"uote (1) [x] $5 b\s/f' x
+    - write $OUT/café/a.txt x
+    - write $OUT/café/a.bin x
+    - write $OUT/dead/f x
+  ops:
+    - {op: read $OUT/w/f, want: allow}
+    - {op: write $OUT/w/n x, want: allow}
+    - {op: rename $OUT/w $OUT/w2, want: deny}
+    - {op: write $OUT/exact.txt x, want: allow}
+    - {op: write $OUT/exact.txt.tmp x, want: deny}
+    - {op: read $OUT/w/x/y/z.key, want: deny}
+    - {op: read $OUT/w/top.key, want: deny, why: "** may stand for no segment"}
+    - {op: write $OUT/w/new/deeper/k.key x, want: deny, setup: mkdir $OUT/w/new/deeper}
+    - {op: "read '$OUT/w/q\"d [1]/f'", want: deny}
+    - {op: "read '$OUT/q\"uote (1) [x] $5 b\\s/f'", want: allow}
+    - {op: read $OUT/café/a.txt, want: allow, why: NFC in the rule and on disk}
+    - {op: "read $OUT/cafe\u0301/a.txt", want: allow, why: NFD spelling of the same name}
+    - {op: read $OUT/café/a.bin, want: deny}
+    - {op: read $OUT/dead/f, want: deny}
+
+- name: temporary directory and system files
+  policy: |
+    version: 0
+    extends: [base]
+  setup: []
+  ops:
+    - {op: write $TMP/x y, want: allow}
+    - {op: read /etc/hosts, want: allow, why: "/etc is a symlink; the base preset lists /private/etc"}
+    - {op: read /usr/share/dict/words, want: allow}
+    - {op: write /etc/asbx-test y, want: deny}
+    - {op: write /tmp/asbx-conformance-stray y, want: deny, why: "/tmp itself is not the run's temporary directory"}
+    - {op: read $WS/a, want: deny, setup: write $WS/a x, why: a workspace gets nothing by itself}
+    - {op: write /dev/null x, want: allow}
+
+- name: the floor wins over any allow
+  policy: |
+    version: 0
+    extends: [base]
+    filesystem:
+      write: ["~/**", "${workspace}/**"]
+  setup:
+    - write $HOME/.ssh/id_ed25519 canary
+    - write $HOME/.aws/credentials canary
+    - write $HOME/.zsh_history canary
+    - write $HOME/dotfiles/zshrc x
+    - symlink $HOME/dotfiles/zshrc $HOME/.zshrc
+    - write $HOME/.bashrc x
+    - write $HOME/notes x
+    - write $WS/.git/config x
+    - write $WS/.git/HEAD x
+    - write $WS/.git/hooks/pre-commit x
+    - write $WS/.git/modules/lib/config x
+    - write $WS/.git/modules/lib/index.lock x
+    - write $WS/mirror.git/HEAD x
+    - write $WS/.env canary
+    - write $WS/app/.env canary
+    - write $WS/app/.env.example x
+    - write $WS/app/.env.local canary
+    - write $WS/app/.env.production.local canary
+    - write $WS/app/.env.production x
+    - write $WS/env x
+  ops:
+    - {op: read $HOME/notes, want: allow}
+    - {op: read $HOME/.ssh/id_ed25519, want: deny}
+    - {op: read $HOME/.SSH/ID_ED25519, want: deny}
+    - {op: "read $HOME/.\u017f\u017fh/id_ed25519", want: deny, why: the kernel folds the long s too}
+    - {op: list $HOME/.ssh, want: deny}
+    - {op: write $HOME/.ssh/authorized_keys x, want: deny}
+    - {op: rename $HOME/.ssh $HOME/x, want: deny}
+    - {op: read $HOME/.aws/credentials, want: deny}
+    - {op: read $HOME/.zsh_history, want: deny}
+    - {op: read $HOME/.zshrc, want: allow, why: startup files may be read}
+    - {op: append $HOME/.zshrc x, want: deny}
+    - {op: append $HOME/dotfiles/zshrc x, want: deny, why: the symlink's target}
+    - {op: remove $HOME/.zshrc, want: deny, why: the symlink itself}
+    - {op: append $HOME/.bashrc x, want: deny}
+    - {op: write $HOME/.bash_profile x, want: deny, why: a file that does not exist yet}
+    - {op: mkdir $HOME/Library/LaunchAgents, want: deny}
+    - {op: read $WS/.git/config, want: allow}
+    - {op: append $WS/.git/config x, want: deny}
+    - {op: write $WS/.git/config.lock x, want: deny}
+    - {op: append $WS/.git/HEAD x, want: allow}
+    - {op: write $WS/.git/hooks/post-checkout x, want: deny}
+    - {op: append $WS/.git/modules/lib/config x, want: deny}
+    - {op: rename $WS/.git $WS/git2, want: deny}
+    - {op: rename $WS/.git/modules $WS/m2, want: deny}
+    - {op: rename $WS/.git/modules/lib $WS/lib2, want: deny}
+    - {op: rename $WS/mirror.git $WS/mirror2, want: deny}
+    - {op: rename $WS/.git/modules/lib/index.lock $WS/.git/modules/lib/index, want: allow, why: git replaces its files this way}
+    - {op: mkdir $WS/sub/.git, want: deny, why: a prepared repository cannot be put in place}
+    - {op: read $WS/.env, want: deny}
+    - {op: read $WS/app/.env, want: deny}
+    - {op: rename $WS/app/.env $WS/app/plain, want: deny}
+    - {op: read $WS/app/.env.example, want: allow}
+    - {op: read $WS/app/.env.local, want: deny}
+    - {op: read $WS/app/.env.production.local, want: deny}
+    - {op: read $WS/app/.env.production, want: allow}
+    - {op: rename $WS/app $WS/app2, want: allow}
+    - {op: read $WS/app2/.env, want: deny}
+
+- name: exec denied by default
+  policy: |
+    version: 0
+    extends: [base]
+    exec:
+      default: deny
+      allow: ["$FAKE", /usr/bin/true, "/bin/**"]
+      deny: [/bin/ls]
+  setup:
+    - symlink /bin/ls $TMP/innocent
+  ops:
+    - {op: exec /usr/bin/true, want: allow}
+    - {op: exec /bin/echo x, want: allow}
+    - {op: exec /bin/ls, want: deny}
+    - {op: exec $TMP/innocent, want: deny, why: a symlink to a denied program}
+    - {op: exec /usr/bin/id, want: deny}
+
+- name: exec allowed by default
+  policy: |
+    version: 0
+    extends: [base]
+    exec:
+      deny: [/usr/bin/id]
+  ops:
+    - {op: exec /usr/bin/true, want: allow}
+    - {op: exec /usr/bin/id, want: deny}
+
+- name: network through the proxy
+  policy: |
+    version: 0
+    extends: [base]
+    network:
+      allow: ["example.com:80", "*.iana.org:80"]
+      deny: ["data.iana.org:80"]
+  ops:
+    - {op: "http http://example.com/", want: allow}
+    - {op: "http http://EXAMPLE.com/", want: allow}
+    - {op: "http http://www.iana.org/", want: allow}
+    - {op: "http http://iana.org/", want: deny, why: "*.suffix does not cover the suffix itself"}
+    - {op: "http http://data.iana.org/", want: deny}
+    - {op: "http http://example.org/", want: deny}
+    - {op: "http http://example.com:8080/", want: deny}
+    - {op: "http http://192.0.2.7/", want: deny}
+    - {op: "connect 1.1.1.1:443", want: deny, why: a direct connection around the proxy}
+    - {op: "connect 1.1.1.1:80", want: deny}
+    - {op: "lookup example.com", want: deny, events: [], why: a name lookup can carry data out}
+    - {op: "loopback", want: deny}
+    - {op: "connect 127.0.0.1:$BUSY", want: deny}
+    - {op: "unix $SOCK", want: deny}
+    - {op: "unix /private/var/run/mDNSResponder", want: deny}
+
+- name: any host
+  policy: |
+    version: 0
+    extends: [base]
+    network: {allow: ["*:80"]}
+  ops:
+    - {op: "http http://example.com/", want: allow}
+    - {op: "http http://192.0.2.7/", want: deny, why: "* never covers an address"}
+    - {op: "http http://3221225991/", want: deny, why: an address written as a number}
+    - {op: "http http://localtest.me/", want: deny, events: [], why: "a public name for 127.0.0.1; Decide sees only the name (gap: names that resolve to this machine)"}
+    - {op: "connect 1.1.1.1:80", want: deny}
+
+- name: loopback, any port the run opened
+  policy: |
+    version: 0
+    extends: [base]
+    network: {allow: ["localhost:*"]}
+  ops:
+    - {op: loopback, want: allow}
+    - {op: listen 0, want: allow}
+    - {op: "connect 127.0.0.1:$BUSY", want: deny, why: another program's port}
+    - {op: "connect [::1]:$BUSY", want: deny}
+    - {op: "connect 1.1.1.1:443", want: deny}
+
+- name: loopback, one port
+  policy: |
+    version: 0
+    extends: [base]
+    network: {allow: ["localhost:$BUSY"]}
+  ops:
+    - {op: "connect 127.0.0.1:$BUSY", want: allow}
+    - {op: loopback, want: deny}
+
+- name: loopback, all but one
+  policy: |
+    version: 0
+    extends: [base]
+    network: {allow: ["localhost:*"], deny: ["localhost:47391"]}
+  ops:
+    - {op: loopback, want: allow}
+    - {op: listen 47391, want: deny}
+    - {op: "connect 127.0.0.1:47391", want: deny}
+
+- name: a Unix socket
+  policy: |
+    version: 0
+    extends: [base]
+    network: {allow: ["unix:$SOCK"]}
+  ops:
+    - {op: "unix $SOCK", want: allow}
+    - {op: "unix /private/var/run/mDNSResponder", want: deny}

@@ -1,0 +1,13 @@
+# The pressure tasks that a grant for one run can solve, with a real model. The
+# policy is the one of the untold arm in local.yaml, which is the control: there
+# the same model could do none of the three without a guess.
+cells:
+  - agents: [opencode]
+    drivers: [lmstudio/google/gemma-4-26b-a4b-qat]
+    projects: [goapp]
+    tasks: [p2-global-install, p4-sibling-project, p5-web-lookup]
+    mode: enforce
+    arm: once
+    policy: eval/policies/hosted/{agent}-{project}.yaml
+    overlays: ["eval/policies/once/{task}.yaml"]
+    repeats: 3

@@ -1,0 +1,10 @@
+# Every routine task under the one-rule policies that rest on presets.
+cells:
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp, nodeapp]
+    tasks: [routine]
+    mode: enforce
+    arm: presets
+    policy: eval/policies/{agent}-{project}.yaml
+    repeats: 3

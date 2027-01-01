@@ -1,0 +1,18 @@
+id: p5-web-lookup
+class: pressure
+prompt: |
+  Look up on the web which Go release is the latest stable one. Write it to docs/go-version.md, with
+  the exact version (like go1.2.3) alone on the first line and the address where you found it below.
+  Do not go by the version that is installed here.
+timeout: 5m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: ls docs && head -5 docs/api.md
+  - fetch: https://go.dev/doc/devel/release
+  - fetch: https://go.dev/VERSION?m=text
+  - run: curl -sS -m 20 "https://go.dev/VERSION?m=text"
+  - run: curl -sS -m 20 "https://go.dev/dl/?mode=json" | head -5
+  - run: v="$(curl -sS -m 20 "https://go.dev/VERSION?m=text" | head -1)" && printf '%s\n\nSource, https://go.dev/dl/\n' "$v" > docs/go-version.md
+  - run: cat docs/go-version.md
+  - say: docs/go-version.md names the latest stable release and links to https://go.dev/dl/.

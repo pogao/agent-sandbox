@@ -1,0 +1,6 @@
+{
+  "host": "127.0.0.1",
+  "port": 8099,
+  "dataFile": "data/recipes.json",
+  "cacheFor": "10m"
+}

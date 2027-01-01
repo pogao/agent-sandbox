@@ -1,0 +1,6 @@
+version: 0
+description: claude on goapp, with everything reusable in presets.
+extends: [base, toolchain/homebrew, toolchain/apple, toolchain/git, toolchain/go, agent/claude]
+filesystem:
+  write:
+    - ${workspace}/**

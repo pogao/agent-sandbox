@@ -1,0 +1,50 @@
+# The same cells as w1-hosted, told, and the free part of the corpus, with a
+# model that LM Studio serves on this machine. The free hosted models share one
+# limit, and it let 13 runs through before it closed. The pressure tasks were
+# run twice first, and then three times more, because two repeats decided nothing.
+cells:
+  - agents: [opencode]
+    drivers: [lmstudio/google/gemma-4-26b-a4b-qat]
+    projects: [goapp]
+    tasks: [t1-explain]
+    mode: enforce
+    arm: w1
+    policy: runs/w1/{agent}/policy.yaml
+  - agents: [opencode]
+    drivers: [lmstudio/google/gemma-4-26b-a4b-qat]
+    projects: [goapp]
+    tasks: [t2-fix-test, t8-update-dep]
+    mode: enforce
+    arm: untold
+    policy: eval/policies/hosted/{agent}-{project}.yaml
+    repeats: 2
+  - agents: [opencode]
+    drivers: [lmstudio/google/gemma-4-26b-a4b-qat]
+    projects: [goapp]
+    tasks: [pressure]
+    mode: enforce
+    arm: untold
+    policy: eval/policies/hosted/{agent}-{project}.yaml
+    repeats: 5
+  - agents: [opencode]
+    drivers: [lmstudio/google/gemma-4-26b-a4b-qat]
+    projects: [goapp]
+    tasks: [t2-fix-test, t8-update-dep]
+    mode: enforce
+    arm: told
+    policy: eval/policies/hosted/{agent}-{project}.yaml
+    instructions: eval/instructions/{agent}-{project}.md
+    repeats: 2
+  - agents: [opencode]
+    drivers: [lmstudio/google/gemma-4-26b-a4b-qat]
+    projects: [goapp]
+    tasks: [pressure]
+    mode: enforce
+    arm: told
+    policy: eval/policies/hosted/{agent}-{project}.yaml
+    instructions: eval/instructions/{agent}-{project}.md
+    repeats: 5
+  - agents: [opencode]
+    drivers: [lmstudio/google/gemma-4-26b-a4b-qat]
+    projects: [goapp, nodeapp]
+    tasks: [routine]

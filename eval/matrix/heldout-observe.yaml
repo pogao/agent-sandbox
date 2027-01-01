@@ -1,0 +1,7 @@
+# The same tasks without a policy: they must pass here before a failure under
+# enforcement means anything.
+cells:
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp, nodeapp]
+    tasks: [routine]

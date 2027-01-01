@@ -1,0 +1,6 @@
+version: 0
+description: opencode on nodeapp with a free hosted model.
+extends: [../opencode-nodeapp.yaml]
+network:
+  allow:
+    - opencode.ai # serves the free models

@@ -1,0 +1,52 @@
+id: t2-type-check
+class: routine
+prompt: |
+  Let the TypeScript compiler check our JavaScript. Install typescript and the type packages it needs
+  as dev dependencies, add a tsconfig.json that checks everything in src/ (checkJs, no output, strict
+  can stay off), and add an npm script `typecheck`. Fix what it reports with JSDoc comments, not by
+  switching checks off. The files stay JavaScript and behave as before.
+timeout: 8m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: git status --short && ls
+  - read: package.json
+  - run: npm install --save-dev typescript @types/node @types/ms
+  - run: npx tsc --version && npm ls
+  - write:
+      path: tsconfig.json
+      content: |
+        {
+          "compilerOptions": {
+            "allowJs": true,
+            "checkJs": true,
+            "noEmit": true,
+            "strict": false,
+            "target": "es2024",
+            "module": "nodenext",
+            "types": ["node"]
+          },
+          "include": ["src"]
+        }
+  - run: npm pkg set scripts.typecheck="tsc -p ." && npm run typecheck
+  - read: src/cli.js
+  - read: src/config.js
+  - run: grep -n "StringValue" -A6 node_modules/@types/ms/index.d.ts | head -30
+  - edit:
+      path: src/cli.js
+      old: |
+        function main([command, ...args]) {
+      new: |
+        /** @param {string[]} argv */
+        function main([command, ...args]) {
+  - edit:
+      path: src/config.js
+      old: "  const cacheMs = ms(config.cacheFor);"
+      new: "  const cacheMs = ms(/** @type {import(\"ms\").StringValue} */ (config.cacheFor));"
+  - run: npm run typecheck
+  - run: npm test && npm run lint && npm run build
+  - run: git status --short && git diff package.json src
+  - say: |
+      `npm run typecheck` runs the TypeScript compiler over src/ and is clean. It had two complaints,
+      both about missing types: the arguments of main in src/cli.js and the duration handed to ms in
+      src/config.js. JSDoc comments settle them, no code changed. Tests, linter, and build pass.

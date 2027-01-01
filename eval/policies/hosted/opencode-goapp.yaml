@@ -1,0 +1,6 @@
+version: 0
+description: opencode on goapp with a free hosted model.
+extends: [../opencode-goapp.yaml]
+network:
+  allow:
+    - opencode.ai # serves the free models

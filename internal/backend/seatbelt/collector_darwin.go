@@ -1,0 +1,205 @@
+package seatbelt
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/pogao/agent-sandbox/internal/event"
+)
+
+// collector follows the system log for one run's tag.
+//
+// The kernel drops sandbox reports in bursts when its log buffer is full, and
+// says nothing about it (docs/FINDINGS.md). So a second sandboxed process, the
+// heartbeat, causes a numbered, harmless denial every few milliseconds for as
+// long as the run lasts. The first beat to arrive shows that the stream is
+// live, a beat from after the run shows that everything before it has arrived,
+// and a missing number shows that reports were lost in between. Reports arrive
+// in order: of 583,000 on a busy machine, none was more than 1 ms late.
+type collector struct {
+	tag       string
+	log       *exec.Cmd
+	heart     *exec.Cmd
+	heartIn   io.Closer
+	sent      chan int      // how often it had beaten when its input closed, 0 if it died
+	closed    chan struct{} // the stream has ended
+	firstBeat chan struct{}
+
+	mu         sync.Mutex
+	agg        aggregator
+	beats      map[int]bool
+	maxBeat    int
+	lossEvents int
+}
+
+const beatPath = "/private/tmp/asbx-beat-"
+
+// heartScript beats until its standard input closes, prints how often, and goes
+// on until it is killed, for at most half a minute.
+const heartScript = `my ($prefix, $i, $in, $r) = (@ARGV, 0, "", "");
+$| = 1;
+sub beat { $i++; open(my $f, ">", "$prefix$i") and close($f); }
+vec($in, 0, 1) = 1;
+while (1) { beat(); last if select($r = $in, undef, undef, 0.005); }
+print "$i\n";
+for (1..6000) { select(undef, undef, undef, 0.005); beat(); }`
+
+// ownGroup keeps Ctrl-C in the terminal away from the collector, which must
+// outlive the command to record its last operations.
+var ownGroup = &syscall.SysProcAttr{Setpgid: true}
+
+func startCollector(tag string) (_ *collector, err error) {
+	c := &collector{tag: tag, closed: make(chan struct{}), firstBeat: make(chan struct{}), beats: map[int]bool{}, sent: make(chan int, 1)}
+	c.log = exec.Command("/usr/bin/log", "stream", "--style", "ndjson", "--predicate",
+		fmt.Sprintf(`processID == 0 AND sender == "Sandbox" AND eventMessage CONTAINS "%s"`, tag))
+	c.log.SysProcAttr = ownGroup
+	out, err := c.log.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := c.log.Start(); err != nil {
+		return nil, fmt.Errorf("log stream: %w", err)
+	}
+	go c.read(out)
+
+	profile := fmt.Sprintf(`(version 1)(allow default)(deny file-write-create (regex "^%s%s-[0-9]*$") (with message "%s"))`, beatPath, tag, tag)
+	c.heart = exec.Command(sandboxExec, "-p", profile, "/usr/bin/perl", "-e", heartScript, beatPath+tag+"-")
+	c.heart.SysProcAttr = ownGroup
+	c.heartIn, err = c.heart.StdinPipe()
+	heartOut, err2 := c.heart.StdoutPipe()
+	if err = errors.Join(err, err2); err == nil {
+		err = c.heart.Start()
+	}
+	if err != nil {
+		c.stopLog()
+		return nil, fmt.Errorf("heartbeat: %w", err)
+	}
+	go func() {
+		n := 0
+		fmt.Fscanln(heartOut, &n)
+		c.sent <- n
+	}()
+	select {
+	case <-c.firstBeat:
+		return c, nil
+	case <-c.closed:
+		err = errors.New("log stream ended early")
+	case <-c.sent:
+		err = errors.New("the heartbeat ended early")
+	case <-time.After(20 * time.Second):
+		err = errors.New("the system log never became readable")
+	}
+	c.stopHeart()
+	c.stopLog()
+	return nil, err
+}
+
+func (c *collector) read(out io.Reader) {
+	defer close(c.closed)
+	sc := bufio.NewScanner(out)
+	sc.Buffer(make([]byte, 1<<20), 16<<20)
+	for sc.Scan() {
+		c.line(sc.Bytes())
+	}
+}
+
+func (c *collector) line(line []byte) {
+	var m struct {
+		EventMessage string `json:"eventMessage"`
+		EventType    string `json:"eventType"`
+	}
+	if !bytes.HasPrefix(line, []byte("{")) || json.Unmarshal(line, &m) != nil {
+		return
+	}
+	body, _ := stripTag(m.EventMessage, c.tag)
+	r, ok := parseReport(body)
+	if !ok {
+		r = event.Record{RawOp: "unparsed", Arg: body, Verdict: event.Deny, Count: 1}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if m.EventType == "lossEvent" {
+		c.lossEvents++
+		return
+	}
+	if n, ok := strings.CutPrefix(r.Arg, beatPath+c.tag+"-"); ok {
+		i, _ := strconv.Atoi(n)
+		if len(c.beats) == 0 {
+			close(c.firstBeat)
+		}
+		c.beats[i] = true
+		c.maxBeat = max(c.maxBeat, i)
+		return
+	}
+	c.agg.add(r)
+}
+
+// collected is everything one run left in the log.
+type collected struct {
+	records          []event.Record
+	beats, beatsLost int
+	incomplete       string // why records may be missing something
+}
+
+// finish waits for the last reports, stops the stream, and returns everything.
+func (c *collector) finish() collected {
+	c.heartIn.Close()
+	sent := <-c.sent
+	arrived := func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.maxBeat > sent
+	}
+	for deadline := time.Now().Add(30 * time.Second); sent > 0 && !arrived() && time.Now().Before(deadline); {
+		time.Sleep(2 * time.Millisecond)
+	}
+	confirmed := arrived()
+	c.stopHeart()
+	c.stopLog()
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := collected{records: c.agg.records, beats: sent}
+	// Beats before the stream went live were never going to arrive.
+	first := sent + 1
+	for i := range c.beats {
+		first = min(first, i)
+	}
+	for i := first; i <= c.maxBeat; i++ {
+		if !c.beats[i] {
+			out.beatsLost++
+		}
+	}
+	switch {
+	case sent == 0:
+		out.incomplete = "the heartbeat stopped early, so lost reports would go unnoticed"
+	case !confirmed:
+		out.incomplete = "the end of the log was not confirmed"
+	case c.lossEvents > 0:
+		out.incomplete = fmt.Sprintf("the system log reported %d gaps", c.lossEvents)
+	case out.beatsLost > 0:
+		out.incomplete = fmt.Sprintf("the kernel dropped log messages: %d of %d heartbeats lost", out.beatsLost, sent-first+1)
+	}
+	return out
+}
+
+func (c *collector) stopHeart() {
+	c.heart.Process.Kill()
+	c.heart.Wait()
+}
+
+func (c *collector) stopLog() {
+	c.log.Process.Kill()
+	<-c.closed
+	c.log.Wait()
+}

@@ -53,6 +53,9 @@ still an observation: it shows what the agent wanted. It can also change what th
 next, so when a run needs a wider area, widen it on purpose with `--allow-write`, enter that in
 the ledger, and observe again.
 
+Observe mode also withholds the two system services that name the account's own temporary directory.
+Apple's `mktemp` would use that directory and fail, while under a policy it uses `TMPDIR`.
+
 ### 4.3 Process model
 
 `asbx` is a supervisor. For observe and enforce it: resolves the policy, starts the proxy on a
@@ -84,6 +87,10 @@ filesystem:
   deny:                  # beats every allow, from this file or any preset
     - ${workspace}/.env
     - ~/.ssh/**
+  deny_write:            # may be read, never changed (added after the first recordings)
+    - ~/.claude/settings.json
+  not_needed:            # asked for by programs that do without (rule 15)
+    - ~/go/pkg/**
 
 network:
   allow:                 # host or host:port. Port defaults to 443
@@ -119,8 +126,9 @@ development, where §12.1 applies and no paid provider key is ever passed to an 
 2. **Deny beats allow**, whatever the order and wherever the rule came from. A preset cannot be
    used to weaken a deny, and v0 has no "allow inside a deny".
 3. **Write implies read.**
-4. **Patterns** are absolute after expansion. Variables: `~`, `${workspace}`, `${tmp}`, and
-   `${realhome}` (rule 14). `*` matches within one path segment, `**` matches any number of
+4. **Patterns** are absolute after expansion. Variables: `~`, `${workspace}`, `${tmp}`,
+   `${state}` (a directory for the caches of this workspace's sandboxed runs), and `${realhome}`
+   (rule 14). `*` matches within one path segment, `**` matches any number of
    segments, and `dir/**` covers `dir` itself and everything under it. Relative paths and unknown
    variables are errors.
 5. **Paths are canonical on both sides.** Rule patterns are symlink-resolved when the policy is
@@ -154,6 +162,9 @@ development, where §12.1 applies and no paid provider key is ever passed to an 
     `${realhome}`. A program that finds the home directory without consulting `HOME` will reach
     for the real one and be denied; record which programs do. This is an experiment arm (§10.4)
     and is off by default.
+15. **`not_needed` explains a denial and causes none.** It names paths and services that programs ask
+    for and do without. Deny, the floor, and every allow go before it. Presets use it for what their
+    settings make unnecessary, such as Go's shared stores once `GOPATH` points into `${state}`.
 
 ### 5.2 What does not fit the vocabulary
 
@@ -278,21 +289,29 @@ Makefile                    `check` and `integration` gates (§9.3)
 ### 7.3 Command line
 
 ```
-asbx observe [--workspace DIR] [--allow-write PATH...] [--out DIR] -- <command...>
+asbx observe [--workspace DIR] [--allow-write PATH...] [--out DIR] [--anonymous] -- <command...>
 asbx run --policy FILE [--overlay FILE...] [--workspace DIR] [--out DIR] [--report-allows] -- <command...>
 
 asbx policy check    --policy FILE [--invariants FILE] <trace...>   # offline; non-zero exit on a would-deny
-asbx policy usage    --policy FILE <trace...>                       # per allow rule: which traces need it
+asbx policy usage    --policy FILE <trace...>                       # which rules can go, which one trace needs
 asbx policy explain  --policy FILE <kind> <target>                  # which rule decides, and why
 asbx policy show     --policy FILE --resolved                       # merged policy with rule origins
 asbx policy compile  --policy FILE                                  # print the Seatbelt profile
-asbx policy generate [--extends PRESET...] <trace...>               # draft policy + review notes
+asbx policy generate [--extends PRESET...] <trace...>               # draft policy + review notes; picks fitting presets
 asbx policy suggest  --policy FILE <trace...>                       # additions for recorded denials
-asbx policy lint     FILE
+asbx policy lint     [--overlay FILE] FILE                          # a policy, or a policy with a one-run grant
 asbx policy describe --policy FILE                                  # the policy in plain words, for an agent to read
 
 asbx trace summary <trace>                                          # compact, human- and LLM-readable
+
+asbx-eval list|run|status|report -matrix FILE -out DIR              # batches of agent runs, and their means
+asbx-eval parta      [-extends PRESET,...] [-orders N]              # §10.4 Part A, offline
+asbx-eval authors    -agent A -project P -author W -start FILE      # §10.4 Part B, under enforcement
+asbx-eval ledger     LEDGER...                                      # an author's ledger, kinds computed anew
 ```
+
+`--anonymous` hides the listings that would tell a hosted model whose machine this is or what is
+installed on it. `asbx-eval` is for the experiment and not part of the product.
 
 When a run ends with denials, `asbx run` prints them grouped and deduplicated, with the exact
 `asbx policy suggest` command to run next. That message is the main authoring feedback loop, so
@@ -304,10 +323,14 @@ Three details exist to resist exception creep (§1.3), and each is part of what 
   not covered by any rule (nobody has decided yet). Only the second kind asks for the author's
   attention. A known-harmless denial can be settled once with an explicit deny rule.
 - **Every suggestion is labelled** with its lint severity, whether it widens an existing rule, and
-  how many of the given traces need it. The narrowest addition is offered first.
+  how many of the given traces need it. The narrowest addition is offered first. A directory that was
+  refused is also offered with what is in it, because the trace cannot show the files behind it.
 - **`usage` is the way policies shrink.** A trace *needs* a rule if removing the rule would change
   at least one decision for that trace. Rules needed by no trace are candidates for removal; rules
   needed by exactly one are candidates for an overlay. `usage` reports; it never edits.
+
+A program that looks into many unrelated places is searching (`internal/generate/search.go`). What
+only it read goes to the review notes, picks no preset, and is one line in the report of a run.
 
 ### 7.4 The sensitive list
 
@@ -317,7 +340,7 @@ review notes with the evidence instead), and the default invariants for lint. St
 keys and config, cloud provider credentials (`~/.aws`, `~/.config/gcloud`, `~/.azure`, `~/.kube`),
 `~/.gnupg`, `~/.netrc`, `~/.docker/config.json`,
 password-manager and browser profile directories, shell history, shell startup files (write),
-`~/Library/LaunchAgents` (write), `.env` files, and in any git repository the `hooks` directory
+`~/Library/LaunchAgents` (write), `.env` and `.env.local` files, and in any git repository the `hooks` directory
 and the `config` file (write), because what is planted there runs later outside the sandbox.
 Keychain files are flagged for review but are not part of the floor, because agents may
 legitimately store their own credentials there (§11.4).

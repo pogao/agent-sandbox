@@ -1,0 +1,13 @@
+# The held-out Go tasks after following what the reports of the first runs say:
+#   extends: [../final/AGENT-goapp/policy.yaml, toolchain/apple]
+#   filesystem: {write: [~/Library/Caches/staticcheck/**]}
+#   network: {allow: ["localhost:*"]}      # Claude Code only; opencode's preset has it
+# Run with: asbx-eval run -eval eval/heldout
+cells:
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp]
+    tasks: [routine]
+    mode: enforce
+    arm: advice
+    policy: runs/policies/heldout-advice/{agent}-{project}.yaml

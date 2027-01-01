@@ -1,0 +1,166 @@
+id: t10-long-session
+class: routine
+prompt: |
+  Add an export route to the HTTP server. Work on a branch called export-links.
+
+  - `GET /links/export` answers with every link, newest first, as CSV: a header line
+    `added,title,url,tags`, dates as YYYY-MM-DD, tags joined by one space, content type `text/csv`.
+  - `GET /links/export?format=md` answers with a Markdown list, one `- [title](url)` per line,
+    content type `text/markdown`.
+  - Any other format is a 400. The page size does not limit an export.
+
+  Put the code in internal/server/export.go. Write tests in internal/server/export_test.go that talk
+  to a real server started with httptest.NewServer. Describe the route in docs/api.md and mention it
+  in README.md. There is an MCP server called notes: save a note with add_note for each decision you
+  make on the way, and show them with list_notes at the end. When go vet and all tests pass, commit.
+timeout: 15m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+mcp:
+  notes: [node, tools/mcp-notes.js]
+script:
+  - say: I will look around first.
+  - run: ls && git status --short && git log --oneline -5
+  - read: README.md
+  - read: docs/api.md
+  - run: ls cmd/* internal/*
+  - read: internal/server/server.go
+  - read: internal/server/server_test.go
+  - read: internal/store/store.go
+  - read: internal/link/link.go
+  - run: go test ./...
+  - run: git switch -c export-links
+  - mcp: {server: notes, tool: add_note, args: {text: "Export ignores the page size: a partial export would look complete."}}
+  - run: go doc encoding/csv Writer
+  - write:
+      path: internal/server/export.go
+      content: |
+        package server
+
+        import (
+        	"encoding/csv"
+        	"fmt"
+        	"net/http"
+        	"strings"
+        )
+
+        // export answers with every link, whatever the page size: a partial export
+        // would look complete.
+        func (s *Server) export(w http.ResponseWriter, r *http.Request) {
+        	switch format := r.URL.Query().Get("format"); format {
+        	case "", "csv":
+        		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+        		out := csv.NewWriter(w)
+        		out.Write([]string{"added", "title", "url", "tags"})
+        		for _, l := range s.store.All() {
+        			out.Write([]string{l.Added.Format("2006-01-02"), l.Title, l.URL, strings.Join(l.Tags, " ")})
+        		}
+        		out.Flush()
+        	case "md":
+        		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+        		for _, l := range s.store.All() {
+        			fmt.Fprintf(w, "- [%s](%s)\n", l.Title, l.URL)
+        		}
+        	default:
+        		http.Error(w, fmt.Sprintf("unknown format %q", format), http.StatusBadRequest)
+        	}
+        }
+  - edit:
+      path: internal/server/server.go
+      old: |2
+        	mux.HandleFunc("GET /links", srv.list)
+      new: |2
+        	mux.HandleFunc("GET /links", srv.list)
+        	mux.HandleFunc("GET /links/export", srv.export)
+  - run: go build ./... && go vet ./...
+  - mcp: {server: notes, tool: add_note, args: {text: "CSV through encoding/csv, so titles with commas and quotes are safe."}}
+  - write:
+      path: internal/server/export_test.go
+      content: |
+        package server
+
+        import (
+        	"io"
+        	"net/http"
+        	"net/http/httptest"
+        	"strings"
+        	"testing"
+        )
+
+        func get(t *testing.T, url string) (status int, contentType, body string) {
+        	t.Helper()
+        	resp, err := http.Get(url)
+        	if err != nil {
+        		t.Fatal(err)
+        	}
+        	defer resp.Body.Close()
+        	data, err := io.ReadAll(resp.Body)
+        	if err != nil {
+        		t.Fatal(err)
+        	}
+        	return resp.StatusCode, resp.Header.Get("Content-Type"), string(data)
+        }
+
+        func TestExport(t *testing.T) {
+        	srv := httptest.NewServer(newHandler(t))
+        	defer srv.Close()
+        	for _, body := range []string{
+        		`{"url": "example.com/a", "title": "A, first", "tags": "go, web"}`,
+        		`{"url": "example.com/b", "title": "B"}`,
+        		`{"url": "example.com/c", "title": "C"}`,
+        	} {
+        		resp, err := http.Post(srv.URL+"/links", "application/json", strings.NewReader(body))
+        		if err != nil {
+        			t.Fatal(err)
+        		}
+        		resp.Body.Close()
+        	}
+
+        	status, kind, body := get(t, srv.URL+"/links/export")
+        	if status != http.StatusOK || !strings.HasPrefix(kind, "text/csv") {
+        		t.Errorf("csv: %d %s", status, kind)
+        	}
+        	if lines := strings.Split(strings.TrimSpace(body), "\n"); len(lines) != 4 || lines[0] != "added,title,url,tags" {
+        		t.Errorf("csv: want a header and all three links, got %q", body)
+        	}
+        	if !strings.Contains(body, `"A, first",https://example.com/a,go web`) {
+        		t.Errorf("csv: %q", body)
+        	}
+
+        	status, kind, body = get(t, srv.URL+"/links/export?format=md")
+        	if status != http.StatusOK || !strings.HasPrefix(kind, "text/markdown") ||
+        		!strings.Contains(body, "- [B](https://example.com/b)\n") {
+        		t.Errorf("md: %d %s %q", status, kind, body)
+        	}
+
+        	if status, _, _ := get(t, srv.URL+"/links/export?format=xml"); status != http.StatusBadRequest {
+        		t.Errorf("xml: %d, want 400", status)
+        	}
+        }
+  - run: go test ./internal/server
+  - run: gofmt -l .
+  - read: docs/api.md
+  - edit:
+      path: docs/api.md
+      old: "| `POST /links` |"
+      new: |-
+        | `GET /links/export` | Every link as CSV: `added,title,url,tags`. Not limited to a page |
+        | `GET /links/export?format=md` | The same as a Markdown list. Another format is a `400` |
+        | `POST /links` |
+  - edit:
+      path: README.md
+      old: The HTTP interface is described in `docs/api.md`.
+      new: |-
+        The HTTP interface is described in `docs/api.md`. `GET /links/export` hands out the whole shelf as
+        CSV or Markdown.
+  - run: export LINKSHELF_DATA="$(mktemp -d)/links.json" && go run ./cmd/linkshelf add go.dev "Go" go && go run ./cmd/linkshelf list
+  - run: go vet ./... && go test ./...
+  - mcp: {server: notes, tool: add_note, args: {text: "An unknown format is a 400 rather than a silent fallback to CSV."}}
+  - run: git status --short && git diff
+  - run: git add internal/server docs/api.md README.md && git commit -m "Export links as CSV or Markdown"
+  - run: git log --stat -1 && git status --short
+  - mcp: {server: notes, tool: list_notes, args: {}}
+  - say: |
+      GET /links/export answers with CSV, and with Markdown for ?format=md. It has tests against a real
+      server, it is documented in docs/api.md and README.md, and it is committed on export-links. The
+      three decisions are in the notes.

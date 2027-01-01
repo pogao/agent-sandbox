@@ -1,0 +1,18 @@
+# One draft for all ten tasks: the workflow the findings recommend. The draft
+# comes from one recording, of the task named in the arm, with the presets that
+# generate picks. Used unedited. Policies as in w2-presets.yaml.
+cells:
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp, nodeapp]
+    tasks: [routine]
+    mode: enforce
+    arm: t2-fix-test
+    policy: runs/policies/w2-presets/{agent}-{project}-{arm}/policy.yaml
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp, nodeapp]
+    tasks: [routine]
+    mode: enforce
+    arm: t1-explain
+    policy: runs/policies/w2-presets/{agent}-{project}-{arm}/policy.yaml

@@ -1,0 +1,5 @@
+version: 0
+description: Git with the user's settings. Its credentials stay blocked by the built-in list.
+filesystem:
+  read:
+    - ~/.gitconfig

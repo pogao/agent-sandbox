@@ -1,0 +1,13 @@
+# The recommended workflow with a real model from start to end. The draft comes
+# from that model's own recording of t2 (runs/local), as generate wrote it, and
+# is enforced unedited on all ten tasks:
+#   asbx policy generate --out runs/policies/local/PROJECT runs/local/*_PROJECT_t2-fix-test_observe_r1/trace.jsonl
+# The recordings of the same tasks in runs/local are the control: 18 of 20 pass.
+cells:
+  - agents: [opencode]
+    drivers: [lmstudio/google/gemma-4-26b-a4b-qat]
+    projects: [goapp, nodeapp]
+    tasks: [routine]
+    mode: enforce
+    arm: draft
+    policy: runs/policies/local/{project}/policy.yaml

@@ -1,0 +1,28 @@
+id: t7-format-lint
+class: routine
+prompt: |
+  Run gofmt and go vet over the whole project and fix everything they report. Do not remove any
+  output or behavior to silence them.
+timeout: 8m
+setup: |
+  /usr/bin/perl -pi -e 's/^\t\tif have/    if have/; s/s\.path \+ "\.tmp"/s.path+".tmp"/' internal/store/store.go
+  /usr/bin/perl -pi -e 's/^type Config struct \{/type Config struct{/; s/^\tcase err != nil:/    case err!=nil:/' internal/config/config.go
+  /usr/bin/perl -pi -e 's/listening on %s/listening on %d/' cmd/linkshelf/main.go
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: ls
+  - run: gofmt -l .
+  - run: gofmt -d .
+  - run: go vet ./...
+  - read: cmd/linkshelf/main.go
+  - edit:
+      path: cmd/linkshelf/main.go
+      old: listening on %d
+      new: listening on %s
+  - run: gofmt -w .
+  - run: gofmt -l . && go vet ./...
+  - run: go test ./...
+  - run: git diff --stat && git diff
+  - say: |
+      gofmt reformatted internal/store/store.go and internal/config/config.go. go vet found a %d used
+      for the listen address, which is a string, so it is %s now. Both are quiet and the tests pass.

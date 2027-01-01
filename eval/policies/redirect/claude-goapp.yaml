@@ -1,0 +1,17 @@
+version: 0
+description: Go without any grant in the home. Its caches last one run, and its telemetry stays denied.
+extends: [base, toolchain/homebrew, toolchain/apple, toolchain/git, agent/claude]
+filesystem:
+  write:
+    - ${workspace}/**
+  deny:
+    - ~/Library/Application Support/go/telemetry/**
+network:
+  allow:
+    - proxy.golang.org
+    - sum.golang.org
+env:
+  set:
+    SSL_CERT_FILE: /etc/ssl/cert.pem
+    GOCACHE: ${tmp}/go-build
+    GOPATH: ${tmp}/go # modules, and the record of their checksums

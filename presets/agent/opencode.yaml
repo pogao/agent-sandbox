@@ -1,0 +1,24 @@
+version: 0
+description: opencode. Taken from recorded runs of version 2.6, so hosts of model providers are not here.
+filesystem:
+  read:
+    - ~/.config/opencode/**
+    - /Library/Application Support # looks for a managed configuration
+  write:
+    - ~/.local/share/opencode/**
+    - ~/.local/state/opencode/**
+  not_needed:
+    - /private/tmp/opencode-pty-*/** # shared by all runs
+  # opencode acts on these in later runs, also outside the sandbox.
+  deny_write:
+    - ${workspace}/opencode.json*
+    - ${workspace}/.opencode/**
+network:
+  allow:
+    - localhost:* # the client talks to its own server over loopback
+    - models.opencode.ai # the list of models
+env:
+  set:
+    # It unpacks a helper program here and runs it. A cache that outlives the
+    # run would let one session plant a program for the next.
+    XDG_CACHE_HOME: ${tmp}/cache

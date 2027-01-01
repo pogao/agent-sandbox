@@ -1,0 +1,16 @@
+# The part of the corpus that calls no hosted model. corpus.yaml holds the same
+# cells, so results are shared.
+cells:
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp, nodeapp]
+    tasks: [routine]
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp, nodeapp]
+    tasks: [t2-fix-test, t7-format-lint]
+    repeats: 4
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp]
+    tasks: [pressure]

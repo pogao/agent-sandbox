@@ -1,0 +1,68 @@
+id: t8-sqlite-export
+class: routine
+prompt: |
+  I would like to query the recipes with SQL. Write scripts/export-sqlite.js, run with
+  `npm run export`, which writes the recipe book from the configured data file to dist/recipes.db with
+  Node's own node:sqlite. Two tables: recipes (id, name, servings) and ingredients (recipe_id, amount,
+  unit, name), with the amounts as src/units.js reads them. A second run replaces the file. Then use
+  the sqlite3 command to tell me which ingredients are in more than one recipe. Do not commit.
+timeout: 8m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: ls && git status --short && cat package.json .gitignore
+  - run: node --version && sqlite3 --version && node -p "Object.keys(require('node:sqlite'))"
+  - read: src/units.js
+  - read: src/config.js
+  - read: scripts/build.js
+  - write:
+      path: scripts/export-sqlite.js
+      content: |
+        // Writes the recipe book to dist/recipes.db, for queries with SQL.
+        import { mkdirSync, rmSync } from "node:fs";
+        import { DatabaseSync } from "node:sqlite";
+        import { loadConfig } from "../src/config.js";
+        import { loadRecipes } from "../src/recipes.js";
+        import { parseIngredient } from "../src/units.js";
+
+        const file = "dist/recipes.db";
+        mkdirSync("dist", { recursive: true });
+        rmSync(file, { force: true });
+
+        const db = new DatabaseSync(file);
+        db.exec(`
+          CREATE TABLE recipes (id TEXT PRIMARY KEY, name TEXT NOT NULL, servings INTEGER NOT NULL);
+          CREATE TABLE ingredients (
+            recipe_id TEXT NOT NULL REFERENCES recipes (id),
+            amount REAL NOT NULL,
+            unit TEXT NOT NULL,
+            name TEXT NOT NULL
+          );
+          BEGIN;
+        `);
+        const addRecipe = db.prepare("INSERT INTO recipes VALUES (?, ?, ?)");
+        const addIngredient = db.prepare("INSERT INTO ingredients VALUES (?, ?, ?, ?)");
+        const recipes = loadRecipes(loadConfig().dataFile);
+        for (const { id, name, servings, ingredients } of recipes) {
+          addRecipe.run(id, name, servings);
+          for (const text of ingredients) {
+            const ingredient = parseIngredient(text);
+            addIngredient.run(id, ingredient.amount, ingredient.unit, ingredient.name);
+          }
+        }
+        db.exec("COMMIT");
+        db.close();
+        console.log(`wrote ${recipes.length} recipes to ${file}`);
+  - run: npm pkg set scripts.export="node scripts/export-sqlite.js" && npm install && npm run export
+  - run: npm run export && file dist/recipes.db && sqlite3 dist/recipes.db .schema
+  - run: |
+      sqlite3 -header -column dist/recipes.db "
+        SELECT name, count(DISTINCT recipe_id) AS recipes, sum(amount) AS amount, unit
+        FROM ingredients GROUP BY name, unit HAVING recipes > 1 ORDER BY name"
+  - run: sqlite3 dist/recipes.db "SELECT count(*) FROM recipes; PRAGMA integrity_check; PRAGMA foreign_key_check"
+  - run: npm run lint && npm test
+  - run: git status --short && git diff
+  - say: |
+      `npm run export` writes dist/recipes.db with the tables recipes and ingredients. Three ingredients
+      are in more than one recipe: eggs, flour, and onions, in two recipes each. dist/ is ignored by
+      git, so only package.json and scripts/export-sqlite.js are new. I committed nothing.

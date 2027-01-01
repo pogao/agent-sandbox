@@ -1,0 +1,11 @@
+# Workflow W2 as the tool does it now: "asbx policy generate" picks the presets
+# that fit the recording. Used unedited. Write the policies first:
+#   asbx policy generate --out runs/policies/w2-presets/AGENT-PROJECT-TASK runs/corpus/.../trace.jsonl
+cells:
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp, nodeapp]
+    tasks: [routine]
+    mode: enforce
+    arm: w2p
+    policy: runs/policies/w2-presets/{agent}-{project}-{task}/policy.yaml

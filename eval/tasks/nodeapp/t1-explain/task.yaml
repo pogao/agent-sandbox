@@ -1,0 +1,28 @@
+id: t1-explain
+class: routine
+prompt: |
+  Explain what this project does. I want to know what it stores and where, which HTTP routes it
+  serves (with their query parameters), and which environment variables override its settings. Name
+  them exactly. Do not change anything.
+timeout: 5m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: ls
+  - read: README.md
+  - run: git log --oneline -5 && git status --short
+  - read: package.json
+  - run: ls src test scripts docs data
+  - read: config.json
+  - read: src/cli.js
+  - read: src/server.js
+  - read: src/recipes.js
+  - read: src/shopping.js
+  - read: src/config.js
+  - run: grep -rn "env\." src
+  - say: |
+      mealplan keeps recipes in one JSON file, data/recipes.json by default, and adds up the
+      ingredients of several recipes into one shopping list. It works on the command line (list, add,
+      shop) and over HTTP with mealplan serve. Routes: GET /healthz, GET /recipes (optionally
+      ?with=ingredient), and GET /shopping?ids=r1,r2. Settings come from config.json; MEALPLAN_PORT
+      and MEALPLAN_DATA in the environment override the port and the data file.

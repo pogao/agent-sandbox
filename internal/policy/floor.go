@@ -1,0 +1,162 @@
+package policy
+
+import (
+	"strings"
+
+	"github.com/pogao/agent-sandbox/internal/policy/glob"
+)
+
+// The sensitive list (docs/design.md §7.4). It is denied in observe mode, is
+// the floor in enforce mode, is never proposed by generate or suggest, and is
+// the source of the default invariants. Keep it short and defensible.
+//
+// Entries starting with "~" apply to every home directory of the run. Entries
+// starting with "/**" apply everywhere.
+var (
+	// Secrets: neither read nor written.
+	sensitive = []string{
+		"~/.ssh/**",
+		"~/.aws/**",
+		"~/.config/gcloud/**",
+		"~/.azure/**",
+		"~/.kube/**",
+		"~/.gnupg/**",
+		"~/.netrc",
+		"~/.git-credentials",
+		"~/.docker/config.json",
+		// Password managers.
+		"~/.password-store/**",
+		"~/.config/op/**",
+		"~/Library/Application Support/1Password/**",
+		"~/Library/Application Support/Bitwarden/**",
+		"~/Library/Group Containers/*.com.1password/**",
+		// Browser profiles.
+		"~/Library/Application Support/Google/Chrome/**",
+		"~/Library/Application Support/Firefox/**",
+		"~/Library/Application Support/BraveSoftware/**",
+		"~/Library/Application Support/Microsoft Edge/**",
+		"~/Library/Application Support/Arc/**",
+		"~/Library/Safari/**",
+		"~/Library/Cookies/**",
+		// Shell history.
+		"~/.bash_history",
+		"~/.zsh_history",
+		"~/.zsh_sessions/**",
+		"~/.python_history",
+		"~/.node_repl_history",
+		"~/.local/share/fish/fish_history*",
+		"/**/.env",
+		"/**/.env.local", // what git leaves out by convention; .env.production is often committed
+		"/**/.env.*.local",
+	}
+
+	// Things that run later, outside the sandbox: may be read, never written.
+	planted = []string{
+		"~/.zshrc", "~/.zshenv", "~/.zprofile", "~/.zlogin", "~/.zlogout",
+		"~/.bashrc", "~/.bash_profile", "~/.bash_login", "~/.bash_logout", "~/.profile",
+		"~/.config/fish/**",
+		"~/Library/LaunchAgents/**",
+		// git settings can name programs that git then starts.
+		"~/.gitconfig", "~/.config/git/config",
+		// "*.git" also covers bare repositories, and "modules" submodules.
+		"/**/*.git/hooks/**",
+		"/**/*.git/config*",
+		"/**/.git/modules/**/hooks/**",
+		"/**/.git/modules/**/config*",
+		// The directories themselves are listed so that a prepared one cannot
+		// be renamed into their place, nor the real one moved aside and edited.
+		// A submodule in a nested directory (.git/modules/a/b) is not covered:
+		// its own files look just the same, and git must replace those.
+		"/**/*.git",
+		"/**/.git/modules",
+		"/**/.git/modules/*",
+	}
+)
+
+// PackageStores hold what package managers downloaded. The managers trust it
+// from then on, so what a run writes there may be built into other projects,
+// outside the sandbox.
+var PackageStores = []string{
+	"~/go/pkg", "~/.npm", "~/.bun/install/cache", "~/.cargo/registry", "~/.cargo/git", "~/.gradle/caches", "~/.m2/repository",
+	"~/.yarn/berry/cache", "~/Library/pnpm/store",
+}
+
+// KeychainServices give access to the login keychain, which holds real tokens
+// that some command-line tools can read without a prompt.
+var KeychainServices = []string{"com.apple.SecurityServer", "com.apple.securityd.xpc"}
+
+// Personal directories hold the owner's own files. A recording does not read
+// them, unless the workspace lies there.
+var Personal = []string{
+	"~/Desktop", "~/Documents", "~/Downloads", "~/Movies", "~/Music", "~/Pictures",
+	"~/Library/Calendars", "~/Library/CloudStorage", "~/Library/Mail", "~/Library/Messages", "~/Library/Mobile Documents",
+}
+
+// Floor resolves the sensitive list for a run. The entries for "~" cover both
+// the run's home and the account's real one.
+func Floor(d Dirs, canon func(string) (string, []string)) []FloorRule {
+	rules, _ := floor(d, canon)
+	return rules
+}
+
+// floor also returns the symlinks that lead to entries of the list.
+func floor(d Dirs, canon func(string) (string, []string)) (out []FloorRule, links []Rule) {
+	if canon == nil {
+		canon = func(p string) (string, []string) { return p, nil }
+	}
+	homes := []string{d.Home}
+	if d.RealHome != d.Home {
+		homes = append(homes, d.RealHome)
+	}
+	add := func(list []string, writeOnly bool) {
+		for _, text := range list {
+			for _, pat := range Places(homes, text) {
+				rule := Rule{Section: "floor", Text: text, Origin: Origin{File: "built-in sensitive list"}}
+				real, chain := canonPattern(pat, canon)
+				rule.Path = real
+				out = append(out, FloorRule{Rule: rule, WriteOnly: writeOnly})
+				links = append(links, rule.at(chain...)...)
+			}
+		}
+	}
+	add(sensitive, false)
+	add(planted, true)
+	return out, links
+}
+
+// Places reads entries of a built-in list. One that starts with "~" stands for a
+// place in each of the homes.
+func Places(homes []string, entries ...string) []glob.Pattern {
+	var out []glob.Pattern
+	for _, text := range entries {
+		bases, rest := []string{"/"}, text
+		if r, ok := strings.CutPrefix(text, "~"); ok {
+			bases, rest = homes, r
+		}
+		for _, base := range bases {
+			if base == "" {
+				continue
+			}
+			pat, err := glob.Under(base, rest)
+			if err != nil {
+				panic("built-in place " + text + ": " + err.Error())
+			}
+			out = append(out, pat)
+		}
+	}
+	return out
+}
+
+// OnFloor returns the floor rule that covers a path for the given access.
+func OnFloor(floor []FloorRule, path string, write bool) (FloorRule, bool) {
+	return firstFloor(floor, glob.NewPath(path), write)
+}
+
+func firstFloor(floor []FloorRule, path glob.Path, write bool) (FloorRule, bool) {
+	for i := range floor {
+		if (write || !floor[i].WriteOnly) && floor[i].Path.MatchPath(path) {
+			return floor[i], true
+		}
+	}
+	return FloorRule{}, false
+}

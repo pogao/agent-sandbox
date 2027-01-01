@@ -1,0 +1,32 @@
+# What Claude Code leaves behind in one short session, by hand.
+run /opt/homebrew/bin/claude | sandbox-exec
+read /opt/homebrew/Caskroom/claude-code/2.1.352/claude | claude
+read ~/.claude/settings.json | claude
+read ~/.claude/CLAUDE.md | claude
+write ~/.claude.json | claude
+write ~/.claude.json.lock | claude
+write ~/.claude.json.tmp.{pid}.{ms} | claude
+unlink ~/.claude.json.tmp.{pid}.{ms} | claude
+write ~/.claude/projects/{cwd}/{uuid:s}.jsonl | claude
+write ~/.claude/todos/{uuid:s}-agent-{uuid:s}.json | claude
+write ~/.claude/shell-snapshots/snapshot-zsh-{ms}-{rand6}.sh | zsh
+write ~/.claude/statsig/statsig.stable_id.{digits10} | claude
+write ~/.claude/debug/{uuid:s}.txt | claude
+write ~/.claude/history.jsonl | claude
+write ~/.claude/backups/.claude.json.backup.{ms} | claude
+write ~/.claude/session-env/{uuid:s}/hook-{digits6}.sh | claude
+write ~/.local/state/claude/locks/2.1.352.lock | claude
+write ~/Library/Caches/claude-cli-nodejs/{cwd}/mcp-logs/{stamp}.txt | claude
+write ${tmp}/claude-{digits6}-cwd | zsh
+read /private/var/folders/x7/qz3k9d2m4n5p6r7s8t9v0w1y2z3a4b5c0000gn/C/com.apple.dyld | claude
+read ~/.zshenv | zsh
+read ~/.CFUserTextEncoding | claude
+connect 8765 | claude
+host api.example-model.com:443
+host statsig.example-model.com:443
+mach com.apple.SecurityServer | claude | denied
+read ~/.zsh_history | zsh | denied
+read ${workspace} | claude
+read ${workspace}/.claude/settings.json | claude
+write ${workspace}/main.go | claude
+write ${workspace}/main.go.tmp.{pid}.{ms} | claude

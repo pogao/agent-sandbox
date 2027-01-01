@@ -1,0 +1,252 @@
+package policy
+
+import (
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/policy/glob"
+)
+
+// Reason says what kind of thing decided.
+type Reason string
+
+const (
+	// ByAllow and ByDeny are rules somebody wrote.
+	ByAllow Reason = "allow rule"
+	ByDeny  Reason = "deny rule"
+	// ByFloor is the built-in sensitive list, which no rule can override.
+	ByFloor Reason = "floor"
+	// NotNeeded is denied because nothing allows it, and somebody wrote down
+	// that programs do without it.
+	NotNeeded Reason = "not needed"
+	// ByDefault means no rule covers the event: nobody has decided yet.
+	ByDefault Reason = "no rule"
+	// Uncontrolled events are always allowed: file metadata, and traffic to
+	// the sandbox's own proxy.
+	Uncontrolled Reason = "not controlled"
+	// NoVocabulary marks platform events, which the policy language cannot
+	// express. The backend's fixed baseline decides them.
+	NoVocabulary Reason = "no vocabulary"
+)
+
+// Decision is the verdict on one event and what caused it.
+type Decision struct {
+	Allow  bool
+	Reason Reason
+	// Rule and Origin name the deciding rule, when there is one.
+	Rule   string
+	Origin Origin
+	// Note explains a decision that the rule's text alone does not.
+	Note string
+}
+
+// Decide is the definition of what a policy means. Deny beats allow, the floor
+// beats both, and what nothing allows is denied.
+func Decide(p *Policy, e event.Event) Decision {
+	switch e.Kind {
+	case event.FSMeta, event.Plumbing:
+		return Decision{Allow: true, Reason: Uncontrolled}
+	case event.FSRead, event.FSWrite:
+		return p.decideFile(e)
+	case event.ProcExec:
+		return p.decideExec(e)
+	case event.NetConnect, event.NetListen:
+		return p.decideNet(e)
+	}
+	if name, ok := strings.CutPrefix(e.Target, "mach-lookup "); ok {
+		named := func(r Rule) bool { return r.Text == name }
+		if i := slices.IndexFunc(p.MachLookup, named); i >= 0 {
+			return by(ByAllow, p.MachLookup[i])
+		}
+		if i := slices.IndexFunc(p.MachNotNeeded, named); i >= 0 {
+			return by(NotNeeded, p.MachNotNeeded[i])
+		}
+	}
+	return Decision{Reason: NoVocabulary}
+}
+
+func by(reason Reason, r Rule) Decision {
+	return Decision{Allow: reason == ByAllow, Reason: reason, Rule: r.String(), Origin: r.Origin}
+}
+
+func firstPath(rules []Rule, path glob.Path) (Rule, bool) {
+	for i := range rules {
+		if rules[i].Path.MatchPath(path) {
+			return rules[i], true
+		}
+	}
+	return Rule{}, false
+}
+
+func (p *Policy) decideFile(e event.Event) Decision {
+	if path.Clean(e.Target) != e.Target {
+		return Decision{Reason: ByDefault, Note: "the path is not resolved, so no rule can be applied to it"}
+	}
+	path := glob.NewPath(e.Target)
+	write := e.Kind == event.FSWrite
+	if f, ok := firstFloor(p.Floor, path, write); ok {
+		return by(ByFloor, f.Rule)
+	}
+	if r, ok := firstPath(p.Deny, path); ok {
+		return by(ByDeny, r)
+	}
+	if write {
+		if r, ok := firstPath(p.DenyWrite, path); ok {
+			return by(ByDeny, r)
+		}
+		if r, ok := firstPath(p.Protected, path); ok {
+			d := by(ByDeny, r)
+			switch r.Section {
+			case "policy file":
+				d.Note = "a run cannot change its own policy"
+			case "run output":
+				d.Note = "a run cannot change its own record"
+			case "submodule":
+				d.Note = "git runs the hooks in this directory, also outside the sandbox"
+			default:
+				d.Note = "replacing this symlink would change what a denied path leads to"
+			}
+			return d
+		}
+		// Only removing or renaming a parent matters; creating or changing
+		// one does not move what is below it.
+		if e.RawOp == event.OpUnlink {
+			if r, ok := firstPath(p.Pinned, path); ok {
+				d := by(ByDeny, r)
+				d.Note = "renaming or deleting this directory would move a denied path"
+				return d
+			}
+		}
+	}
+	hidden := p.HiddenHome != nil && p.HiddenHome.Path.MatchPath(path)
+	grants := func(rules []Rule) (Rule, bool) {
+		for i := range rules {
+			if (!hidden || rules[i].ReachesHiddenHome()) && rules[i].Path.MatchPath(path) {
+				return rules[i], true
+			}
+		}
+		return Rule{}, false
+	}
+	if r, ok := grants(p.Write); ok {
+		return by(ByAllow, r)
+	}
+	if !write {
+		if r, ok := grants(p.Read); ok {
+			return by(ByAllow, r)
+		}
+	}
+	if !hidden {
+		if r, ok := p.Leads(e); ok {
+			d := by(ByAllow, r)
+			d.Note = "a directory that leads to what this rule covers can be listed, and created if it may be written"
+			return d
+		}
+	}
+	r, ok := firstPath(p.NotNeeded, path)
+	if !ok && write && e.RawOp == event.OpCreate {
+		r, ok = firstPath(p.SpareDirs, path)
+	}
+	if ok {
+		return by(NotNeeded, r)
+	}
+	if hidden {
+		d := by(ByDeny, *p.HiddenHome)
+		d.Note = "the real home is hidden from a run with a throwaway one; only a rule written with ${realhome} reaches it"
+		return d
+	}
+	return Decision{Reason: ByDefault}
+}
+
+// Leads returns the rule that lets a run list or create a directory on the way
+// to what the rule covers.
+func (p *Policy) Leads(e event.Event) (Rule, bool) {
+	switch {
+	case e.Kind == event.FSRead:
+		return firstPath(p.ListDirs, glob.NewPath(e.Target))
+	case e.Kind == event.FSWrite && e.RawOp == event.OpCreate:
+		return firstPath(p.MakeDirs, glob.NewPath(e.Target))
+	}
+	return Rule{}, false
+}
+
+// ReachesHiddenHome reports whether a file rule applies inside the real home
+// of a run that has a throwaway one.
+func (r Rule) ReachesHiddenHome() bool {
+	return strings.HasPrefix(r.Text, "${") || strings.HasPrefix(r.Text, "~")
+}
+
+func (p *Policy) decideExec(e event.Event) Decision {
+	path := glob.NewPath(e.Target)
+	if r, ok := firstPath(p.ExecDeny, path); ok {
+		return by(ByDeny, r)
+	}
+	if r, ok := firstPath(p.ExecAllow, path); ok {
+		return by(ByAllow, r)
+	}
+	if p.ExecDefaultAllow {
+		return Decision{Allow: true, Reason: ByAllow, Rule: "exec.default allow"}
+	}
+	return Decision{Reason: ByDefault}
+}
+
+func (p *Policy) decideNet(e event.Event) Decision {
+	switch e.RawOp {
+	case event.OpProxyPaid:
+		return Decision{Reason: ByFloor, Rule: "floor paid model providers", Origin: Origin{File: "built-in cost guard"}}
+	case event.OpProxyLocal:
+		return Decision{Reason: ByDefault, Note: "this name leads to this machine or the local network; list the address itself if that is meant"}
+	}
+	for _, r := range p.NetDeny {
+		if r.Host.Match(e.Target, e.Busy) {
+			return by(ByDeny, r)
+		}
+	}
+	for _, r := range p.NetAllow {
+		if r.Host.Match(e.Target, e.Busy) {
+			return by(ByAllow, r)
+		}
+	}
+	d := Decision{Reason: ByDefault}
+	switch {
+	case strings.HasPrefix(e.Target, "direct:"):
+		d.Note = "a direct connection; only the proxy can reach other machines, so this client ignores the proxy settings"
+	case e.Busy:
+		d.Note = "another program is using this port, so localhost:* does not cover it"
+	}
+	return d
+}
+
+// AnyLoopback reports whether the policy opens every port that the run opens
+// itself, so that the ports of other programs must be known.
+func (p *Policy) AnyLoopback() bool {
+	return slices.ContainsFunc(p.NetAllow, func(r Rule) bool { port, ok := r.Host.Loopback(); return ok && port == 0 })
+}
+
+// AllowRules lists the rules that grant something, in file order.
+func (p *Policy) AllowRules() []Rule {
+	var out []Rule
+	for _, l := range [][]Rule{p.Read, p.Write, p.NetAllow, p.ExecAllow, p.MachLookup} {
+		out = append(out, l...)
+	}
+	return out
+}
+
+// Grants reports whether an allow rule covers the event, ignoring denies. The
+// caller, who has many rules to ask, prepares the path of the event's target.
+func (r Rule) Grants(e event.Event, target glob.Path) bool {
+	switch r.Section {
+	case "filesystem.read":
+		return e.Kind == event.FSRead && r.Path.MatchPath(target)
+	case "filesystem.write":
+		return (e.Kind == event.FSRead || e.Kind == event.FSWrite) && r.Path.MatchPath(target)
+	case "exec.allow":
+		return e.Kind == event.ProcExec && r.Path.MatchPath(target)
+	case "network.allow":
+		return (e.Kind == event.NetConnect || e.Kind == event.NetListen) && r.Host.Match(e.Target, e.Busy)
+	case "platform.macos.mach_lookup":
+		return e.Kind == event.Platform && e.Target == "mach-lookup "+r.Text
+	}
+	return false
+}

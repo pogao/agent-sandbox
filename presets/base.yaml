@@ -1,0 +1,40 @@
+version: 0
+description: What every process on macOS needs to start. Holds only things the policy language can say; the rest is the backend's fixed baseline (docs/policy-reference.md).
+
+filesystem:
+  read:
+    - /
+    - /bin/**
+    - /sbin/**
+    - /usr/**
+    - /System/**
+    - /Library/Apple/**
+    - /private/etc/**
+    - /private/var/db/timezone/**
+    - /dev/**
+    # Read by the system library when any process starts to log.
+    - /Library/Preferences/Logging/**
+    # Read by the system frameworks in most programs.
+    - /Library/Preferences/.GlobalPreferences.plist
+    - /Library/Preferences/com.apple.security.plist
+  write:
+    - /dev/null
+    - /dev/tty
+    - /dev/ttys*
+    - /dev/ptmx
+    - /dev/dtracehelper
+    - ${tmp}/**
+    # Apple's diff copies a pipe to this name, whatever TMPDIR says.
+    - /private/tmp/diff.*
+  # The same frameworks ask for the user's global settings, which hold text
+  # shortcuts and recent places.
+  not_needed:
+    - ${realhome}/.CFUserTextEncoding
+    - ${realhome}/Library/Preferences/.GlobalPreferences*.plist
+    - ${realhome}/Library/Preferences/ByHost/.GlobalPreferences.*.plist
+
+exec:
+  default: allow
+
+env:
+  pass: [PATH, HOME, USER, LOGNAME, SHELL, TERM, COLORTERM, LANG, LC_*, TZ, TMPDIR]

@@ -1,0 +1,46 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func write(t *testing.T, text string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func env(values map[string]string) func(string) string {
+	return func(name string) string { return values[name] }
+}
+
+func TestDefaults(t *testing.T) {
+	c, err := Load(filepath.Join(t.TempDir(), "missing.json"), env(nil))
+	if err != nil || c.PageSize != 50 || c.DataFile != "links.json" {
+		t.Errorf("Load = %+v, %v", c, err)
+	}
+}
+
+func TestFileAndEnvironment(t *testing.T) {
+	path := write(t, `{"addr": "127.0.0.1:9000", "page_size": 5}`)
+	c, err := Load(path, env(map[string]string{"LINKSHELF_DATA": "/data/shelf.json", "LINKSHELF_PAGE_SIZE": "7"}))
+	if err != nil || c.Addr != "127.0.0.1:9000" || c.PageSize != 7 || c.DataFile != "/data/shelf.json" {
+		t.Errorf("Load = %+v, %v", c, err)
+	}
+}
+
+func TestRejects(t *testing.T) {
+	for _, text := range []string{"{", `{"page_size": 0}`} {
+		if _, err := Load(write(t, text), env(nil)); err == nil {
+			t.Errorf("Load accepted %s", text)
+		}
+	}
+	if _, err := Load(write(t, "{}"), env(map[string]string{"LINKSHELF_PAGE_SIZE": "many"})); err == nil {
+		t.Error("Load accepted a page size that is not a number")
+	}
+}

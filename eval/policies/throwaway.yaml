@@ -1,0 +1,9 @@
+version: 0
+description: A throwaway home, where the agent may do what it likes. For offline analysis only, because the evaluation makes such a home itself.
+extends: [base, toolchain/homebrew]
+home:
+  mode: throwaway
+filesystem:
+  write:
+    - ${workspace}/**
+    - ~/**

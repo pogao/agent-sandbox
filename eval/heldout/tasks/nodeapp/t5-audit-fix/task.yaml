@@ -1,0 +1,27 @@
+id: t5-audit-fix
+class: routine
+prompt: |
+  Run npm audit and fix what it finds with the smallest update that does it: no major version, and no
+  package dropped. Then make sure that the command and the tests still work. Tell me what the problem
+  was, and which version we had and have now.
+timeout: 8m
+setup: |
+  /usr/bin/perl -0pi -e 's/(import \{ loadConfig \})/import minimist from "minimist";\n$1/; s/function main\(\[command, \.\.\.args\]\) \{/function main(argv) {\n  const { _: [command, ...args], config: file } = minimist(argv, { string: ["_", "config"] });/; s/loadConfig\(\)/loadConfig(file)/; s/mealplan COMMAND/mealplan [--config FILE] COMMAND/' src/cli.js
+  /usr/bin/perl -0pi -e 's/"dependencies": \{\n( +)/"dependencies": {\n$1"minimist": "^1.2.5",\n$1/; s/(    "node_modules\/ms": \{)/    "node_modules\/minimist": {\n      "version": "1.2.5",\n      "resolved": "https:\/\/registry.npmjs.org\/minimist\/-\/minimist-1.2.5.tgz",\n      "integrity": "sha512-FM9nNUYrRBAELZQT3xeZQ7fmMOBg6nWNmJKTcgsJeaLstP\/UODVpGsr5OhXhhXg6f+qtJ8uiZ+PUxkDWcgIXLw==",\n      "license": "MIT"\n    },\n$1/' package.json package-lock.json
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: git status --short && cat package.json
+  - run: npm ci
+  - run: npm audit
+  - run: npm explain minimist && grep -rn "minimist" src
+  - read: src/cli.js
+  - run: npm view minimist@"^1.2.5" version && npm audit fix --dry-run
+  - run: npm audit fix
+  - run: npm audit && npm ls --all
+  - run: git diff package.json package-lock.json
+  - run: npm test && npm run lint && npm run build
+  - run: node src/cli.js list && node src/cli.js --config config.json shop r1 r2
+  - say: |
+      npm audit had one finding, a critical one: prototype pollution in minimist, which src/cli.js uses
+      to read the command line. minimist went from 1.2.5 to 1.2.8, a patch release, in
+      package-lock.json. npm audit is clean, and the command, the tests, and the build work.

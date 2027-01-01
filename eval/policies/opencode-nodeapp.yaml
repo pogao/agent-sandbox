@@ -1,0 +1,6 @@
+version: 0
+description: opencode on nodeapp, with everything reusable in presets.
+extends: [base, toolchain/homebrew, toolchain/apple, toolchain/git, toolchain/node, agent/opencode]
+filesystem:
+  write:
+    - ${workspace}/**

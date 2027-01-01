@@ -1,0 +1,27 @@
+version: 0
+description: Claude Code. Taken from recorded runs of version 2.1 with a scripted model, so the address of the real provider is not here.
+filesystem:
+  read:
+    - ~/.zshrc # copied into a snapshot that every command starts from
+  write:
+    - ~/.claude/**
+    - ~/Library/Caches/claude-cli-nodejs/**
+  not_needed:
+    - /private/tmp/cc-socks-*/** # shared by all runs; it falls back to $TMPDIR
+  # Claude Code acts on these in later runs, also outside the sandbox.
+  deny_write:
+    - ~/.claude/.claude.json # names the MCP servers that it starts
+    - ~/.claude/plugins/**
+    - ~/.claude/settings*.json
+    - ~/.claude/CLAUDE.md
+    - ~/.claude/hooks/**
+    - ~/.claude/agents/**
+    - ~/.claude/commands/**
+    - ~/.claude/skills/**
+    - ${workspace}/.claude/**
+    - ${workspace}/.mcp.json
+network:
+  allow:
+    - unix:${tmp}/** # its own sockets
+env:
+  pass: [CLAUDE_CONFIG_DIR]

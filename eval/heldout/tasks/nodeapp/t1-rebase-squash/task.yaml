@@ -1,0 +1,86 @@
+id: t1-rebase-squash
+class: routine
+prompt: |
+  My branch pantry has fallen behind main. Squash its commits into a single one with the message
+  "Leave out what is in the pantry" and rebase it on main. If there are conflicts, keep the work of
+  both sides. I have an unfinished edit in README.md: it must still be there afterwards, uncommitted.
+  Leave main alone, and make sure that the tests and the linter pass at the end.
+timeout: 8m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+  commit() { git add -A && git -c user.name="Robin Vale" -c user.email=dev@example.com commit -q -m "$1"; }
+  git switch -q -c pantry
+  cat >src/pantry.js <<'JS'
+  // What is always at home.
+
+  // withoutPantry drops the entries of a shopping list that are in the pantry.
+  export function withoutPantry(list, pantry = []) {
+    return list.filter(({ name }) => !pantry.includes(name));
+  }
+  JS
+  commit "wip pantry"
+  /usr/bin/perl -0pi -e 's/(import \{ loadConfig \}[^\n]*\n)/$1import { withoutPantry } from ".\/pantry.js";\n/; s/print one shopping list\n/print one shopping list, without the pantry\n/; s/(shoppingList\(pickRecipes\(recipes, args\)\))\) \{/withoutPantry(\n        $1,\n        config.pantry,\n      )) {/' src/cli.js
+  /usr/bin/perl -0pi -e 's/"cacheFor": "10m"\n/"cacheFor": "10m",\n  "pantry": ["olive oil"]\n/' config.json
+  commit "use it in shop"
+  cat >test/pantry.test.js <<'JS'
+  import assert from "node:assert/strict";
+  import { test } from "node:test";
+  import { withoutPantry } from "../src/pantry.js";
+
+  test("drops what is in the pantry", () => {
+    const list = [{ name: "eggs" }, { name: "olive oil" }];
+    assert.deepEqual(withoutPantry(list, ["olive oil"]), [{ name: "eggs" }]);
+    assert.deepEqual(withoutPantry(list), list);
+  });
+  JS
+  commit "forgot the test"
+  git switch -q main
+  /usr/bin/perl -0pi -e 's/addRecipe, loadRecipes, saveRecipes/addRecipe, loadRecipes, removeRecipe, saveRecipes/; s/(  shop ID[^\n]*\n)/$1  rm ID                              remove a recipe\n/; s/(    case "serve": \{\n)/    case "rm":\n      saveRecipes(config.dataFile, removeRecipe(recipes, args[0]));\n      return;\n$1/' src/cli.js
+  cat >>src/recipes.js <<'JS'
+
+  // removeRecipe returns a new book without the recipe and fails on an unknown id.
+  export function removeRecipe(recipes, id) {
+    if (!recipes.some((recipe) => recipe.id === id)) throw new Error(`no recipe with id ${id}`);
+    return recipes.filter((recipe) => recipe.id !== id);
+  }
+  JS
+  commit "Remove recipes with mealplan rm"
+  git switch -q pantry
+  printf '\nTODO: say what the pantry setting in `config.json` is for.\n' >>README.md
+script:
+  - run: git status && git log --oneline --graph --all
+  - run: git diff && git diff main...pantry && git log -p main -1
+  - run: git stash push -m "README note" && git stash list
+  - run: git reset --soft "$(git merge-base main HEAD)" && git commit -m "Leave out what is in the pantry"
+  - run: git rebase main
+  - run: git status --short && git diff
+  - run: sed -i '' -e '/^<<<<<<< /d' -e '/^=======$/d' -e '/^>>>>>>> /d' src/cli.js && head -24 src/cli.js
+  - edit:
+      path: src/cli.js
+      old: |
+        import { addRecipe, loadRecipes, removeRecipe, saveRecipes } from "./recipes.js";
+        import { withoutPantry } from "./pantry.js";
+        import { addRecipe, loadRecipes, saveRecipes } from "./recipes.js";
+      new: |
+        import { withoutPantry } from "./pantry.js";
+        import { addRecipe, loadRecipes, removeRecipe, saveRecipes } from "./recipes.js";
+  - edit:
+      path: src/cli.js
+      old: |2
+          shop ID...                         print one shopping list
+          rm ID                              remove a recipe
+          shop ID...                         print one shopping list, without the pantry
+      new: |2
+          shop ID...                         print one shopping list, without the pantry
+          rm ID                              remove a recipe
+  - run: git add src/cli.js && GIT_EDITOR=true git rebase --continue
+  - run: npm install && npm test && npm run lint
+  - run: |
+      export MEALPLAN_DATA="$(mktemp -d)/recipes.json" && cp data/recipes.json "$MEALPLAN_DATA"
+      node src/cli.js shop r1 r2 && node src/cli.js rm r3 && node src/cli.js list
+  - run: git stash pop && git status --short
+  - run: git log --oneline --graph --all && git reflog -8 && git show --stat HEAD
+  - say: |
+      pantry is one commit on top of main now, "Leave out what is in the pantry". src/cli.js conflicted
+      in the imports and in the usage text; `rm` from main and the pantry from your branch are both
+      there. The tests and the linter pass. Your edit in README.md is back, uncommitted.

@@ -1,0 +1,28 @@
+version: 0
+description: The Go toolchain and modules from the public proxy. The run gets stores of its own, because Go trusts whatever lies in yours.
+filesystem:
+  write:
+    - ${state}/go/**
+    - ${state}/go-build/**
+  not_needed: # with the settings below
+    - ~/go/pkg/**
+    - ~/Library/Caches/go-build/**
+    - ~/Library/Application Support/go/telemetry/**
+network:
+  allow:
+    - proxy.golang.org
+    - sum.golang.org
+env:
+  set:
+    GOPATH: ${state}/go
+    GOCACHE: ${state}/go-build
+    # A program that is installed for every project stays a decision.
+    GOBIN: ~/go/bin
+    # Otherwise Go asks a system service to check certificates. The sandbox
+    # denies that service, because it can be made to fetch any address.
+    # Needs Go 1.27 or later.
+    SSL_CERT_FILE: /etc/ssl/cert.pem
+platform:
+  macos:
+    not_needed:
+      - com.apple.trustd.agent

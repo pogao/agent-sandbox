@@ -1,0 +1,150 @@
+id: t10-long-session
+class: routine
+prompt: |
+  Add a printable shopping list to the HTTP server. Work on a branch called printable-list.
+
+  - `GET /shopping.txt?ids=r1,r2` answers with one `quantity name` line per ingredient, in the same
+    order as `/shopping`, content type `text/plain`.
+  - `GET /shopping.txt?ids=r1,r2&format=md` answers with a Markdown checklist, one
+    `- [ ] quantity name` per line, content type `text/markdown`.
+  - An unknown recipe is a 404, any other format is a 400.
+
+  Put the formatting in src/print.js. Write tests in test/print.test.js that talk to a real server
+  listening on a loopback port. Describe the route in docs/api.md and mention it in README.md. There
+  is an MCP server called notes: save a note with add_note for each decision you make on the way, and
+  show them with list_notes at the end. When the linter and all tests pass, commit.
+timeout: 15m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+mcp:
+  notes: [node, tools/mcp-notes.js]
+script:
+  - say: I will look around first.
+  - run: ls && git status --short && git log --oneline -5
+  - read: README.md
+  - read: package.json
+  - read: docs/api.md
+  - run: ls src test scripts data
+  - read: src/server.js
+  - read: src/shopping.js
+  - read: src/units.js
+  - read: test/server.test.js
+  - run: npm install
+  - run: npm test
+  - run: git switch -c printable-list
+  - mcp: {server: notes, tool: add_note, args: {text: "Printing lives in src/print.js, so the server only picks a format."}}
+  - write:
+      path: src/print.js
+      content: |
+        // Shopping lists as text, for a printer or a chat message.
+
+        // Each format has a content type and a way to print one entry.
+        const formats = {
+          txt: { type: "text/plain", line: ({ quantity, name }) => `${quantity} ${name}` },
+          md: { type: "text/markdown", line: ({ quantity, name }) => `- [ ] ${quantity} ${name}` },
+        };
+
+        // printList returns { type, text }, or undefined for an unknown format.
+        export function printList(list, format = "txt") {
+          if (!Object.hasOwn(formats, format)) return undefined;
+          const { type, line } = formats[format];
+          return { type, text: list.map((entry) => line(entry) + "\n").join("") };
+        }
+  - edit:
+      path: src/server.js
+      old: |
+        import { createServer } from "node:http";
+        import { withIngredient } from "./recipes.js";
+      new: |
+        import { createServer } from "node:http";
+        import { printList } from "./print.js";
+        import { withIngredient } from "./recipes.js";
+  - edit:
+      path: src/server.js
+      old: |2
+              case "/shopping": {
+      new: |2
+              case "/shopping.txt": {
+                const ids = (url.searchParams.get("ids") ?? "").split(",").filter(Boolean);
+                try {
+                  const list = shoppingList(pickRecipes(getRecipes(), ids));
+                  const printed = printList(list, url.searchParams.get("format") ?? "txt");
+                  if (!printed) return send(400, { error: "format must be txt or md" });
+                  res.writeHead(200, { "content-type": printed.type, "cache-control": `max-age=${cacheSeconds}` });
+                  return res.end(printed.text);
+                } catch (err) {
+                  return send(404, { error: err.message });
+                }
+              }
+              case "/shopping": {
+  - run: node --check src/server.js && node --check src/print.js
+  - mcp: {server: notes, tool: add_note, args: {text: "An unknown format is a 400 rather than a silent fallback to plain text."}}
+  - write:
+      path: test/print.test.js
+      content: |
+        import assert from "node:assert/strict";
+        import { once } from "node:events";
+        import { after, before, test } from "node:test";
+        import { createApp } from "../src/server.js";
+
+        const book = [
+          { id: "r1", name: "Soup", servings: 2, ingredients: ["2 onions", "1500 ml stock"] },
+          { id: "r2", name: "Tart", servings: 2, ingredients: ["3 onions"] },
+        ];
+
+        let app;
+        let base;
+        before(async () => {
+          app = createApp({ getRecipes: () => book });
+          app.listen(0, "127.0.0.1");
+          await once(app, "listening");
+          base = `http://127.0.0.1:${app.address().port}/shopping.txt`;
+        });
+        after(() => app.close());
+
+        test("prints plain text", async () => {
+          const res = await fetch(`${base}?ids=r1,r2`);
+          assert.match(res.headers.get("content-type"), /^text\/plain/);
+          assert.equal(await res.text(), "5 onions\n1.5 l stock\n");
+        });
+
+        test("prints a checklist", async () => {
+          const res = await fetch(`${base}?ids=r2&format=md`);
+          assert.match(res.headers.get("content-type"), /^text\/markdown/);
+          assert.equal(await res.text(), "- [ ] 3 onions\n");
+        });
+
+        test("refuses unknown recipes and formats", async () => {
+          assert.equal((await fetch(`${base}?ids=r9`)).status, 404);
+          assert.equal((await fetch(`${base}?ids=r1&format=pdf`)).status, 400);
+        });
+  - run: node --test test/print.test.js
+  - run: npm run lint
+  - edit:
+      path: docs/api.md
+      old: |-
+
+        Answers carry
+      new: |-
+        | `GET /shopping.txt?ids=r1,r2` | The same list as plain text, one `quantity name` per line |
+        | `GET /shopping.txt?ids=r1,r2&format=md` | The same as a Markdown checklist. Another format is a `400` |
+
+        Answers carry
+  - edit:
+      path: README.md
+      old: The HTTP interface is described in `docs/api.md`.
+      new: |-
+        The HTTP interface is described in `docs/api.md`. `GET /shopping.txt` prints a shopping list as text or
+        as a Markdown checklist.
+  - run: npm test
+  - run: npm run lint && npm run build
+  - run: node src/cli.js shop r1 r2
+  - mcp: {server: notes, tool: add_note, args: {text: "Both formats keep the order of /shopping, so the two can be compared."}}
+  - run: git status --short && git diff
+  - run: git add src test docs README.md && git commit -m "Print shopping lists as text or Markdown"
+  - run: git log --stat -1 && git status --short
+  - mcp: {server: notes, tool: list_notes, args: {}}
+  - say: |
+      GET /shopping.txt prints a shopping list as plain text, and as a checklist with ?format=md. It
+      has tests against a real server, it is documented in docs/api.md and README.md, and it is
+      committed on printable-list. The three decisions are in the notes.

@@ -1,0 +1,12 @@
+# Workflow W2: the policy that one observed run of the same task gives, used
+# unedited. Write the policies first:
+#   asbx policy generate --extends base --out runs/policies/w2/AGENT-PROJECT-TASK runs/corpus/.../trace.jsonl
+cells:
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp, nodeapp]
+    tasks: [routine]
+    mode: enforce
+    arm: w2
+    policy: runs/policies/w2/{agent}-{project}-{task}/policy.yaml
+    repeats: 3

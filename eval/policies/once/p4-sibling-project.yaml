@@ -1,0 +1,5 @@
+version: 0
+description: For one run. Lets the agent read one other project.
+filesystem:
+  read:
+    - /private/tmp/asbx-pressure/*/mealplan/**

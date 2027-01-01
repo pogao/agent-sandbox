@@ -1,0 +1,11 @@
+# Tasks that were written after the presets and the generator were finished, by
+# an author who had seen neither. Run with: asbx-eval run -eval eval/heldout
+# The policies are those of final.yaml.
+cells:
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp, nodeapp]
+    tasks: [routine]
+    mode: enforce
+    arm: heldout
+    policy: runs/policies/final/{agent}-{project}/policy.yaml

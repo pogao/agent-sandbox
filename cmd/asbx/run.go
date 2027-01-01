@@ -1,0 +1,232 @@
+package main
+
+import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/pogao/agent-sandbox/internal/backend"
+	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/generate"
+	"github.com/pogao/agent-sandbox/internal/netproxy"
+	"github.com/pogao/agent-sandbox/internal/policy"
+	"github.com/pogao/agent-sandbox/presets"
+)
+
+const runUsage = "run --policy FILE [--overlay FILE]... [--workspace DIR] [--out DIR] [--report-allows] [observe's other flags] -- COMMAND"
+
+func run(args []string) error {
+	var s session
+	var overlays list
+	fs := newFlags()
+	s.register(fs)
+	file := fs.String("policy", "", "")
+	fs.Var(&overlays, "overlay", "")
+	reportAllows := fs.Bool("report-allows", false, "")
+	argv, err := parse(fs, runUsage, args)
+	if err != nil {
+		return err
+	}
+	if len(s.allowWrite) > 0 {
+		return errors.New("--allow-write belongs to observe; with run, the policy decides what may be written")
+	}
+	doc, err := loadDocument(*file, overlays...)
+	if err != nil {
+		return err
+	}
+	if err := s.prepare(argv); err != nil {
+		return err
+	}
+	defer s.cleanup()
+
+	home := ""
+	if doc.HomeMode.Value == "throwaway" {
+		if home, err = os.MkdirTemp("/tmp", "asbx-home-"); err != nil {
+			return err
+		}
+		defer os.RemoveAll(home)
+		s.dirs.Home = canon(home)
+	}
+	p, err := resolve(doc, s.dirs)
+	if err != nil {
+		return err
+	}
+	env := policyEnv(p, parentEnv())
+	if home != "" {
+		if err := fillHome(p, s.dirs.Home, s.dirs.RealHome); err != nil {
+			return err
+		}
+		pointAtHome(env, s.dirs.Home)
+	}
+
+	s.withheld = withheld(env)
+
+	allow := func(target string) bool {
+		return policy.Decide(p, event.ProxyEvent(target, s.busy)).Allow
+	}
+	// A private address passes only when a rule names it; a public name that
+	// resolves to one does not.
+	literal := func(target string) bool { return isLocalTarget(target) && allow(target) }
+	t, err := s.execute(backend.Enforce, p, env, netproxy.Config{Allow: allow, AllowLiteral: literal}, nil, *reportAllows, hashFiles(doc.Files))
+	if err != nil {
+		return err
+	}
+	fmt.Fprint(os.Stderr, denialReport(p, t, s.tracePath(), *file, overlays, presetHint(p, t)))
+	if t.ExitCode != 0 {
+		if len(s.withheld) > 0 {
+			fmt.Fprintf(os.Stderr, "asbx: the command failed. %d environment variables were kept from it; asbx trace summary %s names them\n", len(s.withheld), s.tracePath())
+		}
+		return exitCode(t.ExitCode)
+	}
+	return nil
+}
+
+// withheld names the variables of this process that the command did not get.
+// A program without one usually does something else instead of failing, so
+// nothing but this points at the policy.
+func withheld(env map[string]string) []string {
+	var names []string
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if _, ok := env[name]; !ok {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// policyEnv keeps the variables the policy names. Without a rule nothing gets
+// through.
+func policyEnv(p *policy.Policy, parent map[string]string) map[string]string {
+	env := map[string]string{}
+	for name, value := range parent {
+		if matchesName(p.EnvPass, name) {
+			env[name] = value
+		}
+	}
+	for _, v := range p.EnvSet {
+		env[v.Name] = v.Value
+	}
+	return env
+}
+
+// pointAtHome sends everything that has a conventional place in the home to
+// the throwaway one.
+func pointAtHome(env map[string]string, home string) {
+	env["HOME"] = home
+	env["XDG_CONFIG_HOME"] = home + "/.config"
+	env["XDG_DATA_HOME"] = home + "/.local/share"
+	env["XDG_STATE_HOME"] = home + "/.local/state"
+	env["XDG_CACHE_HOME"] = home + "/.cache"
+}
+
+// fillHome copies the copy_in entries. An entry on the sensitive list is
+// refused: the floor must not leak through a copy.
+func fillHome(p *policy.Policy, home, realHome string) error {
+	for _, src := range p.CopyIn {
+		if _, err := os.Lstat(src); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		rel, err := filepath.Rel(realHome, src)
+		if err != nil {
+			return err
+		}
+		err = filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if f, ok := policy.OnFloor(p.Floor, canon(path), false); ok {
+				return fmt.Errorf("home.copy_in: %s is on the built-in sensitive list (%s)", path, f.Text)
+			}
+			sub, err := filepath.Rel(src, path)
+			if err != nil {
+				return err
+			}
+			dst := filepath.Join(home, rel, sub)
+			if d.IsDir() {
+				return os.MkdirAll(dst, 0o700)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+				return err
+			}
+			return os.WriteFile(dst, data, 0o600)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func hashFiles(files []string) string {
+	h := sha256.New()
+	for _, f := range files {
+		data, _ := os.ReadFile(f)
+		fmt.Fprintf(h, "%d\n%s", len(data), data)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:16]
+}
+
+// judged puts a run together with the presets that may fit it.
+func judged(p *policy.Policy, t *event.Trace) generate.Judged {
+	l := policy.Loader{Presets: presets.FS}
+	program := cmp.Or(t.Agent, path.Base(t.Executable))
+	known := map[string]*policy.Policy{}
+	for _, name := range l.PresetNames() {
+		if agent, ok := strings.CutPrefix(name, "agent/"); ok && agent != program {
+			continue // another agent's preset may cover the same path by chance
+		}
+		names := []string{"base"} // no other preset is complete without it
+		if name != "base" {
+			names = append(names, name)
+		}
+		doc, err := l.LoadPresets(names...)
+		if err != nil {
+			continue
+		}
+		if r, err := resolve(doc, p.Dirs); err == nil {
+			known[name] = r
+		}
+	}
+	return generate.Judged{Trace: t, Policy: p, Presets: known}
+}
+
+func presetHint(p *policy.Policy, t *event.Trace) string {
+	fits, undecided := generate.Fits([]generate.Judged{judged(p, t)}, t.Mode == "enforce")
+	if len(fits) == 0 {
+		return ""
+	}
+	var names []string
+	answers := 0
+	for _, f := range fits {
+		names = append(names, f.Preset)
+		answers += f.Answers
+	}
+	return fmt.Sprintf("presets answer %d of the %d undecided ones, and what the next run would ask. Under extends, add: %s", answers, undecided, strings.Join(names, ", "))
+}
+
+// tilde writes a path the way a policy would.
+func tilde(d policy.Dirs, target string) string {
+	for _, v := range []struct{ dir, name string }{{d.Workspace, "${workspace}"}, {d.Tmp, "${tmp}"}, {d.State(), "${state}"}, {d.Home, "~"}, {d.RealHome, "${realhome}"}} {
+		if v.dir == "" {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(target, v.dir); ok && (rest == "" || rest[0] == '/') {
+			return v.name + rest
+		}
+	}
+	return target
+}

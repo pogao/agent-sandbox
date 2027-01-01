@@ -1,0 +1,13 @@
+# Workflow W3: the W2 drafts that failed, after "asbx-eval authors" refined them.
+# The 36 drafts that passed unedited are not repeated here. Write these first:
+#   asbx-eval authors -agent AGENT -project goapp -author accept-needed -tasks TASK \
+#     -start "runs/policies/w2/{agent}-{project}-{task}/policy.yaml" -out runs/authors/w3-AGENT-goapp-TASK
+cells:
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp]
+    tasks: [t3-add-dep, t8-update-dep]
+    mode: enforce
+    arm: w3
+    policy: runs/authors/w3-{agent}-{project}-{task}/final.yaml
+    repeats: 3

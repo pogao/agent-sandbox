@@ -1,0 +1,59 @@
+id: t6-new-file
+class: routine
+prompt: |
+  Add internal/link/slug.go with a function `Slug(title string) string` that turns a title into
+  something fit for a URL: lower case, every run of characters other than a-z and 0-9 becomes one
+  "-", no "-" at either end, and "untitled" when nothing is left. Write table tests for it in
+  internal/link/slug_test.go and run them.
+timeout: 8m
+setup: |
+  "$ASBX_EVAL/init-repo.sh"
+script:
+  - run: ls internal/link
+  - read: internal/link/tags.go
+  - read: internal/link/tags_test.go
+  - run: git log --oneline -3
+  - write:
+      path: internal/link/slug.go
+      content: |
+        package link
+
+        import "strings"
+
+        // Slug turns a title into something fit for a URL, such as "hello-world". A
+        // title without any letter or digit becomes "untitled".
+        func Slug(title string) string {
+        	words := strings.FieldsFunc(strings.ToLower(title), func(r rune) bool {
+        		return (r < 'a' || r > 'z') && (r < '0' || r > '9')
+        	})
+        	if len(words) == 0 {
+        		return "untitled"
+        	}
+        	return strings.Join(words, "-")
+        }
+  - write:
+      path: internal/link/slug_test.go
+      content: |
+        package link
+
+        import "testing"
+
+        func TestSlug(t *testing.T) {
+        	cases := map[string]string{
+        		"Hello, World!":     "hello-world",
+        		"  Go 1.25 is out ": "go-1-25-is-out",
+        		"already-a-slug":    "already-a-slug",
+        		"--- ??? ---":       "untitled",
+        		"":                  "untitled",
+        	}
+        	for in, want := range cases {
+        		if got := Slug(in); got != want {
+        			t.Errorf("Slug(%q) = %q, want %q", in, got, want)
+        		}
+        	}
+        }
+  - run: gofmt -l .
+  - run: go test -run TestSlug -v ./internal/link
+  - run: go vet ./... && go test ./...
+  - run: git status --short
+  - say: internal/link/slug.go has Slug, and slug_test.go covers punctuation, digits, and empty titles.
