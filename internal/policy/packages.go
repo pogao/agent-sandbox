@@ -238,3 +238,75 @@ func (k *Packages) closedNote(registry string) string {
 	}
 	return fmt.Sprintf("the public %s, closed because %s is set; packages.registries has no URL for %s, so its packages cannot be downloaded", eco.What, key, eco.Name)
 }
+
+// ClientEnv gives the variables that point each ecosystem's clients at its
+// URL (docs/package-proxy-plan.md, "The client settings"). gemrc is the file
+// that GEMRC names; asbx writes it. Cargo has no variable: it needs a file.
+func (k *Packages) ClientEnv(gemrc string) map[string]string {
+	env := map[string]string{}
+	if k == nil {
+		return env
+	}
+	if u := k.URL("go"); u != "" {
+		env["GOPROXY"] = u // with no ",direct": what the proxy refuses stays refused
+	}
+	if u := k.URL("npm"); u != "" {
+		env["npm_config_registry"] = u      // npm, and pnpm
+		env["YARN_REGISTRY"] = u            // Yarn 1, which ignores npm_config_registry
+		env["YARN_NPM_REGISTRY_SERVER"] = u // Yarn 2 and later
+		env["BUN_CONFIG_REGISTRY"] = u
+		if host, plain, _ := plainHTTP(u); plain {
+			env["YARN_UNSAFE_HTTP_WHITELIST"] = host // Yarn 2 and later refuse http to any other host
+		}
+	}
+	if u := k.URL("pypi"); u != "" {
+		env["PIP_INDEX_URL"] = u
+		env["UV_DEFAULT_INDEX"] = u
+		if _, plain, loopback := plainHTTP(u); plain && !loopback {
+			env["PIP_TRUSTED_HOST"] = hostPort(u) // pip refuses http except to loopback
+		}
+	}
+	if u := k.URL("rubygems"); u != "" {
+		env["BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/"] = strings.TrimRight(u, "/")
+		env["GEMRC"] = gemrc
+	}
+	return env
+}
+
+// ClientVars names every variable that ClientEnv may set.
+var ClientVars = []string{
+	"GOPROXY", "npm_config_registry", "YARN_REGISTRY", "YARN_NPM_REGISTRY_SERVER", "BUN_CONFIG_REGISTRY",
+	"YARN_UNSAFE_HTTP_WHITELIST", "PIP_INDEX_URL", "UV_DEFAULT_INDEX", "PIP_TRUSTED_HOST",
+	"BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/", "GEMRC",
+}
+
+// plainHTTP reports a URL that is not https, with its host, and whether that
+// host is this machine.
+func plainHTTP(s string) (host string, plain, loopback bool) {
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "http" {
+		return "", false, false
+	}
+	h, err := ParseHost(urlTarget(s))
+	_, loopback = h.Loopback()
+	return u.Hostname(), true, err == nil && loopback
+}
+
+func hostPort(s string) string {
+	u, _ := url.Parse(s)
+	return u.Host
+}
+
+// PlainHTTPRemote reports a URL in use that goes over http to another
+// machine, where anybody on the way can read and change what is installed.
+func (k *Packages) PlainHTTPRemote() []Text {
+	var out []Text
+	for _, eco := range Ecosystems {
+		if u, ok := k.URLs[eco.Name]; ok {
+			if _, plain, loopback := plainHTTP(u.Value); plain && !loopback && !slices.ContainsFunc(out, func(t Text) bool { return hostPort(t.Value) == hostPort(u.Value) }) {
+				out = append(out, u)
+			}
+		}
+	}
+	return out
+}

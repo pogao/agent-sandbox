@@ -21,7 +21,7 @@ import (
 	"github.com/pogao/agent-sandbox/presets"
 )
 
-const runUsage = "run [--policy FILE] [--overlay FILE]... [--workspace DIR] [--out DIR] [--report-allows] [observe's other flags] -- COMMAND"
+const runUsage = "run [--policy FILE] [--overlay FILE]... [--package-proxy URL] [--workspace DIR] [--out DIR] [--report-allows] [observe's other flags] -- COMMAND"
 
 func run(args []string) error {
 	var s session
@@ -31,12 +31,18 @@ func run(args []string) error {
 	file := fs.String("policy", "", "")
 	fs.Var(&overlays, "overlay", "")
 	reportAllows := fs.Bool("report-allows", false, "")
+	packageProxy := fs.String("package-proxy", "", "")
 	argv, err := parse(fs, runUsage, args)
 	if err != nil {
 		return err
 	}
 	if len(s.allowWrite) > 0 {
 		return errors.New("--allow-write belongs to observe; with run, the policy decides what may be written")
+	}
+	if *packageProxy != "" {
+		if err := policy.CheckPackageURL(*packageProxy); err != nil {
+			return fmt.Errorf("--package-proxy %q: %w", *packageProxy, err)
+		}
 	}
 	var doc *policy.Document
 	if *file != "" {
@@ -50,7 +56,12 @@ func run(args []string) error {
 	defer s.cleanup()
 	builtin := doc == nil
 	if builtin {
-		if doc, *file, err = builtinPolicy(argv[0], &s, overlays); err != nil {
+		if doc, *file, err = builtinPolicy(argv[0], &s, overlays, *packageProxy); err != nil {
+			return err
+		}
+	}
+	if *packageProxy != "" { // after every file: the flag has the last word
+		if err := doc.SetPackageProxy(*packageProxy, policy.Origin{File: "--package-proxy"}); err != nil {
 			return err
 		}
 	}
@@ -67,7 +78,7 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	env := policyEnv(p, parentEnv())
+	env := policyEnv(p, parentEnv(), gemrcFile(s.dirs))
 	if home != "" {
 		if err := fillHome(p, s.dirs.Home, s.dirs.RealHome); err != nil {
 			return err
@@ -80,6 +91,11 @@ func run(args []string) error {
 			env[v.Name] = v.Value
 		}
 	}
+	notSetUp, err := setUpPackages(p.Packages, env, s.dirs, home != "")
+	if err != nil {
+		return err
+	}
+	_ = notSetUp
 
 	s.withheld = withheld(env)
 
@@ -93,7 +109,11 @@ func run(args []string) error {
 	if builtin {
 		hashed = append([]string{*file}, hashed...)
 	}
-	t, err := s.execute(backend.Enforce, p, env, netproxy.Config{Allow: allow, AllowLiteral: literal}, nil, *reportAllows, hashFiles(hashed))
+	hash := hashFiles(hashed)
+	if *packageProxy != "" && !builtin { // the built-in default's file holds it
+		hash = hashFiles(hashed, "--package-proxy "+*packageProxy)
+	}
+	t, err := s.execute(backend.Enforce, p, env, netproxy.Config{Allow: allow, AllowLiteral: literal}, nil, *reportAllows, hash)
 	if err != nil {
 		return err
 	}
@@ -114,7 +134,7 @@ func run(args []string) error {
 // builtinPolicy loads the built-in default for a command. It writes what it
 // chose to the output directory, which the run may not change, for the report
 // and as a start for a policy file.
-func builtinPolicy(command string, s *session, overlays []string) (*policy.Document, string, error) {
+func builtinPolicy(command string, s *session, overlays []string, packageProxy string) (*policy.Document, string, error) {
 	names := presets.Default(command, s.dirs.Workspace)
 	doc, err := policy.Loader{Presets: presets.FS}.LoadBuiltin(names, overlays...)
 	if err != nil {
@@ -123,6 +143,9 @@ func builtinPolicy(command string, s *session, overlays []string) (*policy.Docum
 	file := filepath.Join(s.out, "default-policy.yaml")
 	text := fmt.Sprintf("# The built-in default that asbx run chose for %s. To change it, copy this file\n# and pass it with --policy.\nversion: 0\nextends: [%s]\n",
 		filepath.Base(command), strings.Join(names, ", "))
+	if packageProxy != "" { // CheckPackageURL refuses quotes
+		text += fmt.Sprintf("# From --package-proxy.\npackages:\n  proxy: '%s'\n", packageProxy)
+	}
 	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
 		return nil, "", err
 	}
@@ -161,13 +184,18 @@ func withheld(env map[string]string) []string {
 }
 
 // policyEnv keeps the variables the policy names. Without a rule nothing gets
-// through.
-func policyEnv(p *policy.Policy, parent map[string]string) map[string]string {
+// through. The variables of a package proxy replace what env.pass brings, and
+// env.set has the last word, because somebody wrote it. gemrc is the file that
+// GEMRC names.
+func policyEnv(p *policy.Policy, parent map[string]string, gemrc string) map[string]string {
 	env := map[string]string{}
 	for name, value := range parent {
 		if matchesName(p.EnvPass, name) {
 			env[name] = value
 		}
+	}
+	for name, value := range p.Packages.ClientEnv(gemrc) {
+		env[name] = value
 	}
 	for _, v := range p.EnvSet {
 		env[v.Name] = v.Value
@@ -227,11 +255,14 @@ func fillHome(p *policy.Policy, home, realHome string) error {
 	return nil
 }
 
-func hashFiles(files []string) string {
+func hashFiles(files []string, more ...string) string {
 	h := sha256.New()
 	for _, f := range files {
 		data, _ := os.ReadFile(f)
 		fmt.Fprintf(h, "%d\n%s", len(data), data)
+	}
+	for _, m := range more {
+		fmt.Fprintf(h, "%d\n%s", len(m), m)
 	}
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }
