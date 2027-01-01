@@ -64,3 +64,8 @@ python3 eval/blocked.py >"$out/blocked.md"
 $ev parta >"$out/parta-base.md"
 $ev parta -orders 50 -extends 'base,toolchain/homebrew,toolchain/apple,toolchain/git,toolchain/{toolchain},agent/{agent}' >"$out/parta-presets.md"
 $ev parta -orders 50 -start eval/policies/throwaway.yaml >"$out/parta-throwaway.md"
+# The curve on the eight tasks per project that nobody tuned the generator against.
+if [ -d runs/heldout-observe ]; then
+	$ev parta -eval eval/heldout -matrix eval/matrix/heldout-observe.yaml -out runs/heldout-observe >"$out/parta-heldout.md"
+	$ev parta -eval eval/heldout -matrix eval/matrix/heldout-observe.yaml -out runs/heldout-observe -orders 50 -extends 'base,toolchain/homebrew,toolchain/apple,toolchain/git,toolchain/{toolchain},agent/{agent}' >"$out/parta-heldout-presets.md"
+fi

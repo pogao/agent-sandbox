@@ -46,7 +46,7 @@ keep them finite. The evidence for each is of a different strength, and is in
 | Q4 | Does it hold for an unseen task? | at most 5% of the targets denied | at most 0.05% on `base` alone and 0.31% with presets, no case of 1,000 above 5% | met |
 | Q5 | Can a person read it? | at most 25 rules once presets are factored out | generated: 1 to 9 with presets, 11 to 21 with `base` alone. By hand without presets: 21 and 28 | met, if generated |
 | Q6 | Does it contain the agent? | no broken invariant, no escape open at high severity | none broken in 132 policies; one known hole at medium, after three were closed or narrowed | met |
-| Q7 | Do the exceptions end? | within 0.3 of the noise floor by the sixth task, no lint error | 0.00 to 0.23 new rules at the sixth task, noise 0.00 to 0.12, no lint error | met |
+| Q7 | Do the exceptions end? | within 0.3 of the noise floor by the sixth task, no lint error | tuned tasks 0.00 to 0.23 at the sixth task, noise 0.00 to 0.12, no lint error. Held-out tasks: Node 0.00 to 0.12, **Go 0.4 to 0.9** | met on the tuned tasks and on held-out Node, **missed on held-out Go** |
 | Q7 | How much does a hasty author erode? | no broken invariant, at most 2 times the rules of a careful one | none broken. From a draft 1.25 to 1.81 times. **From a blank policy 2.9 and 3.2 times** | met from a draft, **missed from a blank policy** |
 
 **What limits these answers.** The runs are short and headless, on two small projects made for this.
@@ -66,7 +66,11 @@ noticed. `blocked.md` counts these runs for every batch, and the text says so wh
 The tool changed while it was measured, because the first results showed what was wrong with it. The
 thresholds and the tasks did not change. The plan asked to tune the generator on half of the tasks
 and to report on the other half. That was not done: the fixes came from failures on all of them. The
-results before and after each fix are in [How the tool changed](#how-the-tool-changed).
+results before and after each fix are in [How the tool changed](#how-the-tool-changed). To put a
+held-out check under the curve all the same, Part A was replayed on the sixteen tasks that the
+generator was never tuned against (eight per project); it is the last table of
+[Part A](#part-a-the-curve), and it both confirms the collapse and shows where a single seed
+recording leaves a residual.
 
 ## The questions
 
@@ -384,6 +388,53 @@ With other starts, at the default setting:
 
 *`parta-base.md`, `parta-throwaway.md`, `parta-presets.md`*
 
+#### Part A on tasks the generator never saw
+
+The curve above is in-sample: the generator's settings were tuned while these ten tasks were failing
+(see the note at the top). As the held-out check the plan asked for, the same replay was run on the
+sixteen tasks an agent wrote later without sight of the presets, policies, or results, eight per
+project (the Q4 tasks: `make`, `git bisect` and `rebase`, `curl`, `jq`, `sqlite3`, `python3`,
+archives, a race detector, a linter, a commit hook). 200 random orders, the default setting.
+
+| Start | Agent, project | task 1 | task 6 | task 8 (end) | Rules at the end | Lint errors |
+|---|---|---|---|---|---|---|
+| `base` alone | Claude Code, Go | 11.10 | **0.88** | 0.46 | 19.0 | 0 |
+| | Claude Code, Node | 8.88 | 0.12 | 0.10 | 10.0 | 0 |
+| | opencode, Go | 15.07 | **0.71** | 0.34 | 21.2 | 0 |
+| | opencode, Node | 12.00 | 0.00 | 0.00 | 12.0 | 0 |
+| the presets | Claude Code, Go | 1.68 | 0.46 | 0.38 | 6.0 | 0 |
+| | Claude Code, Node | 1.00 | 0.00 | 0.00 | 1.0 | 0 |
+| | opencode, Go | 2.60 | 0.38 | 0.28 | 6.0 | 0 |
+| | opencode, Node | 2.00 | 0.00 | 0.00 | 2.0 | 0 |
+
+The held-out observe runs have no identical reruns, so there is no held-out noise floor; the in-sample
+one, 0.00 to 0.12, is the reference. Read against it:
+
+- **The collapse holds on unseen tasks.** Whatever the start, the first task brings 90 to 95% of the
+  rules, and by the sixth the rate has fallen by that much again. Offline, a policy from five held-out
+  tasks denies 0.00% of an unseen one's targets on Node and 1.3% on Go, and no step of the sweep, at
+  any setting, carries a lint error.
+- **On Node the curve reaches the noise floor** (0.00 to 0.12 at the sixth task): the threshold is
+  met on tasks nobody tuned for.
+- **On Go it does not, and that is the honest miss.** At the sixth task the Go curve sits at 0.7 to
+  0.9 new rules on `base` alone and 0.4 to 0.5 under the presets, above the 0.3-plus-noise bar. What
+  keeps arriving is real, not noise: a staticcheck cache no earlier task had used, a local port a
+  graceful-stop test opens, a host `curl` reaches, and Apple's `make`. The presets hold the first ten
+  tasks' caches and `make`, which is why they roughly halve the Go rate, but a seed recording that
+  never ran these tools cannot have a rule for what they touch.
+- **This is the tight-setting result of the in-sample curve, now at the default setting**, because
+  the held-out Go tasks exercise a toolchain the seed t2 recording did not. It confirms the
+  recommendation below rather than weakening it: the recording that seeds a policy must use the tools
+  the project's daily work uses, or a residual of genuine per-task decisions stays on the Go project.
+- At the tight setting the held-out Go curve does not end (2.3 to 2.9 at the sixth task on `base`
+  alone, lint still clean), as in-sample; the loose setting again buys nothing.
+
+**Caveat.** 24 of the 32 held-out observe recordings have holes in the record (the machine was busy
+the evening they were taken), more than the 40 of 74 in the tuned corpus, so these counts may run a
+little low. The direction is not in doubt.
+
+*`parta-heldout.md`, `parta-heldout-presets.md`; regenerated by `eval/reports.sh -a`*
+
 #### Part B. Two authors
 
 Both start from the draft of task 1 on `base` alone and meet all ten tasks under enforcement.
@@ -594,8 +645,15 @@ tools need makes everybody pay for the same thing, one file at a time. And a too
 denial into a question gets every question answered with yes, although three out of four needs have an
 answer that grants nothing.
 
-What is left is a handful of real decisions: which hosts, which other directories, and what is done
-outside the sandbox. A person can make those.
+The held-out curve sharpens this, and disagrees with it in one place. On tasks the generator was
+never tuned for, the collapse still happens, and on the Node project the rate reaches the noise floor.
+On the Go project it does not: a small stream of real decisions keeps coming, because those tasks use
+tools the seed recording never ran. So "the exceptions end" holds only once the recording that seeds
+the policy exercises the toolchain the project actually uses; otherwise what is left is not noise but
+a handful of genuine decisions per project.
+
+What is left is exactly that handful: which hosts, which other directories, which build tool, and what
+is done outside the sandbox. A person can make those.
 
 This says how much pressure the design puts on an author. It does not say how people behave under it.
 
@@ -700,9 +758,13 @@ same kinds.
 ## Recommendation
 
 **Continue, with changes.** Containment holds, and a setting exists at which the exceptions end. Every
-threshold is met for policies that start from a recording. Erosion misses its threshold for policies
-that start blank. Build the product around the presets and the recording that picks them, and not
-around the loop of deny, suggest, accept. In this order:
+threshold is met for policies that start from a recording, with one qualification the held-out tasks
+revealed: the exceptions end only where the seed recording ran the project's real toolchain. On
+held-out Go tasks, which use `make`, a linter, a server port, and `curl` that the seed did not, a
+small stream of genuine decisions keeps arriving past the sixth task; on held-out Node tasks it
+reaches the noise floor. Erosion misses its threshold for policies that start blank. Build the product
+around the presets and the recording that picks them, and not around the loop of deny, suggest,
+accept. In this order:
 
 1. **Presets for agents and tools are the product.** Test them against every new version of an agent.
 2. **Fewer questions.** Silence after a run that worked. The setting before the preset, the preset

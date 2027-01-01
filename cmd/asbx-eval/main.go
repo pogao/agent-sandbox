@@ -21,7 +21,7 @@ const usage = `usage:
   asbx-eval run -matrix FILE -out DIR [-j N] [-free-j N] [-only SUBSTR] [-keep]
   asbx-eval status -matrix FILE -out DIR [-only SUBSTR]
   asbx-eval report -matrix FILE -out DIR [-only SUBSTR]
-  asbx-eval parta [-matrix FILE] [-out DIR] [-extends PRESET,...] [-orders N]
+  asbx-eval parta [-matrix FILE] [-out DIR] [-eval DIR] [-extends PRESET,...] [-orders N]
   asbx-eval authors -agent NAME -project NAME -author accept-all|accept-needed -start FILE -out DIR
   asbx-eval ledger LEDGER...
 

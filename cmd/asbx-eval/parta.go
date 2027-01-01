@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -22,12 +23,13 @@ func partA(args []string) error {
 	fs := flag.NewFlagSet("asbx-eval parta", flag.ExitOnError)
 	matrix := fs.String("matrix", "eval/matrix/scripted.yaml", "matrix of the recordings")
 	out := fs.String("out", "runs/corpus", "directory with the recordings")
+	evalDir := fs.String("eval", "eval", "directory with projects and tasks, as for the run command")
 	extends := fs.String("extends", "base", "presets every policy starts from; {agent} and {toolchain} are replaced")
 	start := fs.String("start", "", "policy file every policy starts from, instead of presets")
 	orders := fs.Int("orders", 200, "random task orders")
 	fs.Parse(args)
 
-	tasks, err := eval.LoadTasks("eval/tasks")
+	tasks, err := eval.LoadTasks(filepath.Join(*evalDir, "tasks"))
 	if err != nil {
 		return err
 	}
