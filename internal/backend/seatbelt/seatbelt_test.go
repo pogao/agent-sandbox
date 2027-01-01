@@ -128,3 +128,25 @@ func TestParseReport(t *testing.T) {
 		t.Error("parsed a line that is not a report")
 	}
 }
+
+// A package proxy on loopback may be connected to, not listened on, whatever
+// else opens its port (docs/package-proxy-plan.md).
+func TestCompilePackageProxy(t *testing.T) {
+	got := compile(t, "version: 0\nextends: [base, toolchain/node]\nnetwork: {allow: ['localhost:4873']}\npackages:\n  proxy: http://127.0.0.1:8080\n  registries: {npm: 'http://localhost:4873/', go: 'https://pkgs.example.com/go'}\n", Options{})
+	for _, want := range []string{
+		"(allow network-outbound (remote tcp \"localhost:8080\"))\n(deny network-bind network-inbound (local tcp \"localhost:8080\") (with message \"-rule\"))\n",
+		"(allow network-bind network-inbound (local tcp \"localhost:4873\"))\n",
+		"(deny network-bind network-inbound (local tcp \"localhost:4873\") (with message \"-rule\"))\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the profile lacks\n%s\ngot\n%s", want, got)
+		}
+	}
+	if strings.Index(got, `(allow network-bind network-inbound (local tcp "localhost:*"))`) > strings.Index(got, `(deny network-bind network-inbound (local tcp "localhost:8080")`) ||
+		strings.Index(got, `(allow network-bind network-inbound (local tcp "localhost:4873"))`) > strings.Index(got, `(deny network-bind network-inbound (local tcp "localhost:4873")`) {
+		t.Error("an allow comes after the deny of a proxy's port, so it wins")
+	}
+	if strings.Count(got, `"localhost:8080"`) != 2 || strings.Contains(got, "pkgs.example.com") {
+		t.Errorf("a port twice, or a remote proxy in the profile:\n%s", got)
+	}
+}

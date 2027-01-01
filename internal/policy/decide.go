@@ -249,7 +249,14 @@ func (p *Policy) decideNet(e event.Event) Decision {
 		}
 	}
 	for _, r := range p.NetAllow {
-		if r.Host.Match(e.Target, e.Busy) && (e.Kind == event.NetConnect || !r.ConnectOnly()) {
+		if r.ConnectOnly() && e.Kind == event.NetListen && r.Host.Match(e.Target, e.Busy) {
+			d := by(ByDeny, r)
+			d.Note = "the package proxy's port: the run may connect to it but not listen on it, whatever else allows that; a run in the proxy's place could serve packages to every program that uses it"
+			return d
+		}
+	}
+	for _, r := range p.NetAllow {
+		if r.Host.Match(e.Target, e.Busy) {
 			d := by(ByAllow, r)
 			if r.ConnectOnly() {
 				d.Note = "the package proxy: the run may connect to it, but not listen on its port"

@@ -76,7 +76,7 @@ func TestPackageProxyIsConnectOnly(t *testing.T) {
 	}
 	check(t, p, []want{
 		{event.NetConnect, "localhost:18181", true, ByAllow},
-		{event.NetListen, "localhost:18181", false, ByDefault},
+		{event.NetListen, "localhost:18181", false, ByDeny},
 		{event.NetConnect, "localhost:18182", false, ByDefault},
 	})
 	rule := p.NetAllow[len(p.NetAllow)-1]
@@ -84,12 +84,21 @@ func TestPackageProxyIsConnectOnly(t *testing.T) {
 		!rule.Grants(event.Event{Kind: event.NetConnect, Target: "localhost:18181"}, glob.Path{}) {
 		t.Errorf("%s grants more or less than connecting", rule)
 	}
-	// A rule somebody wrote for the same port still lets the run listen.
-	p, err = loadReal(t, "version: 0\nextends: [base]\nnetwork: {allow: ['localhost:18181']}\npackages: {proxy: 'http://localhost:18181/'}\n")
-	if err != nil {
-		t.Fatal(err)
+	// Nor does a rule that opens the port, or every port, let it listen there.
+	for _, allow := range []string{"localhost:18181", "localhost:*"} {
+		p, err = loadReal(t, "version: 0\nextends: [base]\nnetwork: {allow: ['"+allow+"']}\npackages: {proxy: 'http://localhost:18181/'}\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, p, []want{
+			{event.NetListen, "localhost:18181", false, ByDeny},
+			{event.NetConnect, "localhost:18181", true, ByAllow},
+		})
+		if d := Decide(p, event.Event{Kind: event.NetListen, Target: "localhost:18181"}); d.Rule != "packages.proxy localhost:18181" || !strings.Contains(d.Note, "in the proxy's place") {
+			t.Errorf("%s: %+v", allow, d)
+		}
 	}
-	check(t, p, []want{{event.NetListen, "localhost:18181", true, ByAllow}})
+	check(t, p, []want{{event.NetListen, "localhost:18182", true, ByAllow}})
 }
 
 func TestPackageProxyOnOtherHosts(t *testing.T) {

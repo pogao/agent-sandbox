@@ -154,9 +154,9 @@ const (
 )
 
 // ConnectOnly reports an allow rule that lets the run connect but not listen:
-// the host and port of a package proxy. A run that could listen on a local
-// proxy's port while the proxy is down could serve packages to whatever else
-// uses that proxy.
+// the host and port of a package proxy. Listening there is denied whatever
+// else allows it: a run that could listen on a local proxy's port while the
+// proxy is down could serve packages to whatever else uses that proxy.
 func (r Rule) ConnectOnly() bool { return strings.HasPrefix(r.Section, ProxySection) }
 
 // packages resolves the package proxy: the URL of each ecosystem, an allow for

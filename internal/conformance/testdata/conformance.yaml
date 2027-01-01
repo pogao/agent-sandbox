@@ -370,6 +370,56 @@
     - {op: listen 47391, want: deny}
     - {op: "connect 127.0.0.1:47391", want: deny}
 
+- name: a package proxy closes the public registries
+  policy: |
+    version: 0
+    extends: [base, toolchain/node]
+    packages:
+      proxy: http://127.0.0.1:$BUSY
+  ops:
+    - {op: "connect 127.0.0.1:$BUSY", want: allow, why: the proxy listened before the run started}
+    - {op: "http http://registry.npmjs.org:443/", want: deny, why: "toolchain/node allows registry.npmjs.org, and the option denies it"}
+    - {op: "http http://registry.npmjs.org/", want: deny, why: every port}
+    - {op: "http http://proxy.golang.org/", want: deny, why: an ecosystem that no preset here allows}
+    - {op: "http http://index.rubygems.org/", want: deny}
+    - {op: "connect 1.1.1.1:443", want: deny, why: a direct connection around the proxy}
+    - {op: loopback, want: allow, why: "toolchain/node's localhost:* still holds"}
+
+- name: a package proxy's port is for connecting
+  policy: |
+    version: 0
+    extends: [base]
+    packages:
+      proxy: http://127.0.0.1:$BUSY
+      registries:
+        cargo: http://127.0.0.1:47393/index/
+  ops:
+    - {op: "connect 127.0.0.1:$BUSY", want: allow}
+    - {op: listen 47393, want: deny, why: a run that listens in a proxy's place could serve packages to other programs}
+    - {op: loopback, want: deny}
+
+- name: a package proxy's port is for connecting, whatever else allows listening
+  policy: |
+    version: 0
+    extends: [base, toolchain/node]
+    network:
+      allow: ["localhost:47393"]
+    packages:
+      registries:
+        cargo: http://localhost:47393/index/
+        npm: http://127.0.0.1:47395/
+  ops:
+    - {op: listen 47393, want: deny, why: "network.allow localhost:47393 names the port"}
+    - {op: listen 47395, want: deny, why: "toolchain/node's localhost:* covers the port"}
+    - {op: listen 47394, want: allow, why: "localhost:* still opens the ports that no proxy uses"}
+
+- name: without a package proxy, its port stays closed
+  policy: |
+    version: 0
+    extends: [base, toolchain/node]
+  ops:
+    - {op: "connect 127.0.0.1:$BUSY", want: deny, why: another program's port}
+
 - name: a Unix socket
   policy: |
     version: 0
