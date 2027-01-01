@@ -1,0 +1,23 @@
+version: 0
+description: The built-in default of asbx run without --policy. One agent, one project, and a throwaway home. asbx adds the preset of the agent that the command names, and toolchain/homebrew if the program lies there.
+extends: [base]
+home:
+  mode: throwaway
+filesystem:
+  read:
+    # asbx writes a git identity of its own there. Your own ~/.gitconfig is not
+    # copied: it can hold a token in a URL or a header.
+    - ~/.gitconfig
+  write:
+    - ${workspace}/**
+  # Agents act on these in later runs, also outside the sandbox, whichever
+  # agent runs now.
+  deny_write:
+    - ${workspace}/.mcp.json
+    - ${workspace}/.claude/**
+    - ${workspace}/opencode.json*
+    - ${workspace}/.opencode/**
+    - ${workspace}/.codex/**
+    - ${workspace}/.gemini/**
+    - ${workspace}/.cursor/**
+    - ${workspace}/.vscode/mcp.json

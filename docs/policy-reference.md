@@ -3,6 +3,16 @@
 A policy is one YAML file that says what a command may read, write, run, and reach. Everything it
 does not allow is denied. `asbx run --policy FILE -- COMMAND` enforces it.
 
+Without `--policy`, `asbx run` uses the preset `default` and says so in one line. It gives the
+command a throwaway home with a git identity of its own, lets it write only in the workspace, and
+keeps it from the settings in the workspace that agents act on later, whichever agent runs. To
+that it adds the preset of the agent that the command names, and `toolchain/homebrew` if the
+program lies there. Only the command counts: nothing in the workspace picks a preset, and a
+program in the workspace picks none. The run writes what it chose to `default-policy.yaml` in its
+output directory; copy that file to change it, or add a preset with `--overlay`. The default
+reaches no host beyond its presets. An agent cannot sign in under it yet, because its login stays
+in your real home.
+
 The parser is strict. An unknown key, a wrong type, or a bad pattern is an error that names the line
 and column.
 
@@ -116,6 +126,7 @@ The terminals of other windows are denied when a run starts, whatever the policy
 
 | Preset | For |
 |--------|-----|
+| `default` | What `asbx run` uses without `--policy`; see the top of this page |
 | `agent/claude`, `agent/opencode` | What the agent itself needs. Add the host of your model provider |
 | `toolchain/homebrew` | Programs that Homebrew installed. Add it if the agent, git, Go, or Node lives below `/opt/homebrew`. The presets for these tools do not include it |
 | `toolchain/git` | Git with your settings |

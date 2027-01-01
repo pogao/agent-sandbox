@@ -21,7 +21,23 @@ type Loader struct {
 // Decide lets deny beat allow whatever the order.
 func (l Loader) Load(file string, overlays ...string) (*Document, error) {
 	m := merger{loader: l, docs: map[string]*Document{}, doc: &Document{}}
-	for _, f := range append([]string{file}, overlays...) {
+	return m.files(file, append([]string{file}, overlays...))
+}
+
+// LoadBuiltin merges presets by name and then overlay files, which have the
+// last word as they do after a policy file.
+func (l Loader) LoadBuiltin(names []string, overlays ...string) (*Document, error) {
+	m := merger{loader: l, docs: map[string]*Document{}, doc: &Document{}}
+	for _, n := range names {
+		if err := m.addPreset(Text{Value: n}); err != nil {
+			return nil, err
+		}
+	}
+	return m.files("preset:"+names[0], overlays)
+}
+
+func (m *merger) files(file string, list []string) (*Document, error) {
+	for _, f := range list {
 		abs, err := filepath.Abs(f)
 		if err != nil {
 			return nil, err

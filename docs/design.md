@@ -293,7 +293,8 @@ Makefile                    `check` and `integration` gates (§9.3)
 
 ```
 asbx observe [--workspace DIR] [--allow-write PATH...] [--out DIR] [--anonymous] -- <command...>
-asbx run --policy FILE [--overlay FILE...] [--workspace DIR] [--out DIR] [--report-allows] -- <command...>
+asbx run [--policy FILE] [--overlay FILE...] [--workspace DIR] [--out DIR] [--report-allows] -- <command...>
+                                                                    # without --policy: the preset default, and presets picked from the command
 
 asbx policy check    --policy FILE [--invariants FILE] <trace...>   # offline; non-zero exit on a would-deny
 asbx policy usage    --policy FILE <trace...>                       # which rules can go, which one trace needs

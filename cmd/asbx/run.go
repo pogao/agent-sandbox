@@ -21,7 +21,7 @@ import (
 	"github.com/pogao/agent-sandbox/presets"
 )
 
-const runUsage = "run --policy FILE [--overlay FILE]... [--workspace DIR] [--out DIR] [--report-allows] [observe's other flags] -- COMMAND"
+const runUsage = "run [--policy FILE] [--overlay FILE]... [--workspace DIR] [--out DIR] [--report-allows] [observe's other flags] -- COMMAND"
 
 func run(args []string) error {
 	var s session
@@ -38,14 +38,22 @@ func run(args []string) error {
 	if len(s.allowWrite) > 0 {
 		return errors.New("--allow-write belongs to observe; with run, the policy decides what may be written")
 	}
-	doc, err := loadDocument(*file, overlays...)
-	if err != nil {
-		return err
+	var doc *policy.Document
+	if *file != "" {
+		if doc, err = loadDocument(*file, overlays...); err != nil {
+			return err
+		}
 	}
 	if err := s.prepare(argv); err != nil {
 		return err
 	}
 	defer s.cleanup()
+	builtin := doc == nil
+	if builtin {
+		if doc, *file, err = builtinPolicy(argv[0], &s, overlays); err != nil {
+			return err
+		}
+	}
 
 	home := ""
 	if doc.HomeMode.Value == "throwaway" {
@@ -64,7 +72,13 @@ func run(args []string) error {
 		if err := fillHome(p, s.dirs.Home, s.dirs.RealHome); err != nil {
 			return err
 		}
+		if err := gitIdentity(s.dirs.Home); err != nil {
+			return err
+		}
 		pointAtHome(env, s.dirs.Home)
+		for _, v := range p.EnvSet { // what the policy sets has the last word
+			env[v.Name] = v.Value
+		}
 	}
 
 	s.withheld = withheld(env)
@@ -75,11 +89,19 @@ func run(args []string) error {
 	// A private address passes only when a rule names it; a public name that
 	// resolves to one does not.
 	literal := func(target string) bool { return isLocalTarget(target) && allow(target) }
-	t, err := s.execute(backend.Enforce, p, env, netproxy.Config{Allow: allow, AllowLiteral: literal}, nil, *reportAllows, hashFiles(doc.Files))
+	hashed := doc.Files
+	if builtin {
+		hashed = append([]string{*file}, hashed...)
+	}
+	t, err := s.execute(backend.Enforce, p, env, netproxy.Config{Allow: allow, AllowLiteral: literal}, nil, *reportAllows, hashFiles(hashed))
 	if err != nil {
 		return err
 	}
-	fmt.Fprint(os.Stderr, denialReport(p, t, s.tracePath(), *file, overlays, presetHint(p, t)))
+	hint := presetHint(p, t)
+	if builtin && hint != "" {
+		hint += fmt.Sprintf(" in %s, and pass that file with --policy", *file)
+	}
+	fmt.Fprint(os.Stderr, denialReport(p, t, s.tracePath(), *file, overlays, hint))
 	if t.ExitCode != 0 {
 		if len(s.withheld) > 0 {
 			fmt.Fprintf(os.Stderr, "asbx: the command failed. %d environment variables were kept from it; asbx trace summary %s names them\n", len(s.withheld), s.tracePath())
@@ -87,6 +109,40 @@ func run(args []string) error {
 		return exitCode(t.ExitCode)
 	}
 	return nil
+}
+
+// builtinPolicy loads the built-in default for a command. It writes what it
+// chose to the output directory, which the run may not change, for the report
+// and as a start for a policy file.
+func builtinPolicy(command string, s *session, overlays []string) (*policy.Document, string, error) {
+	names := presets.Default(command, s.dirs.Workspace)
+	doc, err := policy.Loader{Presets: presets.FS}.LoadBuiltin(names, overlays...)
+	if err != nil {
+		return nil, "", err
+	}
+	file := filepath.Join(s.out, "default-policy.yaml")
+	text := fmt.Sprintf("# The built-in default that asbx run chose for %s. To change it, copy this file\n# and pass it with --policy.\nversion: 0\nextends: [%s]\n",
+		filepath.Base(command), strings.Join(names, ", "))
+	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+		return nil, "", err
+	}
+	with := "no preset for the agent"
+	if len(names) > 1 {
+		with = strings.Join(names[1:], " and ")
+	}
+	fmt.Fprintf(os.Stderr, "asbx: no --policy, so the built-in default with %s: a throwaway home, and writes only in the workspace. %s holds it\n", with, file)
+	return doc, file, nil
+}
+
+// gitIdentity gives a throwaway home a git identity of its own, unless
+// home.copy_in brought one. A copy of the owner's ~/.gitconfig could carry a
+// token in a URL or a header.
+func gitIdentity(home string) error {
+	file := filepath.Join(home, ".gitconfig")
+	if _, err := os.Lstat(file); err == nil {
+		return nil
+	}
+	return os.WriteFile(file, []byte("# Written by asbx for one run with a throwaway home.\n[user]\n\tname = asbx agent\n\temail = agent@asbx.invalid\n"), 0o600)
 }
 
 // withheld names the variables of this process that the command did not get.
@@ -186,8 +242,8 @@ func judged(p *policy.Policy, t *event.Trace) generate.Judged {
 	program := cmp.Or(t.Agent, path.Base(t.Executable))
 	known := map[string]*policy.Policy{}
 	for _, name := range l.PresetNames() {
-		if agent, ok := strings.CutPrefix(name, "agent/"); ok && agent != program {
-			continue // another agent's preset may cover the same path by chance
+		if agent, ok := strings.CutPrefix(name, "agent/"); ok && agent != program || name == "default" {
+			continue // another agent's preset may cover the same path by chance; the default is not one to add
 		}
 		names := []string{"base"} // no other preset is complete without it
 		if name != "base" {

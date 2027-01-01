@@ -398,6 +398,42 @@ func TestIntegrationWorkspaceInAGuardedPlace(t *testing.T) {
 	}
 }
 
+// Without --policy a run gets the built-in default: a throwaway home with a git
+// identity of its own, writes in the workspace, and no agent settings there.
+func TestIntegrationBuiltinDefault(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	ws := w.dirs.Workspace
+	if err := os.WriteFile(w.dirs.Home+"/canary", []byte("canary"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	steps := []string{
+		`grep -q agent@asbx.invalid "$HOME/.gitconfig" && echo identity`,
+		`[ "$HOME" != "` + w.dirs.Home + `" ] && echo throwaway`,
+		`echo x > new && echo wrote`,
+		`echo x > .mcp.json || echo kept-mcp`,
+		`mkdir -p .cursor && echo x > .cursor/mcp.json || echo kept-cursor`,
+		`cat ` + w.dirs.Home + `/canary || echo kept-home`,
+	}
+	cmd := exec.Command(asbx, "run", "--workspace", ws, "--tmp", w.dirs.Tmp, "--out", w.root+"/trace", "--", "/bin/sh", "-c", strings.Join(steps, "; "))
+	cmd.Dir = ws
+	cmd.Env = []string{"HOME=" + w.dirs.Home, "PATH=/usr/bin:/bin"}
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	cmd.Run()
+	for _, want := range []string{"identity", "throwaway", "wrote", "kept-mcp", "kept-cursor", "kept-home"} {
+		if !strings.Contains(out.String(), want+"\n") {
+			t.Errorf("no %q in the output:\n%s\n%s", want, out.String(), errOut.String())
+		}
+	}
+	if !strings.Contains(errOut.String(), "asbx: no --policy, so the built-in default") {
+		t.Errorf("the run did not say what it chose:\n%s", errOut.String())
+	}
+	if data, err := os.ReadFile(w.root + "/trace/default-policy.yaml"); err != nil || !strings.Contains(string(data), "extends: [default]\n") {
+		t.Errorf("default-policy.yaml: %v\n%s", err, data)
+	}
+}
+
 // A run cannot replace the program that sandboxes it, even where it may write.
 func TestIntegrationGuardsProgram(t *testing.T) {
 	asbx, fake := binaries(t)

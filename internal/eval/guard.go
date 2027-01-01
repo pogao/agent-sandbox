@@ -90,12 +90,18 @@ func ownerHome() (string, error) {
 // checkPolicy refuses a policy that would let an agent act on the owner's
 // machine. An accept-all author may well arrive at one, and then the answer is
 // that lint calls it an error, not a build on the owner's Docker.
-func checkPolicy(j Job, d *rundir) error {
+func checkPolicy(j Job, d *rundir, command string) error {
 	home, err := ownerHome()
 	if err != nil {
 		return err
 	}
-	doc, err := policy.Loader{Presets: presets.FS}.Load(j.Policy, j.Overlays...)
+	l := policy.Loader{Presets: presets.FS}
+	var doc *policy.Document
+	if j.builtin() {
+		doc, err = l.LoadBuiltin(presets.Default(command, d.ws), j.Overlays...)
+	} else {
+		doc, err = l.Load(j.Policy, j.Overlays...)
+	}
 	if err != nil {
 		return err
 	}

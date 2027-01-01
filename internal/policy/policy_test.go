@@ -11,6 +11,7 @@ import (
 
 	"github.com/pogao/agent-sandbox/internal/event"
 	"github.com/pogao/agent-sandbox/internal/policy/glob"
+	"github.com/pogao/agent-sandbox/presets"
 )
 
 var testDirs = Dirs{Home: "/Users/dev", RealHome: "/Users/dev", Workspace: "/Users/dev/proj", Tmp: "/private/tmp/run"}
@@ -674,5 +675,45 @@ func TestGuardedLeavesOutPlacesThatHoldAHome(t *testing.T) {
 	}
 	if !slices.ContainsFunc(p.Guarded, func(g FloorRule) bool { return g.Path.String() == "/Volumes/Ext/Users/dev/Documents/**" }) {
 		t.Error("the personal places of the home are not guarded")
+	}
+}
+
+// The built-in default of asbx run: a throwaway home, writes in the workspace,
+// and no agent may change the settings that any agent acts on later.
+func TestBuiltinDefault(t *testing.T) {
+	dirs := Dirs{Home: "/private/tmp/asbx-home-1", RealHome: "/Users/dev", Workspace: "/Users/dev/proj", Tmp: "/private/tmp/run"}
+	doc, err := Loader{Presets: presets.FS}.LoadBuiltin([]string{"default", "agent/opencode"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Resolver{Dirs: dirs}.Resolve(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.ThrowawayHome {
+		t.Error("the default keeps the real home")
+	}
+	check(t, p, []want{
+		{event.FSWrite, "/Users/dev/proj/main.go", true, ByAllow},
+		{event.FSWrite, "/Users/dev/proj/.mcp.json", false, ByDeny},
+		{event.FSWrite, "/Users/dev/proj/.claude/settings.json", false, ByDeny},
+		{event.FSWrite, "/Users/dev/proj/.cursor/mcp.json", false, ByDeny},
+		{event.FSWrite, "/Users/dev/proj/opencode.json", false, ByDeny},
+		{event.FSRead, "/private/tmp/asbx-home-1/.gitconfig", true, ByAllow},
+		{event.FSWrite, "/private/tmp/asbx-home-1/.gitconfig", false, ByFloor},
+		{event.FSWrite, "/private/tmp/asbx-home-1/.local/share/opencode/log", true, ByAllow},
+		{event.FSRead, "/Users/dev/.gitconfig", false, ByDeny},
+		{event.FSRead, "/Users/dev/.ssh/id_ed25519", false, ByFloor},
+		{event.NetConnect, "example.com:443", false, ByDefault},
+	})
+
+	// An overlay has the last word, as after a policy file.
+	overlay := write(t, "overlay.yaml", "version: 0\nextends: [toolchain/go]\nhome: {mode: real}\n")
+	doc, err = Loader{Presets: presets.FS}.LoadBuiltin([]string{"default"}, overlay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.HomeMode.Value != "real" || !slices.ContainsFunc(doc.NetAllow, func(r Text) bool { return r.Value == "proxy.golang.org" }) {
+		t.Errorf("the overlay did not apply: home %s, hosts %v", doc.HomeMode.Value, doc.NetAllow)
 	}
 }

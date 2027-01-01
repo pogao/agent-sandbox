@@ -230,6 +230,7 @@ func TestPresetsHaveNoErrors(t *testing.T) {
 	if err != nil || len(names) == 0 {
 		t.Fatal(names, err)
 	}
+	names = append(names, "default.yaml")
 	for _, name := range names {
 		text := withBase + "extends: [base, " + strings.TrimSuffix(name, ".yaml") + "]\n"
 		for _, f := range Lint(load(t, strings.Replace(text, "extends: [base]\n", "", 1))) {

@@ -1,0 +1,20 @@
+# Every routine task under the built-in default of asbx run, without --policy:
+# a throwaway home, the preset of the agent, and toolchain/homebrew. The second
+# arm adds, as an overlay, the toolchain presets that the report of a failed
+# run names.
+cells:
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp, nodeapp]
+    tasks: [routine]
+    mode: enforce
+    arm: default
+    policy: default
+  - agents: [opencode, claude]
+    drivers: [scripted]
+    projects: [goapp, nodeapp]
+    tasks: [routine]
+    mode: enforce
+    arm: default-toolchain
+    policy: default
+    overlays: ["eval/policies/default/{project}.yaml"]
