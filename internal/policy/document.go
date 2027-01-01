@@ -65,12 +65,20 @@ type Document struct {
 	MachNotNeeded       []Text
 	RawSBPL             []Text
 
+	// PackageProxy is the base URL of a package proxy with pkgwarden's
+	// layout, and PackageRegistries the URL of one ecosystem each, by name.
+	// Either closes the public registries (packages.go).
+	PackageProxy      Text
+	PackageRegistries []Setting
+
 	// Files are the policy files on disk that were merged into this one. A run
 	// never lets the agent write to them.
 	Files []string
 
-	// Whether a file, rather than a preset, chose ExecDefault and HomeMode.
-	execByFile, homeByFile bool
+	// Whether a file, rather than a preset, chose ExecDefault, HomeMode,
+	// PackageProxy, and each of PackageRegistries.
+	execByFile, homeByFile, proxyByFile bool
+	registryByFile                      []bool
 }
 
 // List is one list of a document.
@@ -241,6 +249,10 @@ func (p *docParser) top(body ast.Node) error {
 				},
 			}),
 		}),
+		"packages": p.section("packages", map[string]field{
+			"proxy":      p.packageURL("packages.proxy", func(t Text) { d.PackageProxy = t }),
+			"registries": p.section("packages.registries", p.registries()),
+		}),
 	})
 	if err != nil {
 		return err
@@ -286,6 +298,34 @@ func (p *docParser) choice(dst *Text, options ...string) field {
 		*dst = t
 		return nil
 	}
+}
+
+// packageURL reads the URL of a package proxy.
+func (p *docParser) packageURL(what string, set func(Text)) field {
+	return func(_, v ast.Node) error {
+		t, err := p.text(v, what)
+		if err != nil {
+			return err
+		}
+		if err := CheckPackageURL(t.Value); err != nil {
+			return p.errorf(v, "%s %q: %v", what, t.Value, err)
+		}
+		set(t)
+		return nil
+	}
+}
+
+// registries reads packages.registries: one URL for each ecosystem named.
+func (p *docParser) registries() map[string]field {
+	fields := map[string]field{}
+	for _, eco := range Ecosystems {
+		fields[eco.Name] = func(k, v ast.Node) error {
+			return p.packageURL("packages.registries."+eco.Name, func(t Text) {
+				p.doc.PackageRegistries = append(p.doc.PackageRegistries, Setting{Text{eco.Name, p.origin(k)}, t})
+			})(k, v)
+		}
+	}
+	return fields
 }
 
 func (p *docParser) settings(_, v ast.Node) error {

@@ -190,6 +190,9 @@ func newLinter(p *policy.Policy) linter {
 	for _, r := range p.Rules() {
 		doc.Add(r.Section, policy.Text{Value: r.Text, Origin: r.Origin})
 	}
+	if k := p.Packages; k != nil { // its rules come back from the settings
+		doc.PackageProxy, doc.PackageRegistries = k.Proxy, k.Registries
+	}
 	// Every text was resolved before, and only the treatment of symlinks
 	// differs, so this fails only for a Policy that was not made by Resolve.
 	q, err := (policy.Resolver{Dirs: systemDirs(p.Dirs), Canon: systemLinks}).Resolve(doc)

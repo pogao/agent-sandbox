@@ -206,6 +206,17 @@ func policyShow(args []string) error {
 	for _, v := range p.EnvSet {
 		fmt.Printf("env.set %s=%s\n", v.Name, v.Value)
 	}
+	if k := p.Packages; k != nil {
+		fmt.Println("\ndependencies only through the package proxy; the public registries under packages are denied on every port")
+		for _, eco := range policy.Ecosystems {
+			u := k.URLs[eco.Name]
+			if u.Value == "" {
+				fmt.Printf("  %-9s no URL, so nothing can be downloaded\n", eco.Name)
+				continue
+			}
+			fmt.Printf("  %-9s %-44s %s\n", eco.Name, u.Value, u.Origin)
+		}
+	}
 	fmt.Printf("\nplus the built-in sensitive list, %d patterns that no rule can override\n", len(p.Floor))
 	fmt.Printf("and the built-in guarded list, %d patterns that only a rule that names them opens\n", len(p.Guarded))
 	return nil

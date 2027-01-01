@@ -164,7 +164,9 @@ func (h HostPattern) Match(target string, busy bool) bool {
 	if h.host == "localhost" || host == "localhost" {
 		return h.host == host && (h.port == port || h.port == 0 && !busy)
 	}
-	if host == "direct" || h.port != port {
+	// Port 0 is every port. ParseHost gives it only to localhost, so only the
+	// rules of a package proxy have it here.
+	if host == "direct" || h.port != 0 && h.port != port {
 		return false
 	}
 	switch {
