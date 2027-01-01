@@ -91,7 +91,7 @@ func run(args []string) error {
 			env[v.Name] = v.Value
 		}
 	}
-	notSetUp, err := setUpPackages(p.Packages, env, s.dirs, home != "")
+	notSetUp, err := setUpPackages(p, env, s.dirs, home != "")
 	if err != nil {
 		return err
 	}

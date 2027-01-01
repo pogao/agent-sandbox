@@ -292,7 +292,7 @@ ecosystem, `H` its host.
 | uv | `UV_DEFAULT_INDEX=B` | Through pkgwarden, outside the sandbox. uv does not run in the sandbox: its cache needs a file named `.git`, which the sensitive list refuses |
 | Poetry | none: its sources are part of the project | From Poetry's documents |
 | Bundler | `BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/=B` | Through pkgwarden, in the sandbox |
-| gem | `GEMRC`, naming a file that `asbx` writes into `${tmp}` with `B/` as the only source | Through pkgwarden, in the sandbox |
+| gem | `GEMRC`, naming a file that `asbx` writes afresh into `${tmp}` with `B/` as the only source | Through pkgwarden, in the sandbox |
 | cargo | source replacement in `$CARGO_HOME/config.toml`; no variable exists for it | Not run; from Cargo's documents |
 
 With a throwaway home, `asbx` writes `~/.cargo/config.toml` there, unless `CARGO_HOME` lies
@@ -307,6 +307,12 @@ replace-with = "package-proxy"
 registry = "sparse+http://127.0.0.1:8080/cargo/index/"
 ```
 
+`asbx` writes either file only where the policy lets the run read it, and never through a link or
+into a file it did not create: a run may have written to `${tmp}` before, when `--tmp` is reused.
+When it cannot, the line at the start says that gem or cargo is not set up and why, and `GEMRC` is
+left out. The built-in default does not let the run read `~/.cargo`, so cargo is not set up there;
+`--overlay` with `filesystem: {read: ["~/.cargo/config.toml"]}` sets it up.
+
 A client with no setting fails closed: it asks the public registry and is refused. At the start of
 a run, `asbx` names the proxy and the ecosystems it serves, and connects to each proxy host once,
 outside the sandbox; if that fails, it says so and the run goes on. A proxy given as a name that
@@ -317,9 +323,10 @@ registries that the package proxy closes", with the proxy's URL for it.
 
 `policy lint` warns about a proxy reached over `http` on another machine; about an allow that
 reaches `github.com`, `codeload.github.com`, `raw.githubusercontent.com`,
-`objects.githubusercontent.com`, `gitlab.com`, or `bitbucket.org`, from which a dependency named by
-a git or tarball URL is fetched past the proxy; and about an `env.set` that gives a variable of the
-table another value. A proxy on `localhost:2375` or `localhost:9222` is an error, as for
+`objects.githubusercontent.com`, `gitlab.com`, or `bitbucket.org`, because the run can fetch any
+package hosted there straight from that host, past the proxy and its checks (`GOPROXY=direct`,
+`npm install github:owner/repo`, `pip install git+https://...`, a `git:` source in a Gemfile); and
+about an `env.set` that gives a variable of the table another value. A proxy on `localhost:2375` or `localhost:9222` is an error, as for
 `network.allow`. A preset that allows a registry the option closes gets no finding.
 
 ### `platform.macos.mach_lookup`, `platform.macos.not_needed`, `platform.macos.raw_sbpl`
@@ -508,7 +515,7 @@ not open them without anybody deciding.
 | A directory that holds several projects, such as `~/repos`, is accepted as a workspace, and a run there may write all of them | Medium | Nothing tells a directory of projects from one project. Run from the project itself |
 | A process that starts its own session (`setsid`) keeps running after the run | Low | macOS offers no way to find it again. It stays in the sandbox and has lost the proxy. The same goes for background processes of an interactive run |
 | Data can leave through any host the policy allows | Accepted | See `../PLAN.md` §1.4 |
-| With `packages.proxy`, a dependency named by a git URL or a tarball URL is fetched from its host, past the proxy, if the policy allows that host | Medium | The policy language knows hosts, not what is fetched from them. `policy lint` warns about the common code hosts |
+| With `packages.proxy`, the run can fetch any package hosted on a code host the policy allows straight from that host, past the proxy and its checks: `GOPROXY=direct` or `GOPRIVATE` for every Go module there, `npm install github:owner/repo`, `pip install git+https://...`, a `git:` source in a Gemfile, or any git or tarball URL. Allowing `github.com` to push opens this for everything hosted on GitHub | Medium | The policy language knows hosts, not what is fetched from them. `policy lint` warns about the common code hosts. Allow one only if the task needs it |
 | With `packages.proxy`, the names of the packages a run asks for reach the public registries through the proxy, and a Go module path reaches the server it names. A run can send a little data that way | Low | The same limit as `proxy.golang.org` without the option (`../PLAN.md` §1.4) |
 | With `packages.proxy`, `sum.golang.org` is reached directly when the policy allows it | Low | It serves no packages, and `go` needs it |
 | A package proxy that needs a token is not supported | Not a hole | The token would have to be in the run's environment |

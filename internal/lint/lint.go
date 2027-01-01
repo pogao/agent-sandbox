@@ -121,8 +121,9 @@ func Lint(p *policy.Policy, doc *policy.Document) []Finding {
 	return out
 }
 
-// codeHosts serve code that a dependency can name by a git or tarball URL, so
-// that it is fetched past the package proxy.
+// codeHosts serve code that a run can fetch straight from them, past the
+// package proxy: any package hosted there, by a git or tarball URL, or with
+// GOPROXY=direct.
 var codeHosts = []string{"github.com", "codeload.github.com", "raw.githubusercontent.com", "objects.githubusercontent.com", "gitlab.com", "bitbucket.org"}
 
 // packages are the findings about a package proxy (docs/package-proxy-plan.md).
@@ -150,7 +151,7 @@ func (l linter) packages(doc *policy.Document) []Finding {
 		}
 		if len(reached) > 0 {
 			out = append(out, finding(Warning, CodeHost, r, fmt.Sprintf(
-				"reaches %s, where a dependency named by a git or tarball URL is fetched past the package proxy. Allow it only if the task needs it, for instance to push.",
+				"reaches %s, so the run can fetch any package hosted there straight from it, past the package proxy and its checks: a Go module with GOPROXY=direct or GOPRIVATE, npm install github:owner/repo, pip install git+https://..., a git source in a Gemfile. Allow it only if the task needs it, for instance to push.",
 				strings.Join(reached, ", "))))
 		}
 	}

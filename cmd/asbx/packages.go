@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/pogao/agent-sandbox/internal/event"
@@ -27,40 +28,99 @@ import (
 func gemrcFile(dirs policy.Dirs) string { return filepath.Join(dirs.Tmp, "asbx-gemrc") }
 
 // setUpPackages writes the files that gem and cargo read, once env holds the
-// run's variables. It returns what it could not set up, for the start line.
-func setUpPackages(k *policy.Packages, env map[string]string, dirs policy.Dirs, throwaway bool) ([]string, error) {
+// run's variables, and before the run starts. It returns what it could not set
+// up, for the start line. A run may write where these files go (${tmp} can
+// be reused with --tmp), so asbx never follows a link there and never writes
+// into a file it did not create itself. A file the run may not read is not
+// written; the network rule does not depend on either file.
+func setUpPackages(p *policy.Policy, env map[string]string, dirs policy.Dirs, throwaway bool) ([]string, error) {
+	k := p.Packages
 	if k == nil {
 		return nil, nil
 	}
+	var notes []string
+	readable := func(file string) error {
+		d := policy.Decide(p, event.Event{Kind: event.FSRead, RawOp: "file-read-data", Target: file})
+		if d.Allow {
+			return nil
+		}
+		why := d.Rule
+		if why == "" {
+			why = string(d.Reason)
+		}
+		return fmt.Errorf("the policy does not let the run read %s (%s)", tilde(dirs, file), why)
+	}
 	if u := k.URL("rubygems"); u != "" {
+		file := gemrcFile(dirs)
 		text := fmt.Sprintf("# Written by asbx for one run: gems come only through the package proxy.\n---\n:sources:\n- '%s/'\n", strings.TrimRight(u, "/"))
-		if err := os.WriteFile(gemrcFile(dirs), []byte(text), 0o644); err != nil {
-			return nil, err
+		err := readable(file)
+		if err == nil {
+			err = createFresh(dirs.Tmp, filepath.Base(file), text, 0o644, true)
+		}
+		if err != nil {
+			notes = append(notes, "gem is not set up: "+err.Error())
+			if env["GEMRC"] == file { // whatever lies there now is not asbx's
+				delete(env, "GEMRC")
+			}
 		}
 	}
 	u := k.URL("cargo")
 	if u == "" {
-		return nil, nil
+		return notes, nil
 	}
 	cargoHome := env["CARGO_HOME"]
 	if cargoHome == "" {
 		cargoHome = filepath.Join(env["HOME"], ".cargo")
 	}
+	cargoHome = canon(cargoHome)
 	file := filepath.Join(cargoHome, "config.toml")
-	switch {
-	case !throwaway:
-		return []string{"cargo is not set up: its file is in your home (" + tilde(dirs, file) + "), which asbx does not change; docs/policy-reference.md shows the lines to add"}, nil
-	case !within(canon(cargoHome), dirs.Home):
-		return []string{"cargo is not set up: CARGO_HOME is " + cargoHome + ", outside the throwaway home"}, nil
+	if !throwaway {
+		return append(notes, "cargo is not set up: its file is in your home ("+tilde(dirs, file)+"), which asbx does not change; docs/policy-reference.md shows the lines to add"), nil
 	}
-	if _, err := os.Lstat(file); !errors.Is(err, fs.ErrNotExist) {
-		return []string{"cargo is not set up: " + tilde(dirs, file) + " came with home.copy_in, and asbx leaves it as it is"}, nil
+	rel, err := filepath.Rel(dirs.Home, file)
+	if err != nil || !within(cargoHome, dirs.Home) {
+		return append(notes, "cargo is not set up: CARGO_HOME is "+cargoHome+", outside the throwaway home"), nil
+	}
+	if err := readable(file); err != nil {
+		return append(notes, "cargo is not set up: "+err.Error()), nil
 	}
 	text := fmt.Sprintf("# Written by asbx for one run with a throwaway home: crates come only through the package proxy.\n[source.crates-io]\nreplace-with = \"asbx-package-proxy\"\n\n[source.asbx-package-proxy]\nregistry = \"sparse+%s\"\n", u)
-	if err := os.MkdirAll(cargoHome, 0o700); err != nil {
-		return nil, err
+	switch err := createFresh(dirs.Home, rel, text, 0o600, false); {
+	case errors.Is(err, fs.ErrExist):
+		notes = append(notes, "cargo is not set up: "+tilde(dirs, file)+" came with home.copy_in, and asbx leaves it as it is")
+	case err != nil:
+		notes = append(notes, "cargo is not set up: "+err.Error())
 	}
-	return nil, os.WriteFile(file, []byte(text), 0o600)
+	return notes, nil
+}
+
+// createFresh creates name below dir, and the directories on the way, without
+// following a link out of dir or at name itself. With replace, whatever lies
+// at name is removed first; without, an entry there is left alone and the
+// error is fs.ErrExist. Either way the file is created only if nothing took
+// its place in the meantime, so asbx writes only into a file it made.
+func createFresh(dir, name, text string, perm os.FileMode, replace bool) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if sub := filepath.Dir(name); sub != "." {
+		if err := root.MkdirAll(sub, 0o700); err != nil {
+			return err
+		}
+	}
+	if replace {
+		if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, perm)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(text)
+	return errors.Join(err, f.Close())
 }
 
 func within(path, dir string) bool {

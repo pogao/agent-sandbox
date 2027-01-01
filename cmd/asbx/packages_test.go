@@ -146,9 +146,9 @@ func TestPackageEnvOrder(t *testing.T) {
 
 func TestPackageFiles(t *testing.T) {
 	s := newSandbox(t)
-	p := s.load(s.write(s.dirs.Tmp+"/policy.yaml", "version: 0\nextends: [base]\npackages: {proxy: 'http://127.0.0.1:8080/'}\n"))
+	p := s.load(s.write(s.dirs.Tmp+"/policy.yaml", "version: 0\nextends: [base]\nfilesystem: {read: ['~/.cargo/**']}\npackages: {proxy: 'http://127.0.0.1:8080/'}\n"))
 	home := s.dirs.Home
-	notes, err := setUpPackages(p.Packages, map[string]string{"HOME": home}, s.dirs, true)
+	notes, err := setUpPackages(p, map[string]string{"HOME": home}, s.dirs, true)
 	if err != nil || len(notes) != 0 {
 		t.Fatalf("%v %v", notes, err)
 	}
@@ -172,7 +172,7 @@ func TestPackageFiles(t *testing.T) {
 		{map[string]string{"HOME": home}, true, "came with home.copy_in"},
 		{map[string]string{"HOME": home, "CARGO_HOME": s.dirs.Workspace + "/.cargo"}, true, "outside the throwaway home"},
 	} {
-		notes, err := setUpPackages(p.Packages, c.env, s.dirs, c.throwaway)
+		notes, err := setUpPackages(p, c.env, s.dirs, c.throwaway)
 		if err != nil || len(notes) != 1 || !strings.Contains(notes[0], c.want) {
 			t.Errorf("%v %v, want %q", notes, err, c.want)
 		}
@@ -311,5 +311,72 @@ func TestPackageProxyUsage(t *testing.T) {
 	text, _ := output(t, policyUsage, "--policy", policyFile, file)
 	if strings.Contains(text, "packages.proxy") || !strings.Contains(text, "network.allow example.com") {
 		t.Errorf("usage:\n%s", text)
+	}
+}
+
+// A run may write where asbx puts the client files (${tmp} can be reused with
+// --tmp), so asbx never writes through a link that a run left there.
+func TestPackageFilesIgnoreLinks(t *testing.T) {
+	s := newSandbox(t)
+	p := s.load(s.write(s.dirs.Tmp+"/policy.yaml", "version: 0\nextends: [base]\nfilesystem: {read: ['~/**']}\npackages: {proxy: 'http://127.0.0.1:8080/'}\n"))
+	victim := s.write(s.dirs.Workspace+"/victim.txt", "the owner's file\n")
+	s.must(os.Symlink(victim, gemrcFile(s.dirs)))
+	s.must(os.MkdirAll(s.dirs.Home+"/.cargo", 0o700))
+	s.must(os.Symlink(victim, s.dirs.Home+"/.cargo/config.toml"))
+	env := map[string]string{"HOME": s.dirs.Home, "GEMRC": gemrcFile(s.dirs)}
+	notes, err := setUpPackages(p, env, s.dirs, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(victim); string(data) != "the owner's file\n" {
+		t.Errorf("a link was followed; the target holds\n%s", data)
+	}
+	// The gemrc is asbx's: whatever was there is replaced by a file of its own.
+	if fi, err := os.Lstat(gemrcFile(s.dirs)); err != nil || !fi.Mode().IsRegular() || env["GEMRC"] == "" {
+		t.Errorf("gemrc: %v %v, GEMRC=%q", fi, err, env["GEMRC"])
+	}
+	// config.toml is left alone, as a file home.copy_in brought would be.
+	if fi, err := os.Lstat(s.dirs.Home + "/.cargo/config.toml"); err != nil || fi.Mode()&os.ModeSymlink == 0 || len(notes) != 1 || !strings.Contains(notes[0], "came with home.copy_in") {
+		t.Errorf("config.toml: %v %v, notes %q", fi, err, notes)
+	}
+
+	// A directory of the run's making where the cargo home should be, linked
+	// out of the throwaway home, is not followed either.
+	s.must(os.Remove(s.dirs.Home + "/.cargo/config.toml"))
+	s.must(os.Remove(s.dirs.Home + "/.cargo"))
+	s.must(os.Symlink(s.dirs.Workspace, s.dirs.Home+"/.cargo"))
+	notes, err = setUpPackages(p, map[string]string{"HOME": s.dirs.Home}, s.dirs, true)
+	if err != nil || len(notes) != 1 || !strings.Contains(notes[0], "cargo is not set up") {
+		t.Errorf("%q %v", notes, err)
+	}
+	if _, err := os.Lstat(s.dirs.Workspace + "/config.toml"); err == nil {
+		t.Error("config.toml was written through a linked directory")
+	}
+}
+
+// A file the run may not read is not written, and the start line says so.
+func TestPackageFilesTheRunCannotRead(t *testing.T) {
+	s := newSandbox(t)
+	// Like the built-in default: a throwaway home the policy does not open.
+	p := s.load(s.write(s.dirs.Tmp+"/policy.yaml", "version: 0\nextends: [base]\nfilesystem: {deny: ['${tmp}/asbx-gemrc']}\npackages: {proxy: 'http://127.0.0.1:8080/'}\n"))
+	env := map[string]string{"HOME": s.dirs.Home, "GEMRC": gemrcFile(s.dirs)}
+	notes, err := setUpPackages(p, env, s.dirs, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"gem is not set up: the policy does not let the run read ${tmp}/asbx-gemrc (filesystem.deny ${tmp}/asbx-gemrc)",
+		"cargo is not set up: the policy does not let the run read ~/.cargo/config.toml (no rule)",
+	}
+	if !slices.Equal(notes, want) {
+		t.Errorf("notes:\n%q\nwant\n%q", notes, want)
+	}
+	if _, ok := env["GEMRC"]; ok {
+		t.Error("GEMRC still names a file that asbx did not write")
+	}
+	for _, f := range []string{gemrcFile(s.dirs), s.dirs.Home + "/.cargo/config.toml"} {
+		if _, err := os.Lstat(f); err == nil {
+			t.Errorf("%s was written", f)
+		}
 	}
 }
