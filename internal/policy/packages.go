@@ -260,7 +260,8 @@ func (k *Packages) ClientEnv(gemrc string) map[string]string {
 		env["GOPROXY"] = u // with no ",direct": what the proxy refuses stays refused
 	}
 	if u := k.URL("npm"); u != "" {
-		env["npm_config_registry"] = u      // npm, and pnpm
+		env["npm_config_registry"] = u      // npm, and pnpm before 12
+		env["pnpm_config_registry"] = u     // pnpm 12, which ignores npm_config_registry
 		env["YARN_REGISTRY"] = u            // Yarn 1, which ignores npm_config_registry
 		env["YARN_NPM_REGISTRY_SERVER"] = u // Yarn 2 and later
 		env["BUN_CONFIG_REGISTRY"] = u
@@ -284,7 +285,7 @@ func (k *Packages) ClientEnv(gemrc string) map[string]string {
 
 // ClientVars names every variable that ClientEnv may set.
 var ClientVars = []string{
-	"GOPROXY", "npm_config_registry", "YARN_REGISTRY", "YARN_NPM_REGISTRY_SERVER", "BUN_CONFIG_REGISTRY",
+	"GOPROXY", "npm_config_registry", "pnpm_config_registry", "YARN_REGISTRY", "YARN_NPM_REGISTRY_SERVER", "BUN_CONFIG_REGISTRY",
 	"YARN_UNSAFE_HTTP_WHITELIST", "PIP_INDEX_URL", "UV_DEFAULT_INDEX", "PIP_TRUSTED_HOST",
 	"BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/", "GEMRC",
 }

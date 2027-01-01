@@ -68,6 +68,7 @@ func TestPackageClientEnv(t *testing.T) {
 		{"a loopback proxy over http", "proxy: http://127.0.0.1:8080", map[string]string{
 			"GOPROXY":                               "http://127.0.0.1:8080/go",
 			"npm_config_registry":                   "http://127.0.0.1:8080/npm/",
+			"pnpm_config_registry":                  "http://127.0.0.1:8080/npm/",
 			"YARN_REGISTRY":                         "http://127.0.0.1:8080/npm/",
 			"YARN_NPM_REGISTRY_SERVER":              "http://127.0.0.1:8080/npm/",
 			"YARN_UNSAFE_HTTP_WHITELIST":            "127.0.0.1",
@@ -80,6 +81,7 @@ func TestPackageClientEnv(t *testing.T) {
 		{"https with a path", "proxy: https://pkgs.example.com/team/", map[string]string{
 			"GOPROXY":                               "https://pkgs.example.com/team/go",
 			"npm_config_registry":                   "https://pkgs.example.com/team/npm/",
+			"pnpm_config_registry":                  "https://pkgs.example.com/team/npm/",
 			"YARN_REGISTRY":                         "https://pkgs.example.com/team/npm/",
 			"YARN_NPM_REGISTRY_SERVER":              "https://pkgs.example.com/team/npm/",
 			"BUN_CONFIG_REGISTRY":                   "https://pkgs.example.com/team/npm/",
@@ -91,6 +93,7 @@ func TestPackageClientEnv(t *testing.T) {
 		{"http to another machine, one ecosystem each", "registries: {pypi: 'http://10.0.0.5:3141/root/pypi/+simple/', npm: 'http://[::1]:4873', go: 'https://goproxy.example.com'}", map[string]string{
 			"GOPROXY":                    "https://goproxy.example.com",
 			"npm_config_registry":        "http://[::1]:4873",
+			"pnpm_config_registry":       "http://[::1]:4873",
 			"YARN_REGISTRY":              "http://[::1]:4873",
 			"YARN_NPM_REGISTRY_SERVER":   "http://[::1]:4873",
 			"YARN_UNSAFE_HTTP_WHITELIST": "::1",
@@ -240,7 +243,7 @@ func TestPackageEndLine(t *testing.T) {
 	}
 	got := denialReport(p, trace, "trace.jsonl", "policy.yaml", nil, "")
 	for _, want := range []string{
-		"asbx: registry.npmjs.org and registry.yarnpkg.com, the public npm registry, was refused: a client was not pointed at the package proxy. asbx points npm_config_registry (npm, pnpm), YARN_REGISTRY (Yarn 1), YARN_NPM_REGISTRY_SERVER (Yarn 2 and later), or BUN_CONFIG_REGISTRY at http://127.0.0.1:4873/;",
+		"asbx: registry.npmjs.org and registry.yarnpkg.com, the public npm registry, was refused: a client was not pointed at the package proxy. asbx points npm_config_registry (npm), pnpm_config_registry (pnpm), YARN_REGISTRY (Yarn 1), YARN_NPM_REGISTRY_SERVER (Yarn 2 and later), or BUN_CONFIG_REGISTRY at http://127.0.0.1:4873/;",
 		"asbx: index.crates.io, the public crates.io registry, was refused: the package proxy has no URL for cargo; add one under packages.registries\n",
 		"net.connect registry.npmjs.org:443  by packages registry.npmjs.org at ",
 	} {

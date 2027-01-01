@@ -186,6 +186,7 @@ var checks = []struct {
 	{CodeHost, Warning, connect("gitlab.com:443") + "\n" + proxy("http://127.0.0.1:8080"), connect("gitlab.com:22") + "\n" + proxy("http://127.0.0.1:8080")},
 	{ClientEnv, Warning, "env: {set: {GOPROXY: 'https://proxy.golang.org,direct'}}\n" + proxy("http://127.0.0.1:8080"), "env: {set: {GOPROXY: 'http://127.0.0.1:8080/go'}}\n" + proxy("http://127.0.0.1:8080")},
 	{ClientEnv, Warning, "env: {set: {GEMRC: /tmp/gemrc}}\n" + proxy("http://127.0.0.1:8080"), "env: {set: {GEMRC: /tmp/gemrc}}"},
+	{ClientEnv, Warning, "env: {set: {pnpm_config_registry: 'https://registry.npmjs.org/'}}\n" + proxy("http://127.0.0.1:8080"), "env: {set: {pnpm_config_registry: 'http://127.0.0.1:8080/npm/'}}\n" + proxy("http://127.0.0.1:8080")},
 	{ClientEnv, Warning, "env: {set: {PIP_TRUSTED_HOST: pypi.org}}\n" + proxy("http://127.0.0.1:8080"), "env: {set: {GOFLAGS: -mod=mod}}\n" + proxy("http://127.0.0.1:8080")},
 }
 
