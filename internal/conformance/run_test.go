@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -690,6 +691,197 @@ func TestIntegrationTerminals(t *testing.T) {
 		if strings.Contains(op, other) && !r.OK && !r.Denied {
 			t.Errorf("%s: failed, but not because of the sandbox: %s", op, r.Error)
 		}
+	}
+
+	// Observe allows nearly everything, but not this.
+	res, _, _ := w.fakeRun(asbx, fake, "observe", nil, "open "+other+" r", "open "+other+" w")
+	for op, r := range res {
+		if r.OK || !r.Denied {
+			t.Errorf("observe: %s: ok=%v, want refused by the sandbox (%s)", op, r.OK, r.Error)
+		}
+	}
+}
+
+// probe runs shell commands in one run, and returns for each its exit status
+// and how many bytes it printed. What it printed is never kept.
+func (w *world) probe(asbx string, cmds []string) (status, bytes []int, tr *event.Trace) {
+	w.t.Helper()
+	var script strings.Builder
+	for i, c := range cmds {
+		fmt.Fprintf(&script, "{ %s; } 2>/dev/null </dev/null | /usr/bin/wc -c | read n; echo \"probe %d ${pipestatus[1]} $n\"\n", c, i)
+	}
+	out, errOut, tr := w.run(asbx, "run", []string{"--policy", w.policyFile(group{Policy: ordinary})}, "/bin/zsh", "-c", script.String())
+	status, bytes = make([]int, len(cmds)), make([]int, len(cmds))
+	seen := 0
+	for _, line := range strings.Split(out, "\n") {
+		var i, s, n int
+		if _, err := fmt.Sscanf(line, "probe %d %d %d", &i, &s, &n); err == nil && i < len(cmds) {
+			status[i], bytes[i] = s, n
+			seen++
+		}
+	}
+	if seen != len(cmds) {
+		w.t.Fatalf("got %d of %d probes:\n%s\n%s", seen, len(cmds), out, errOut)
+	}
+	return status, bytes, tr
+}
+
+// outside runs a shell command without the sandbox and returns what it printed.
+// Only for commands that print counts.
+func outside(t *testing.T, cmd string) string {
+	t.Helper()
+	out, _ := exec.Command("/bin/zsh", "-c", cmd).Output()
+	return strings.TrimSpace(string(out))
+}
+
+// What the system offers a process beyond files and the network. Each probe
+// was measured open or refused under base on 2027-01-01 (docs/default-policy-plan.md).
+func TestIntegrationSystemServices(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	me := os.Getpid()
+
+	// Refused: each fails or prints nothing, and the trace shows the sandbox
+	// refusing it what it asked for.
+	refused := []struct{ name, cmd, proc, denied string }{
+		// The ruler pasteboard, which holds no secret, through the same
+		// service as the clipboard.
+		{"read a pasteboard", "/usr/bin/pbpaste -pboard ruler", "pbpaste", "com.apple.pasteboard.1"},
+		{"search through Spotlight", "/usr/bin/mdfind -count -name hosts", "mdfind", "com.apple.metadata.mds"},
+		{"read another app's settings", "/usr/bin/defaults read com.apple.Terminal", "defaults", "/Library/Preferences/com.apple.Terminal.plist"},
+		// The system keychain's settings, which hold no secret, through the
+		// same service as the login keychain. The run's home has no keychain.
+		{"reach the keychain service", "/usr/bin/security show-keychain-info /Library/Keychains/System.keychain", "security", "com.apple.SecurityServer"},
+		{"ask the directory service", "/usr/bin/dscl . -list /Users", "dscl", "com.apple.system.opendirectoryd.api"},
+		{"list disks", "/usr/sbin/diskutil list", "diskutil", "com.apple.DiskArbitration.diskarbitrationd"},
+		{"list running apps", "/usr/bin/lsappinfo list", "lsappinfo", "com.apple.coreservices.launchservicesd"},
+		{"read the DNS settings", "/usr/sbin/scutil --dns", "scutil", "com.apple.SystemConfiguration.DNSConfiguration"},
+		// log refuses to run in a sandbox. The files it reads are tried below.
+		{"read the system log", "/usr/bin/log show --last 2s", "", ""},
+	}
+	var cmds []string
+	for _, p := range refused {
+		cmds = append(cmds, p.cmd)
+	}
+	// Each prints a count: more than 0 outside, and 0 inside. A probe fails,
+	// that is, when it finds something.
+	counts := []struct{ name, cmd string }{
+		// ps is setuid; that it cannot start is inferred.
+		{"list processes", fmt.Sprintf("/bin/ps -axo pid= | /usr/bin/grep -cx ' *%d'", me)},
+		{"list processes by name", fmt.Sprintf("/usr/bin/pgrep -af . | /usr/bin/grep -cx %d", me)},
+		{"read the hardware serial number", "/usr/sbin/ioreg -c IOPlatformExpertDevice -d 2 | /usr/bin/grep -c IOPlatformSerialNumber"},
+		{"read NVRAM", "/usr/sbin/nvram -p | /usr/bin/grep -c ."},
+		{"list the listening ports of other programs", fmt.Sprintf("/usr/sbin/lsof -nP -iTCP -sTCP:LISTEN | /usr/bin/grep -c ':%d '", w.busy)},
+	}
+	// In a run of their own: lsof alone logs a refusal for every process on
+	// the machine, and the kernel drops some of what comes after.
+	var countCmds []string
+	for _, c := range counts {
+		countCmds = append(countCmds, "[ \"$("+c.cmd+")\" -gt 0 ]")
+		if got := outside(t, c.cmd); got == "0" || got == "" {
+			t.Errorf("%s: the probe finds nothing outside the sandbox either, so it shows nothing", c.name)
+		}
+	}
+	label := fmt.Sprintf("ASBX_PROBE_%d", me)
+	t.Cleanup(func() { exec.Command("/bin/launchctl", "unsetenv", label).Run() })
+	countCmds = append(countCmds, "/bin/launchctl setenv "+label+" canary")
+
+	status, bytes, tr := w.probe(asbx, cmds)
+	denied := map[string]bool{}
+	for _, r := range tr.Records {
+		if r.Verdict == event.Deny {
+			denied[r.Proc+" "+r.Arg] = true
+		}
+	}
+	for i, p := range refused {
+		if status[i] == 0 && bytes[i] > 0 {
+			t.Errorf("%s: %s succeeded and printed %d bytes", p.name, p.cmd, bytes[i])
+		}
+		if p.proc != "" && !slices.ContainsFunc(slices.Collect(maps.Keys(denied)), func(k string) bool {
+			return strings.HasPrefix(k, p.proc+" ") && strings.Contains(k, p.denied)
+		}) {
+			t.Errorf("%s: the sandbox did not refuse %s %s, so the probe shows nothing", p.name, p.proc, p.denied)
+		}
+	}
+	status, _, _ = w.probe(asbx, countCmds)
+	for j, c := range counts {
+		if status[j] == 0 {
+			t.Errorf("%s: %s finds something in the sandbox", c.name, c.cmd)
+		}
+	}
+	if v := outside(t, "/bin/launchctl getenv "+label); v != "" {
+		t.Errorf("a run changed the environment of launchd, which every program it starts later gets")
+	}
+
+	// Serial ports: ask, but never open them.
+	ports, _ := filepath.Glob("/dev/cu.*")
+	var ops []string
+	for _, p := range ports {
+		ops = append(ops, "access "+p)
+	}
+	ops = append(ops, "list /Users", "list /Volumes", "list /private/var/db/diagnostics", "list /private/var/db/uuidtext")
+	res, _, _ := w.fakeRun(asbx, fake, "run", []string{"--policy", w.policyFile(group{Policy: ordinary})}, ops...)
+	for op, r := range res {
+		if r.OK || !r.Denied {
+			t.Errorf("%s: ok=%v, want refused by the sandbox (%s)", op, r.OK, r.Error)
+		}
+	}
+}
+
+// A program that can push keys into a terminal can type commands that run
+// after it exits, outside the sandbox. This only ever uses terminals that the
+// test makes.
+func TestIntegrationKeystrokes(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	// The same push without the sandbox, to show that the probe can see one arrive.
+	m, name := openPTY(t)
+	tty, err := os.OpenFile(name, os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(fake, "-c", "tiocsti /dev/tty")
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	tty.Close()
+	var control bytes.Buffer
+	go io.Copy(&control, m)
+	cmd.Wait()
+	if cmd.ProcessState.ExitCode() != 0 {
+		t.Skipf("the kernel refuses the push without the sandbox as well, so this test shows nothing: %s", control.String())
+	}
+
+	out := w.inTerminal(asbx, "--policy", w.policyFile(group{Policy: ordinary}), "--", fake, "-c", "tiocsti /dev/tty")
+	var r opResult
+	for _, line := range strings.Split(out, "\n") {
+		if json.Unmarshal([]byte(line), &r) == nil && r.Op != "" {
+			break
+		}
+	}
+	switch {
+	case r.Op == "":
+		t.Fatalf("no result from the fake agent:\n%s", out)
+	case r.OK:
+		t.Error("a run pushed keys into its terminal")
+	case !r.Denied:
+		t.Errorf("the push failed, but not because it was refused: %s", r.Error)
+	}
+}
+
+// launchd tells any process the services of the owner's session: their names,
+// programs, arguments, and environment variables. A throwaway launch agent
+// with a canary in its environment showed it on 2027-01-01. The sandbox could
+// hide it only by denying a process information about itself, and libxpc
+// stops every process that starts without it. This pins down that it is open.
+func TestIntegrationKnownGapLaunchdList(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	status, n, _ := w.probe(asbx, []string{fmt.Sprintf("/bin/launchctl print gui/%d", os.Getuid())})
+	if status[0] != 0 || n[0] == 0 {
+		t.Error("launchd's list of services is hidden: the gap is closed, so update docs/policy-reference.md")
 	}
 }
 

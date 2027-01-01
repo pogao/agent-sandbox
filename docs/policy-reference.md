@@ -274,6 +274,10 @@ Seatbelt controls things this language has no word for. Every run gets this fixe
 - control calls on `/dev/null`, `/dev/tty`, `/dev/ttys*`, `/dev/ptmx`, and `/dev/dtracehelper`.
 
 Everything else of that sort is denied. Most programs do without it, and the run reports only a count.
+Three kinds of request Seatbelt allows unless told otherwise, so the baseline denies them by name, in
+both modes: the properties of the hardware registry, which hold the serial number and the platform
+UUID (`ioreg`); NVRAM (`nvram`); and information about processes outside the run, such as their
+names, open files, and sockets (`lsof`, `ps`).
 
 ## The sensitive list
 
@@ -300,6 +304,8 @@ sandbox. Do those steps outside. For the same reason, nothing whose name ends in
 | A `.env` that is a symlink to a file with another name can be read, if it lies more than one level below the workspace or was made during the run | Low | The kernel reports the resolved name. A run looks for such links when it starts. Deny the real file |
 | `localhost:*` does not cover ports that were in use when the run started, but does cover a service that starts later | Low | Seatbelt cannot tell whose port it is |
 | A terminal window opened after the run started can be opened by the run, to read what is typed there and to type into it | Low | The run may open the terminals it makes itself, and Seatbelt cannot tell whose terminal it is. The terminals that exist when the run starts are denied, except its own |
+| A run can ask launchd for the owner's services: their names, programs, and arguments, and the environment variables each is given (`launchctl print gui/UID/LABEL`). A service that gets a token through its environment gives it away | Medium | launchd answers any process that can inspect itself, and a process that cannot inspect itself does not start. Keep tokens out of the `EnvironmentVariables` of launch agents, and out of `launchctl setenv` |
+| A run can read the host name | Low | Programs read it when they start, through `sysctl` |
 | A port opened under a `localhost` rule may be bound to all interfaces | Low | Seatbelt does not distinguish them. An outside client could open a connection in a test, but no data arrived |
 | `exec.deny` matches a path, not a program | Low | A copy has another path |
 | A refused `access(2)` leaves no trace | Not a hole, but it hides why a program fails | macOS does not log it. A program that checks a file before it opens it, as git does with its settings, just fails. Record the task once with `asbx observe` and give that trace to `suggest` |

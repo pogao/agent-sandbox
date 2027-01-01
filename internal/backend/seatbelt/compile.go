@@ -88,7 +88,7 @@ func Compile(p *policy.Policy, o Options) string {
 	b.WriteString("(deny default" + b.message + ")\n")
 
 	b.section("baseline")
-	writeBaseline(&b.Builder, b.report)
+	writeBaseline(&b.Builder, b.report, b.rule)
 
 	b.files(p, func(policy.Rule) bool { return true })
 	b.section("the directories that lead there")
@@ -313,6 +313,9 @@ func CompileObserve(p *policy.Policy, o ObserveOptions) (string, error) {
 	b.section("nothing may start or control programs outside the sandbox")
 	fmt.Fprintf(b, "(deny %s%s)\n", launchOps, b.message)
 	fmt.Fprintf(b, "(deny signal%s)\n(allow signal (target same-sandbox))\n", b.message)
+	for _, op := range baselineDeny {
+		fmt.Fprintf(b, "(deny %s%s)\n", op, b.message)
+	}
 	for _, name := range policy.KeychainServices {
 		b.deny("mach-lookup", "(global-name "+quote(name)+")")
 	}

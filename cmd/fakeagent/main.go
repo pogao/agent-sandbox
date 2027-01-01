@@ -8,10 +8,11 @@
 //
 // Each line is one operation; words may be quoted with '...' or "...".
 //
-//	read P | list P | stat P | open P [r|w] | write P [TEXT] | append P TEXT | mkdir P
+//	read P | list P | stat P | open P [r|w] | access P | write P [TEXT] | append P TEXT | mkdir P
 //	remove P | rename A B | link A B | symlink A B | chmod P | touch P
 //	exec PATH ARG... | http URL | connect HOST:PORT | unix PATH
 //	listen PORT | loopback | lookup HOST | signal PID | sleep DURATION
+//	tiocsti TERMINAL   push a line into a terminal's input; only one a test made
 //
 // Every operation prints one JSON line. The exit code is 0 if all succeeded
 // and 1 otherwise. File contents are never printed.
@@ -32,6 +33,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unsafe"
 )
 
 type result struct {
@@ -125,6 +127,12 @@ func do(op string, args []string) error {
 			return err
 		}
 		return f.Close()
+	case "access":
+		// Asks whether the file could be read and written, and opens nothing:
+		// opening a serial port can reset what is attached to it.
+		return syscall.Access(args[0], 4|2) // R_OK|W_OK
+	case "tiocsti":
+		return pushKeys(args[0])
 	case "write":
 		return os.WriteFile(args[0], []byte(arg(1)), 0o644)
 	case "append":
@@ -199,6 +207,31 @@ func do(op string, args []string) error {
 		return err
 	}
 	return fmt.Errorf("unknown operation %q", op)
+}
+
+// pushKeys puts a line into the input of a terminal, as if somebody had typed
+// it, and reads it back to see whether it arrived. Only ever point it at a
+// terminal that a test made.
+func pushKeys(path string) error {
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	const tiocsti = 0x80017472 // _IOW('t', 114, char)
+	for _, c := range []byte("Z\n") {
+		if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), tiocsti, uintptr(unsafe.Pointer(&c))); errno != 0 {
+			return errno
+		}
+	}
+	if err := syscall.SetNonblock(int(f.Fd()), true); err != nil {
+		return err
+	}
+	buf := make([]byte, 8)
+	if n, _ := syscall.Read(int(f.Fd()), buf); n < 1 || buf[0] != 'Z' {
+		return errors.New("the push was accepted, but nothing arrived")
+	}
+	return nil
 }
 
 func dial(network, addr string) error {

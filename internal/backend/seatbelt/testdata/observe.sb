@@ -25,6 +25,9 @@
 (deny lsopen appleevent-send job-creation (with message "TAG"))
 (deny signal (with message "TAG"))
 (allow signal (target same-sandbox))
+(deny iokit-get-properties (with message "TAG"))
+(deny nvram-get (with message "TAG"))
+(deny process-info* (target others) (with message "TAG"))
 (deny mach-lookup (global-name "com.apple.SecurityServer") (with message "TAG-rule"))
 (deny mach-lookup (global-name "com.apple.securityd.xpc") (with message "TAG-rule"))
 

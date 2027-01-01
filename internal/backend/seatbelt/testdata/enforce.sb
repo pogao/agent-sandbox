@@ -9,6 +9,9 @@
 (allow pseudo-tty)
 (allow signal (target same-sandbox))
 (allow process-info* (target same-sandbox))
+(deny iokit-get-properties (with message "TAG-rule"))
+(deny nvram-get (with message "TAG-rule"))
+(deny process-info* (target others) (with message "TAG-rule"))
 (allow mach-lookup
   (global-name "com.apple.system.notification_center")
   (global-name "com.apple.system.opendirectoryd.libinfo")
