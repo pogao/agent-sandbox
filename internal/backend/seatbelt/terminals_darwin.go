@@ -11,7 +11,7 @@ import (
 // ones this process uses: its standard input, output, and error, and its
 // controlling terminal. The others belong to other windows. A run that may open
 // one can read what is typed there, a password at a sudo prompt included, and
-// type into it.
+// write to that window's screen.
 //
 // Like the ports in use, the list is taken once. A window opened during the run
 // is not on it: a known gap.
@@ -47,10 +47,11 @@ func OtherTerminals() ([]string, error) {
 	return out, nil
 }
 
-// isTerminalName matches the names macOS gives pseudo-terminals, ttys000 and up.
+// isTerminalName matches every name that base's /dev/ttys* grants: the
+// pseudo-terminals ttys000 and up, and the old ones, ttys0 to ttysf.
 func isTerminalName(name string) bool {
-	digits, ok := strings.CutPrefix(name, "ttys")
-	return ok && digits != "" && strings.Trim(digits, "0123456789") == ""
+	rest, ok := strings.CutPrefix(name, "ttys")
+	return ok && rest != ""
 }
 
 func charDevice(f *os.File) (uint64, bool) {

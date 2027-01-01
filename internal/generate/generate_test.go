@@ -242,7 +242,7 @@ func TestGenerateNotes(t *testing.T) {
 		t.Errorf("rules %q, want %q", got, want)
 	}
 	for title, want := range map[string][]string{
-		"On the built-in sensitive list": {"connect to unix:/private/var/run/docker.sock (denied): /**/docker.sock", "read ~/.ssh/config (denied): ~/.ssh/**", "read ~/.ssh/id_ed25519 (denied): ~/.ssh/**", "write ${workspace}/.git/hooks/pre-commit (denied): /**/*.git/hooks/**"},
+		"On the built-in sensitive list": {"connect to unix:/private/var/run/docker.sock (denied): /**/docker*.sock", "read ~/.ssh/config (denied): ~/.ssh/**", "read ~/.ssh/id_ed25519 (denied): ~/.ssh/**", "write ${workspace}/.git/hooks/pre-commit (denied): /**/*.git/hooks/**"},
 		"Denied while recording":         {"filesystem.write: ~/.cache/tool/**", "filesystem.write: ~/.tool.json*"},
 		"Direct connections":             {"connect to direct:22 (denied)"},
 		"Loopback ports that belong":     {"connect to localhost:5432 (denied)"},

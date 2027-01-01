@@ -146,6 +146,20 @@ func TestDecide(t *testing.T) {
 	})
 }
 
+// Docker names its sockets docker*.sock, and Docker Desktop keeps dozens more
+// in its container and in ~/.docker/run. No rule opens any of them.
+func TestDockerSocketsAreOnTheFloor(t *testing.T) {
+	p := load(t, "version: 0\nextends: [base]\nnetwork: {allow: ['unix:~/**', 'unix:${workspace}/**']}\n")
+	check(t, p, []want{
+		{event.NetConnect, "unix:/Users/dev/Library/Containers/com.docker.docker/Data/docker.raw.sock", false, ByFloor},
+		{event.NetConnect, "unix:/Users/dev/Library/Containers/com.docker.docker/Data/backend.sock", false, ByFloor},
+		{event.NetConnect, "unix:/Users/dev/.docker/run/docker-proxy.sock", false, ByFloor},
+		{event.NetConnect, "unix:/Users/dev/.docker/run/user-analytics.otlp.grpc.sock", false, ByFloor},
+		{event.NetConnect, "unix:/Users/dev/proj/docker-cli.sock", false, ByFloor},
+		{event.NetConnect, "unix:/Users/dev/proj/dev.sock", true, ByAllow},
+	})
+}
+
 func TestStarNeverCoversLiteralsOrLoopback(t *testing.T) {
 	p := load(t, "version: 0\nextends: [base]\nnetwork: {allow: ['*']}\n")
 	check(t, p, []want{
@@ -590,6 +604,11 @@ filesystem:
 		{event.FSRead, "/Users/dev/Library/Preferences/com.example.plist", true, ByAllow},
 		{event.FSWrite, "/Users/dev/Library/Preferences/com.example.plist", false, ByGuard},
 		{event.FSRead, "/Users/dev/Documents/taxes.pdf", false, ByGuard},
+		{event.FSRead, "/Users/dev/.yarnrc.yml", false, ByGuard},
+		{event.FSRead, "/Users/dev/.composer/auth.json", false, ByGuard},
+		{event.FSRead, "/Users/dev/.composer/composer.json", true, ByAllow},
+		{event.FSRead, "/Users/dev/Library/Application Support/Claude/claude_desktop_config.json", true, ByAllow},
+		{event.FSWrite, "/Users/dev/Library/Application Support/Claude/claude_desktop_config.json", false, ByGuard},
 		{event.FSRead, "/Users/dev/.docker/config.json", false, ByFloor}, // the floor inside a guarded place
 		{event.FSRead, "/Volumes/Backup/x", false, ByGuard},
 	})

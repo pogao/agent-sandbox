@@ -136,8 +136,12 @@ var (
 // starting with "/**" are known by name. A run also adds the sockets that the
 // owner's environment names, such as SSH_AUTH_SOCK.
 var ControlSockets = []string{
-	// Container services, and the virtual machines they run in.
-	"/**/docker.sock",
+	// Container services, and the virtual machines they run in. Docker names
+	// its sockets docker.sock, docker.raw.sock, docker-cli.sock, and so on;
+	// Docker Desktop keeps some fifty more in its container.
+	"/**/docker*.sock",
+	"~/.docker/run/**",
+	"~/Library/Containers/com.docker.docker/**",
 	"/**/podman*.sock",
 	"/**/containerd.sock",
 	"~/.colima/**/*.sock",
@@ -205,7 +209,7 @@ type Guard struct {
 var Guarded = []Guard{
 	{What: "credentials", At: []string{
 		"~/.config/gh/**", "~/.npmrc", "~/.pypirc", "~/.cargo/credentials*", "~/.gem/credentials", "~/.m2/settings*.xml",
-		"~/.gradle/gradle.properties", "~/.docker/**",
+		"~/.gradle/gradle.properties", "~/.docker/**", "~/.yarnrc.yml", "~/.composer/auth.json",
 	}},
 	// The preset of an agent names its own.
 	{What: "the login of an agent", At: []string{
@@ -225,6 +229,7 @@ var Guarded = []Guard{
 	{What: "agent settings, which can define hooks, tools, and servers to start", WriteOnly: true, At: []string{
 		"~/.claude.json", "~/.claude/settings*.json", "~/.claude/hooks/**", "~/.claude/plugins/**", "~/.claude/skills/**", "~/.claude/commands/**",
 		"~/.claude/agents/**", "~/.config/opencode/**", "~/.codex/config.toml", "~/.gemini/settings.json", "~/.cursor/mcp.json",
+		"~/Library/Application Support/Claude/claude_desktop_config.json", // the servers that the Claude app starts
 	}},
 	{What: "the startup files of shells, editors, and tools", WriteOnly: true, At: []string{
 		"~/.oh-my-zsh/**", "~/.config/zsh/**", "~/.config/nushell/**",

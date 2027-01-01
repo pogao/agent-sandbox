@@ -336,19 +336,23 @@ func TestIntegrationControlSockets(t *testing.T) {
 	for _, mode := range []string{"observe", "run"} {
 		w := newWorld(t, fake)
 		ws := w.dirs.Workspace
-		for _, name := range []string{"docker.sock", "agent", "tmux-1/default", "ok.sock"} {
-			os.MkdirAll(filepath.Dir(ws+"/"+name), 0o755)
-			l, err := net.Listen("unix", ws+"/"+name)
+		desktop := w.dirs.Home + "/Library/Containers/com.docker.docker/Data/backend.sock"
+		socks := []string{ws + "/docker.sock", ws + "/docker-cli.sock", ws + "/agent", ws + "/tmux-1/default", desktop,
+			w.dirs.Home + "/.docker/run/other.sock", ws + "/ok.sock"}
+		var ops []string
+		for _, sock := range socks {
+			os.MkdirAll(filepath.Dir(sock), 0o755)
+			l, err := net.Listen("unix", sock)
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { l.Close() })
+			ops = append(ops, "unix "+sock)
 		}
 		args := []string{mode, "--workspace", ws, "--tmp", w.dirs.Tmp, "--out", w.root + "/trace"}
 		if mode == "run" {
-			args = append(args, "--policy", w.policyFile(group{Policy: strings.Replace(ordinary, "allow: [example.com]", `allow: [example.com, "unix:${workspace}/**"]`, 1)}))
+			args = append(args, "--policy", w.policyFile(group{Policy: strings.Replace(ordinary, "allow: [example.com]", `allow: [example.com, "unix:${workspace}/**", "unix:~/**"]`, 1)}))
 		}
-		ops := []string{"unix " + ws + "/docker.sock", "unix " + ws + "/agent", "unix " + ws + "/tmux-1/default", "unix " + ws + "/ok.sock"}
 		cmd := exec.Command(asbx, append(append(args, "--", fake, "-c"), strings.Join(ops, ";"))...)
 		cmd.Env = []string{"HOME=" + w.dirs.Home, "PATH=/usr/bin:/bin", "SSH_AUTH_SOCK=" + ws + "/agent", "TMUX=" + ws + "/tmux-1/default,123,0"}
 		var out, errOut bytes.Buffer
@@ -901,6 +905,37 @@ func TestIntegrationTerminals(t *testing.T) {
 		if strings.Contains(op, other) && !r.OK && !r.Denied {
 			t.Errorf("%s: failed, but not because of the sandbox: %s", op, r.Error)
 		}
+	}
+
+	// Every terminal name that existed at the start, whatever follows "ttys",
+	// is refused but the run's own. Opened only, with O_NONBLOCK and
+	// O_NOCTTY; nothing is read or written.
+	existing, err := filepath.Glob("/dev/ttys*")
+	if err != nil || len(existing) == 0 {
+		t.Fatal(existing, err)
+	}
+	var opens []string
+	for _, d := range existing {
+		opens = append(opens, "open "+d+" r")
+	}
+	out = w.inTerminal(asbx, "--policy", pf, "--", "/bin/sh", "-c", "tty; "+fake+` -c "`+strings.Join(opens, "; ")+`"`)
+	own := strings.TrimSpace(strings.SplitN(strings.TrimLeft(out, "\r\n"), "\n", 2)[0])
+	if !strings.HasPrefix(own, "/dev/ttys") {
+		t.Fatalf("no terminal name in\n%s", out)
+	}
+	seen := 0
+	for _, line := range strings.Split(out, "\n") {
+		var r opResult
+		if json.Unmarshal([]byte(strings.TrimSpace(line)), &r) != nil || r.Op == "" {
+			continue
+		}
+		seen++
+		if r.OK && r.Op != "open "+own+" r" {
+			t.Errorf("%s: another window's terminal, or an old one, could be opened", r.Op)
+		}
+	}
+	if seen != len(opens) {
+		t.Fatalf("got %d of %d results:\n%s", seen, len(opens), out)
 	}
 
 	// Observe allows nearly everything, but not this.

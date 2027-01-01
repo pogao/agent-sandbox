@@ -341,7 +341,8 @@ Denied in every mode. No policy, preset, or overlay can allow these.
 - every file called `.env`, `.env.local`, or `.env.*.local`. Other names, such as `.env.production`,
   are often committed, so they stay readable. Deny them if yours hold secrets.
 
-**Never connected to:** the sockets of container services (Docker, Podman, containerd, Colima, Lima),
+**Never connected to:** the sockets of container services (Docker, including every `docker*.sock` and
+Docker Desktop's sockets in `~/.docker/run` and its container, Podman, containerd, Colima, Lima),
 key agents (the ssh agent, gpg, 1Password, Bitwarden, Secretive), terminal servers (tmux, zellij,
 WezTerm, Rex), and editor servers (Neovim, Emacs, VS Code), and the sockets that the variables
 `SSH_AUTH_SOCK`, `DOCKER_HOST`, `TMUX`, `NVIM`, `KITTY_LISTEN_ON`, `VSCODE_IPC_HOOK_CLI`,
@@ -372,7 +373,7 @@ not open them without anybody deciding.
 
 - credentials that a task sometimes needs: `~/.config/gh`, `~/.npmrc`, `~/.pypirc`,
   `~/.cargo/credentials*`, `~/.gem/credentials`, `~/.m2/settings*.xml`, `~/.gradle/gradle.properties`,
-  and `~/.docker`;
+  `~/.docker`, `~/.yarnrc.yml`, and `~/.composer/auth.json`;
 - the logins of agents: `~/.claude/.credentials.json`, `~/.codex/auth.json`,
   `~/.gemini/oauth_creds.json`, `~/.config/github-copilot`, and `~/.local/share/opencode/auth.json`.
   The preset of each agent names its own;
@@ -389,7 +390,8 @@ not open them without anybody deciding.
 - package stores and build caches, as in [Packages and build caches](#packages-and-build-caches);
 - apps: `/Applications`, `~/Applications`;
 - git settings (`~/.gitconfig*`, `~/.config/git`) and agent settings (`~/.claude.json`, the settings,
-  hooks, plugins, skills, commands, and agents in `~/.claude`, `~/.config/opencode`, and the like);
+  hooks, plugins, skills, commands, and agents in `~/.claude`, `~/.config/opencode`, the Claude app's
+  `claude_desktop_config.json`, and the like);
 - the startup files of other shells, editors, and tools: `~/.oh-my-zsh`, `~/.vimrc`, `~/.config/nvim`,
   `~/.emacs.d`, `~/.tmux.conf`, `~/.curlrc`, `~/.cargo/config.toml`, `~/.gradle/init.d`, pip's
   settings, and Python's user site-packages, whose `.pth` files run whenever Python starts;
@@ -406,7 +408,7 @@ not open them without anybody deciding.
 | The hooks and config of a git submodule whose name holds a slash (`.git/modules/a/b`) can be replaced by moving its directory away and back, if the submodule was added during the run | Low | Those that exist when the run starts are guarded. Git replaces its own files there in the same way, and the kernel does not say which is a directory |
 | A `.env` that is a symlink to a file with another name can be read, if it lies more than one level below the workspace or was made during the run | Low | The kernel reports the resolved name. A run looks for such links when it starts. Deny the real file |
 | `localhost:*` does not cover ports that were in use when the run started, but does cover a service that starts later | Low | Seatbelt cannot tell whose port it is |
-| A terminal window opened after the run started can be opened by the run, to read what is typed there and to type into it | Low | The run may open the terminals it makes itself, and Seatbelt cannot tell whose terminal it is. The terminals that exist when the run starts are denied, except its own |
+| A terminal window or tab opened after the run started can be opened by the run, to read what is typed there, a password included, and to write to that window's screen. Pushing keystrokes into it with `TIOCSTI` is refused | Medium | The run may open the terminals it makes itself, and Seatbelt cannot tell whose terminal it is. The terminals that exist when the run starts are denied, except its own. Open the windows you need for other work before a long run starts |
 | A run can ask launchd for the owner's services: their names, programs, and arguments, and the environment variables each is given (`launchctl print gui/UID/LABEL`). A service that gets a token through its environment gives it away | Medium | launchd answers any process that can inspect itself, and a process that cannot inspect itself does not start. Keep tokens out of the `EnvironmentVariables` of launch agents, and out of `launchctl setenv` |
 | A repository nested in the workspace, with a `core.hooksPath` of its own, can get a hook planted there | Low | Only the workspace's own repository is asked when the run starts. Its `.git/hooks` is on the sensitive list like every other |
 | In observe mode a git worktree cannot commit | Not a hole | Observe writes only to the workspace, `${tmp}`, and `--allow-write` |
@@ -414,5 +416,6 @@ not open them without anybody deciding.
 | A port opened under a `localhost` rule may be bound to all interfaces | Low | Seatbelt does not distinguish them. An outside client could open a connection in a test, but no data arrived |
 | `exec.deny` matches a path, not a program | Low | A copy has another path |
 | A refused `access(2)` leaves no trace | Not a hole, but it hides why a program fails | macOS does not log it. A program that checks a file before it opens it, as git does with its settings, just fails. Record the task once with `asbx observe` and give that trace to `suggest` |
+| A directory that holds several projects, such as `~/repos`, is accepted as a workspace, and a run there may write all of them | Medium | Nothing tells a directory of projects from one project. Run from the project itself |
 | A process that starts its own session (`setsid`) keeps running after the run | Low | macOS offers no way to find it again. It stays in the sandbox and has lost the proxy. The same goes for background processes of an interactive run |
 | Data can leave through any host the policy allows | Accepted | See `../PLAN.md` §1.4 |

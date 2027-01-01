@@ -61,7 +61,7 @@ var guardAdvice = map[string]struct{ check, instead string }{
 // author meant.
 var controlSockets = []place{
 	{Error, "a container service, which can mount and change any file of this machine", "Do this step outside the sandbox.",
-		[]string{"/**/docker.sock", "/private/var/run/docker.sock", "~/.docker/run/docker.sock", "/**/podman*.sock", "/**/containerd.sock", "~/.colima/**/*.sock", "~/.lima/**/*.sock"}},
+		[]string{"/**/docker*.sock", "/private/var/run/docker.sock", "~/.docker/run/**", "~/Library/Containers/com.docker.docker/**", "/**/podman*.sock", "/**/containerd.sock", "~/.colima/**/*.sock", "~/.lima/**/*.sock"}},
 	{Error, "a key agent, which signs in to other machines as you", "Do this step outside the sandbox.",
 		[]string{"/private/tmp/com.apple.launchd.*/Listeners", "/private/var/run/com.apple.launchd.*/Listeners", "/private/tmp/ssh-*/agent.*",
 			"/private/tmp/ssh-*/**", "/private/var/folders/*/*/T/ssh-*/**",

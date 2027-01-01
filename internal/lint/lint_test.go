@@ -81,6 +81,8 @@ var checks = []struct {
 	{ControlSocket, Error, connect("unix:/private/tmp/com.apple.launchd.*/Listeners"), connect("unix:/private/tmp/mytool.*/socket")},
 	{ControlSocket, Error, connect("unix:/tmp/**"), connect("unix:${tmp}/**")},
 	{ControlSocket, Error, connect("unix:/tmp/tmux-501/default"), connect("unix:${workspace}/dev.sock")},
+	{ControlSocket, Error, connect("unix:~/Library/Containers/com.docker.docker/Data/docker.raw.sock"), connect("unix:~/Library/Containers/com.example/x.sock")},
+	{ControlSocket, Error, connect("unix:~/.docker/run/docker-proxy.sock"), connect("unix:~/.dockerish/run.sock")},
 	{ControlSocket, Error, connect("localhost:9222"), connect("localhost:9223")},
 	{ControlSocket, Error, connect("localhost:2375"), connect("localhost:2376")},
 
