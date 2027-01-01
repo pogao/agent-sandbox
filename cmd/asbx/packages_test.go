@@ -299,3 +299,17 @@ func TestPackageProxyGenerateAndSuggest(t *testing.T) {
 		t.Errorf("suggest:\n%s", text)
 	}
 }
+
+// policy usage does not offer a package proxy's allow for removal: it comes
+// with the option, which also closes the registries.
+func TestPackageProxyUsage(t *testing.T) {
+	s := newSandbox(t)
+	trace := &event.Trace{Header: event.Header{Mode: "enforce", Workspace: s.dirs.Workspace, Home: s.dirs.Home, RealHome: s.dirs.RealHome, Tmp: s.dirs.Tmp}}
+	file := s.dirs.Tmp + "/trace.jsonl"
+	s.must(trace.WriteFile(file))
+	policyFile := s.write(s.dirs.Tmp+"/policy.yaml", "version: 0\nextends: [base]\nnetwork: {allow: [example.com]}\npackages: {proxy: 'http://127.0.0.1:8080'}\n")
+	text, _ := output(t, policyUsage, "--policy", policyFile, file)
+	if strings.Contains(text, "packages.proxy") || !strings.Contains(text, "network.allow example.com") {
+		t.Errorf("usage:\n%s", text)
+	}
+}

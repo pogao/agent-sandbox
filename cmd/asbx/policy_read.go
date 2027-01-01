@@ -53,7 +53,10 @@ func policyUsage(args []string) error {
 	}
 	matched := all.Matched()
 	own := func(i int) bool { return !strings.HasPrefix(rules[i].Origin.File, "preset:") }
-	spare := all.Spare(own)
+	// A package proxy's allow is not a rule to remove by itself: the option
+	// that makes it also closes the public registries.
+	removable := func(i int) bool { return own(i) && !rules[i].ConnectOnly() }
+	spare := all.Spare(removable)
 	section := func(title string, pick func(i int) (string, bool)) {
 		first := true
 		for i, r := range rules {
@@ -67,7 +70,7 @@ func policyUsage(args []string) error {
 		}
 	}
 	section("Not used by any trace (candidates for removal):", func(i int) (string, bool) {
-		return "", own(i) && !matched[i]
+		return "", removable(i) && !matched[i]
 	})
 	section("Can go, all of them together: other rules cover what they were used for:", func(i int) (string, bool) {
 		return "", spare[i]
