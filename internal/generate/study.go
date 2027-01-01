@@ -259,6 +259,7 @@ const (
 	refusedButCovered
 	grantable
 	onFloor
+	onGuarded
 	ruled
 	paidHost
 	localName
@@ -291,6 +292,13 @@ func (s *study) sort(a *access, p *policy.Policy) (t topic, detail string) {
 		return platformOp, ""
 	case d.Reason == policy.ByFloor:
 		return onFloor, strings.TrimPrefix(d.Rule, "floor ")
+	case d.Reason == policy.ByGuard:
+		// The run's own directories may lie in a guarded place, such as a
+		// workspace in ~/Documents; a rule for them names it.
+		if a.at.own() || a.at.root == state {
+			return grantable, ""
+		}
+		return onGuarded, strings.TrimPrefix(d.Rule, "guarded ")
 	case d.Reason == policy.ByDeny:
 		detail = d.Rule + " (" + d.Origin.String() + ")"
 		if d.Note != "" {

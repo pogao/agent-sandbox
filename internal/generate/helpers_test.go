@@ -153,7 +153,7 @@ func refused(p *policy.Policy, trace *event.Trace) (out []event.Event, total int
 			continue
 		}
 		total++
-		if d := policy.Decide(p, e); !d.Allow && d.Reason != policy.ByDeny && d.Reason != policy.NotNeeded {
+		if d := policy.Decide(p, e); !d.Allow && d.Reason != policy.ByDeny && d.Reason != policy.NotNeeded && d.Reason != policy.ByGuard {
 			out = append(out, e)
 		}
 	}

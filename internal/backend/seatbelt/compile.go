@@ -91,8 +91,14 @@ func Compile(p *policy.Policy, o Options) string {
 	writeBaseline(&b.Builder, b.report, b.rule)
 
 	b.files(p, func(policy.Rule) bool { return true })
+	if p.HiddenHome != nil {
+		b.section("the real home, hidden except for rules that name it")
+		b.deny(readOps+" "+writeOps, pathFilters(p.HiddenHome.Path))
+		b.files(p, policy.Rule.ReachesHiddenHome)
+	}
+	b.guarded(p)
 	b.section("the directories that lead there")
-	// Only those that no deny covers: a later deny for file-write* does not take
+	// Only those that Decide allows: a later deny for file-write* does not take
 	// back an allow for file-write-create.
 	for _, r := range p.ListDirs {
 		if policy.Decide(p, event.Event{Kind: event.FSRead, Target: r.Path.Dir()}).Allow {
@@ -103,11 +109,6 @@ func Compile(p *policy.Policy, o Options) string {
 		if policy.Decide(p, event.Event{Kind: event.FSWrite, RawOp: event.OpCreate, Target: r.Path.Dir()}).Allow {
 			b.allow(event.OpCreate, pathFilters(r.Path))
 		}
-	}
-	if p.HiddenHome != nil {
-		b.section("the real home, hidden except for rules that name it")
-		b.deny(readOps+" "+writeOps, pathFilters(p.HiddenHome.Path))
-		b.files(p, policy.Rule.ReachesHiddenHome)
 	}
 
 	b.section("exec")
@@ -135,6 +136,37 @@ func Compile(p *policy.Policy, o Options) string {
 	}
 	b.guards(p)
 	return b.String()
+}
+
+// guarded closes each guarded place, then opens it again to the rules that
+// name it, with the operations those rules were allowed before: a later rule
+// wins only for the same operation names (docs/FINDINGS.md, Part 1, item 3).
+// A place comes after every place that holds it, so the innermost decides.
+func (b *profile) guarded(p *policy.Policy) {
+	if len(p.Guarded) == 0 {
+		return
+	}
+	b.section("guarded: only rules that name the place")
+	for _, g := range p.Guarded {
+		ops := readOps + " " + writeOps
+		if g.WriteOnly {
+			ops = writeOps
+		}
+		b.deny(ops, pathFilters(g.Path))
+		names := func(r policy.Rule) bool { return p.Names(r, g) }
+		if !g.WriteOnly {
+			for _, r := range p.Read {
+				if names(r) {
+					b.allow(readOps, pathFilters(r.Path))
+				}
+			}
+		}
+		for _, r := range p.Write {
+			if names(r) {
+				b.allow(readOps+" "+writeOps, pathFilters(r.Path))
+			}
+		}
+	}
 }
 
 func (b *profile) files(p *policy.Policy, include func(policy.Rule) bool) {

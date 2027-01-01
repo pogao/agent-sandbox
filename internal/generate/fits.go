@@ -52,7 +52,7 @@ func Fits(runs []Judged, denied bool) (fits []Fit, undecided int) {
 				continue
 			}
 			reason := policy.Decide(r.Policy, e).Reason
-			if reason != policy.ByDefault && reason != policy.NoVocabulary || e.RawOp == event.OpProxyPaid || search.Only(e) {
+			if reason != policy.ByDefault && reason != policy.ByGuard && reason != policy.NoVocabulary || e.RawOp == event.OpProxyPaid || search.Only(e) {
 				continue
 			}
 			var by []string

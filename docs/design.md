@@ -124,7 +124,10 @@ development, where §12.1 applies and no paid provider key is ever passed to an 
 1. **Deny by default** for file reads, file writes, and network. `exec.default` is explicit. Only
    variables named in `env.pass` or `env.set` reach the agent.
 2. **Deny beats allow**, whatever the order and wherever the rule came from. A preset cannot be
-   used to weaken a deny, and v0 has no "allow inside a deny".
+   used to weaken a deny, and v0 has no "allow inside a deny". The one bend is the built-in guarded
+   list (`docs/policy-reference.md`, "The guarded list"): a wildcard that spans one of its places
+   does not open it, and only a rule that names the place does. A deny that somebody wrote still
+   beats that rule.
 3. **Write implies read.**
 4. **Patterns** are absolute after expansion. Variables: `~`, `${workspace}`, `${tmp}`,
    `${state}` (a directory for the caches of this workspace's sandboxed runs), and `${realhome}`

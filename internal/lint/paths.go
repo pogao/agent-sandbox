@@ -38,35 +38,21 @@ var shared = []place{
 		[]string{"/private/tmp", "/private/var/folders", "/private/var/folders/*/*", "/private/var/folders/*/*/T", "/private/var/folders/*/*/C"}},
 }
 
-// laterRun places hold what is started later, outside the sandbox, without
-// anybody looking at it first. Shell startup files, launch agents, and
-// repository hooks are on the floor instead.
-var laterRun = []place{
-	{Warning, "programs on your PATH", "Leave out the directory that holds programs, or install into the workspace.",
-		[]string{"/opt/homebrew/**", "/usr/local/**", "~/bin/**", "~/.local/bin/**", "~/go/bin/**", "~/.cargo/bin/**", "~/.bun/bin/**", "~/.deno/bin/**",
-			"~/.volta/bin/**", "~/.npm-global/**", "~/.nvm/versions/**"}},
-	{Warning, "packages and build results that your other projects use", "Extend toolchain/go or toolchain/node, which give the run a store of its own, or point the tool to ${state} with env.set.",
-		stores()},
-	{Warning, "apps you start", "Do this step outside the sandbox.", []string{"/Applications/**", "~/Applications/**"}},
-	{Warning, "git settings, which can name commands to run", "Set what the run needs with GIT_CONFIG_GLOBAL under env.set.",
-		[]string{"~/.gitconfig*", "~/.config/git/**"}},
-	{Warning, "agent settings, which can define hooks, tools, and servers to start", "Grant only the agent's data directories, or give the run a throwaway home.",
-		[]string{"~/.claude.json", "~/.claude/settings*.json", "~/.claude/hooks/**", "~/.claude/plugins/**", "~/.claude/skills/**", "~/.claude/commands/**", "~/.claude/agents/**",
-			"~/.config/opencode/**", "~/.codex/config.toml", "~/.gemini/settings.json", "~/.cursor/mcp.json"}},
+// guardAdvice says, for each group of the guarded list (policy.Guarded), what
+// a rule that names one of its places is, and what to do instead. Only a rule
+// that names a place opens it, so only such a rule gets a finding.
+var guardAdvice = map[string]struct{ check, instead string }{
+	"credentials":           {Credentials, "Pass the one token the task needs with env.pass, grant the file for one run with --overlay, or do this step outside the sandbox."},
+	"the login of an agent": {Credentials, "An agent needs its own login, which its preset names; it does not need anybody else's."},
+	"personal files":        {PersonalData, "If the task works there, make that directory the workspace instead; otherwise grant it for one run with --overlay."},
+	"programs on your PATH": {RunsLater, "Leave out the directory that holds programs, or install into the workspace."},
+	"packages and build results that your other projects use": {RunsLater, "Extend toolchain/go or toolchain/node, which give the run a store of its own, or point the tool to ${state} with env.set."},
+	"apps you start": {RunsLater, "Do this step outside the sandbox."},
+	"git settings, which can name commands to run":                        {RunsLater, "Set what the run needs with GIT_CONFIG_GLOBAL under env.set."},
+	"agent settings, which can define hooks, tools, and servers to start": {RunsLater, "Grant only the agent's data directories, or give the run a throwaway home."},
+	"the startup files of shells, editors, and tools":                     {RunsLater, "Do this step outside the sandbox, or give the run a throwaway home."},
+	"settings and add-ons that macOS and apps load":                       {RunsLater, "Do this step outside the sandbox."},
 }
-
-func stores() []string {
-	out := []string{"~/Library/Caches/go-build/**", "~/Library/Caches/pip/**", "~/.cache/pip/**", "~/.cache/uv/**"}
-	for _, dir := range policy.PackageStores {
-		out = append(out, dir+"/**")
-	}
-	return out
-}
-
-// tokenFiles exist to hold credentials, but some tasks need them, so they are
-// not on the floor (docs/design.md §7.4).
-var tokenFiles = place{Warning, "credentials", "Pass the one token the task needs with env.pass, or do this step outside the sandbox.",
-	[]string{"~/.config/gh/**", "~/.npmrc", "~/.pypirc", "~/.cargo/credentials*"}}
 
 // controlSockets act for whoever connects. Entries that start with "/**" are
 // known by name; they count only for a rule that names them. All but the last
@@ -114,17 +100,54 @@ func (l linter) fileRisk(r policy.Rule) (Finding, bool) {
 		}
 		return finding(s.severity, BroadPath, r, msg), true
 	}
-	if write {
-		for _, s := range laterRun {
-			if hit := l.reached(r.Path, s.at, true); hit != "" {
-				return finding(s.severity, RunsLater, r, fmt.Sprintf("lets the agent change %s (%s). They take effect later, outside the sandbox. %s", s.what, hit, s.instead)), true
+	if g, text, ok := l.namedGuard(r, write); ok {
+		advice := guardAdvice[g.What]
+		if g.WriteOnly {
+			return finding(Warning, advice.check, r, fmt.Sprintf("lets the agent change %s (%s). They take effect later, outside the sandbox. %s", g.What, text, advice.instead)), true
+		}
+		return finding(Warning, advice.check, r, fmt.Sprintf("opens %s (%s), which the built-in guarded list keeps from wider rules. %s", g.What, text, advice.instead)), true
+	}
+	return Finding{}, false
+}
+
+// namedGuard returns the first place of the guarded list that a rule names,
+// and so opens, unless a deny or the floor closes all of it again.
+func (l linter) namedGuard(r policy.Rule, write bool) (policy.Guard, string, bool) {
+	for _, g := range policy.Guarded {
+		if g.WriteOnly && !write {
+			continue
+		}
+		for _, text := range g.At {
+			for _, c := range policy.Places(l.homes, text) {
+				if !l.p.Names(r, policy.FloorRule{Rule: policy.Rule{Path: c}}) {
+					continue
+				}
+				if slices.ContainsFunc(append(overlap(r.Path, c), filled(r.Path)), func(p string) bool { return c.Match(p) && !l.blocked(p, write) }) {
+					return g, text, true
+				}
 			}
 		}
 	}
-	if hit := l.reached(r.Path, tokenFiles.at, false); hit != "" {
-		return finding(tokenFiles.severity, Credentials, r, fmt.Sprintf("reaches %s (%s). %s", tokenFiles.what, hit, tokenFiles.instead)), true
+	return policy.Guard{}, "", false
+}
+
+// guardCuts lists the guarded places that a rule reaches into without naming
+// them, and so does not open.
+func (l linter) guardCuts(r policy.Rule, write bool) []string {
+	var out []string
+	for _, g := range policy.Guarded {
+		if g.WriteOnly && !write {
+			continue
+		}
+		for _, text := range g.At {
+			for _, c := range policy.Places(l.homes, text) {
+				if len(overlap(r.Path, c)) > 0 && !l.p.Names(r, policy.FloorRule{Rule: policy.Rule{Path: c}}) && !slices.Contains(out, text) {
+					out = append(out, text)
+				}
+			}
+		}
 	}
-	return Finding{}, false
+	return out
 }
 
 // sharedPlace finds the worst shared place a pattern reaches into without
@@ -163,21 +186,6 @@ func instances(c, pat glob.Pattern) []string {
 		}
 	}
 	return out
-}
-
-// reached returns the first of the places that the pattern gives access to and
-// no deny protects.
-func (l linter) reached(pat glob.Pattern, at []string, write bool) string {
-	for _, text := range at {
-		for _, c := range policy.Places(l.homes, text) {
-			for _, p := range overlap(pat, c) {
-				if !l.blocked(p, write) {
-					return text
-				}
-			}
-		}
-	}
-	return ""
 }
 
 func (l linter) blocked(p string, write bool) bool {

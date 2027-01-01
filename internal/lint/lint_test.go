@@ -105,7 +105,9 @@ var checks = []struct {
 	{RunsLater, Warning, write("/Applications/**"), read("/Applications/**")},
 	{RunsLater, Warning, write("~/.config/git/**"), read("~/.config/git/**")},
 	{RunsLater, Warning, write("~/.config/git/**"), write("~/.config/gitui/**")},
-	{RunsLater, Warning, write("~/.claude/**"), write("~/.claude/projects/**")},
+	{RunsLater, Warning, write("~/.claude/hooks/**"), write("~/.claude/projects/**")},
+	{RunsLater, Warning, write("~/.vimrc"), write("~/**")},
+	{RunsLater, Warning, write("~/Library/Preferences/com.example.plist"), read("~/Library/Preferences/com.example.plist")},
 	{RunsLater, Warning, write("~/.config/opencode/opencode.json"), write("~/.local/share/opencode/**")},
 	{RunsLater, Warning, write("~/.claude/settings.json"),
 		"filesystem: {write: ['~/.claude/**'], deny: ['~/.claude/settings*.json', '~/.claude/hooks/**', '~/.claude/plugins/**', '~/.claude/skills/**', '~/.claude/commands/**', '~/.claude/agents/**']}"},
@@ -114,7 +116,10 @@ var checks = []struct {
 	{NeverApplies, Info, read("~/Library/Keychains/**"), read("~/Library/Developer/**")},
 	{Credentials, Warning, read("~/.npmrc"), read("~/.npm/**")},
 	{Credentials, Warning, read("~/.config/gh/hosts.yml"), read("~/.config/gh-dash/config.yml")},
-	{Credentials, Warning, read("~/.cargo/**"), read("~/.cargo/registry/**")},
+	{Credentials, Warning, read("~/.cargo/credentials.toml"), read("~/.cargo/**")},
+	{Credentials, Warning, read("~/.local/share/opencode/auth.json"), write("~/.local/share/opencode/**")},
+	{PersonalData, Warning, read("~/Documents/project/**"), read("${workspace}/**")},
+	{PersonalData, Warning, write("~/Library/Containers/com.example.app/**"), write("~/Library/Caches/com.example.app/**")},
 
 	{SecretEnv, Warning, pass("GITHUB_TOKEN"), pass("MAX_OUTPUT_TOKENS")},
 	{SecretEnv, Warning, pass("SOME_API_KEY"), pass("KEYBOARD_LAYOUT")},
@@ -146,6 +151,8 @@ var checks = []struct {
 	{PartlyBlocked, Info, write("~/.zshrc"), read("~/.zshrc")},
 	{PartlyBlocked, Info, write("${workspace}/.git/**"), write("${workspace}/**")},
 	{PartlyBlocked, Info, write("~/.docker/**"), write("~/.docker/buildx/**")},
+	{PartlyBlocked, Info, read("~/.cargo/**"), read("~/.cargo/registry/**")},
+	{PartlyBlocked, Info, write("~/go/**"), read("~/go/**")},
 
 	{Redundant, Info, read("/usr/share/**"), read("/opt/share/**")},
 	{Redundant, Info, "filesystem: {read: [~/a/**], write: [~/a/**]}", "filesystem: {read: [~/a/**], write: [~/a/b/**]}"},
@@ -186,7 +193,7 @@ func TestChecks(t *testing.T) {
 			}
 		})
 	}
-	for _, c := range []string{AnyHost, WildcardHost, Address, ControlSocket, BroadPath, RunsLater, Credentials, SecretEnv,
+	for _, c := range []string{AnyHost, WildcardHost, Address, ControlSocket, BroadPath, RunsLater, Credentials, PersonalData, SecretEnv,
 		MovableDeny, Platform, RealHome, NeverApplies, PartlyBlocked, Redundant} {
 		if !seen[c] {
 			t.Errorf("check %s has no test", c)
@@ -249,7 +256,7 @@ func TestWiderIsNeverGradedLower(t *testing.T) {
 		l, pairs := newLinter(p), 0
 		for _, wide := range rules {
 			for _, narrow := range rules {
-				if wide.Text == narrow.Text || !wide.Path.Covers(narrow.Path) {
+				if wide.Text == narrow.Text || !wide.Path.Covers(narrow.Path) || opensGuarded(l, narrow, wide) {
 					continue
 				}
 				pairs++
@@ -262,6 +269,21 @@ func TestWiderIsNeverGradedLower(t *testing.T) {
 			t.Errorf("only %d pairs compared", pairs)
 		}
 	}
+}
+
+// opensGuarded reports whether the narrow rule names a place of the guarded
+// list that the wide one only spans. The narrow one opens it and the wide one
+// does not, so the wide one may be graded lower.
+func opensGuarded(l linter, narrow, wide policy.Rule) bool {
+	for _, g := range policy.Guarded {
+		for _, c := range policy.Places(l.homes, g.At...) {
+			f := policy.FloorRule{Rule: policy.Rule{Path: c}}
+			if l.p.Names(narrow, f) && !l.p.Names(wide, f) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func TestSortedWorstFirst(t *testing.T) {

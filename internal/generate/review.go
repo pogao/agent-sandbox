@@ -29,6 +29,8 @@ var topics = []struct {
 }{
 	{onFloor, "On the built-in sensitive list",
 		"No policy can allow these, so nothing is proposed for them. If the task cannot be done without one, do that step outside the sandbox."},
+	{onGuarded, "On the built-in guarded list",
+		"A wider rule does not open these; only one that names the place does. They hold credentials, personal files, or what runs later outside the sandbox, so nothing is proposed. If the task needs one, name it in an overlay for the run that needs it (--overlay), or in the policy if every run does."},
 	{paidHost, "Refused paid model hosts",
 		"The cost guard refuses these hosts whatever the policy says. Point the agent at a free or a scripted model."},
 	{ruled, "Denied by a rule",

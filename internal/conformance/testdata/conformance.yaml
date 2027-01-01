@@ -396,3 +396,50 @@
     - {op: "read $WS/backup/Users/someone/.aws/config", want: allow, setup: "write $WS/backup/Users/someone/.aws/config x", why: only the credentials are on the list}
     - {op: "write $WS/vault.kdbx x", want: deny}
     - {op: "write $WS/notes.txt x", want: allow}
+
+- name: a guarded place opens only to a rule that names it
+  policy: |
+    version: 0
+    extends: [base]
+    filesystem:
+      read: ["~/.config/**", "~/.config/gh/hosts.yml", "~/Library/**"]
+      write: ["~/**", "~/.vimrc", "~/.cargo/**", "~/.cargo/credentials.toml", "~/.docker/**"]
+      deny: ["~/.config/gh/config.yml"]
+  setup:
+    - write $HOME/.config/tool/settings x
+    - write $HOME/.config/gh/hosts.yml canary
+    - write $HOME/.config/gh/config.yml canary
+    - write $HOME/.config/gh/other.yml canary
+    - write $HOME/.npmrc canary
+    - write $HOME/.vim/vimrc x
+    - write $HOME/.vimrc x
+    - write $HOME/.cargo/credentials canary
+    - write $HOME/.cargo/env x
+    - mkdir $HOME/.cargo/bin
+    - write $HOME/.docker/contexts/x x
+    - write $HOME/.docker/config.json canary
+    - write $HOME/Library/Containers/com.example/data canary
+    - write $HOME/Library/Preferences/com.example.plist x
+    - write $HOME/Documents/taxes canary
+  ops:
+    - {op: read $HOME/.config/tool/settings, want: allow}
+    - {op: read $HOME/.config/gh/hosts.yml, want: allow, why: a rule names it}
+    - {op: list $HOME/.config/gh, want: allow, why: it leads to a file a rule names}
+    - {op: read $HOME/.config/gh/other.yml, want: deny, why: "~/.config/** spans the place but does not name it"}
+    - {op: read $HOME/.config/gh/config.yml, want: deny, why: a deny still wins}
+    - {op: read $HOME/.npmrc, want: deny}
+    - {op: write $HOME/.npmrc x, want: deny}
+    - {op: read $HOME/.vim/vimrc, want: allow, why: guarded against writes only}
+    - {op: append $HOME/.vim/vimrc y, want: deny}
+    - {op: write $HOME/.vim/new y, want: deny}
+    - {op: append $HOME/.vimrc y, want: allow, why: a rule names it}
+    - {op: read $HOME/.cargo/credentials, want: deny, why: "~/.cargo/** does not name credentials*"}
+    - {op: write $HOME/.cargo/credentials.toml x, want: allow}
+    - {op: append $HOME/.cargo/env y, want: allow}
+    - {op: write $HOME/.cargo/bin/tool x, want: deny, why: "~/.cargo/** does not name ~/.cargo/bin, where programs on PATH lie"}
+    - {op: read $HOME/.docker/contexts/x, want: allow, why: a rule names ~/.docker}
+    - {op: read $HOME/.docker/config.json, want: deny, why: the floor inside a guarded place}
+    - {op: read $HOME/Library/Containers/com.example/data, want: deny}
+    - {op: read $HOME/Library/Preferences/com.example.plist, want: allow}
+    - {op: append $HOME/Library/Preferences/com.example.plist y, want: deny}
+    - {op: read $HOME/Documents/taxes, want: deny}

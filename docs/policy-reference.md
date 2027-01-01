@@ -59,19 +59,23 @@ presets. That takes about five failed runs, because a program stops at the first
 1. **What no rule covers is denied.** The only exception is `exec.default`, which you choose.
 2. **Deny beats allow**, whatever the order and whichever file it came from.
 3. **Write includes read.**
-4. **The sensitive list beats everything.** No policy can allow the paths in [the last
-   section](#the-sensitive-list).
-5. **A run cannot change its own policy files, its own trace, or the `asbx` program.**
-6. **File names, sizes and times are visible everywhere.** Only contents are controlled.
-7. **A file rule covers the way there.** The directories that lead to a path of a rule can be listed,
+4. **The sensitive list beats everything.** No policy can allow the paths in [the
+   sensitive list](#the-sensitive-list).
+5. **A wildcard does not open a guarded place.** The places on [the guarded list](#the-guarded-list)
+   open only to a rule that names them, such as `~/.config/gh/**`, and not to `~/.config/**` or
+   `~/**`. This is the one exception to rule 2: an allow that only spans a guarded place is denied
+   there, even though no deny was written.
+6. **A run cannot change its own policy files, its own trace, or the `asbx` program.**
+7. **File names, sizes and times are visible everywhere.** Only contents are controlled.
+8. **A file rule covers the way there.** The directories that lead to a path of a rule can be listed,
    and created if the rule is for writing. That opens nothing else in them: `~/.cache/tool/**` lets a
    run see the names in `~` and make a missing `~/.cache`, and no more. Directories that a wildcard
    stands for are not included.
-8. **The workspace is a project.** `asbx` refuses a workspace that is, or holds, a home directory, a
-   place on the sensitive list, or a place that holds the data of many programs or projects, such as
+9. **The workspace is a project.** `asbx` refuses a workspace that is, or holds, a home directory, a
+   place on the sensitive or the guarded list, or a place that holds the data of many programs or projects, such as
    `~/Library`, `~/.config`, `~/Documents`, `/Volumes/Disk`, or `/private/tmp`. A project inside one of
    them is fine.
-9. **A git worktree can commit.** If the workspace is a worktree, and the main checkout lists it as
+10. **A git worktree can commit.** If the workspace is a worktree, and the main checkout lists it as
    one, the run may read the main checkout's git directory and write its objects, refs, and logs, and
    its own directory there. The files that say where the repository is, and its settings, stay
    read-only.
@@ -248,8 +252,9 @@ A relative path, an unknown variable, `..`, or a trailing `/` is an error.
 
 Go, npm, and similar tools trust what lies in their stores. A run that may write to `~/go/pkg/mod` can
 change a package that another project builds in later, outside the sandbox. So `toolchain/go` and
-`toolchain/node` move the stores to `${state}`, and `policy lint` warns about a policy that opens the
-real ones. The first run in a workspace downloads its packages again.
+`toolchain/node` move the stores to `${state}`. The real stores are on the guarded list: a rule such
+as `~/go/**` does not make them writable, and `policy lint` warns about a rule that names one. The
+first run in a workspace downloads its packages again.
 
 Private modules that only your own store has can be used without a way to change them:
 
@@ -326,6 +331,47 @@ workspace, the run does not start.
 
 The last one means that `git init`, `git clone`, `git config`, and `git remote add` fail inside the
 sandbox. Do those steps outside. For the same reason, nothing whose name ends in `.git` can be created, renamed, or deleted.
+
+## The guarded list
+
+Closed to every rule that does not name the place. A rule names a place if everything it covers lies
+at or below that place: `~/.config/gh/**` and `~/.config/gh/hosts.yml` name `~/.config/gh`, while
+`~/.config/**`, `~/**`, and `~/.config/*/hosts.yml` do not. `policy lint` warns about every rule that
+names one. A deny still beats the rule that names the place, and the sensitive list beats both.
+`policy generate` and `policy suggest` never propose a guarded place; they list it in the review notes.
+To open one for a single run, name it in an `--overlay`.
+
+These places are needed now and then, so they are not on the sensitive list. But a wide grant should
+not open them without anybody deciding.
+
+**Neither read nor written unless named:**
+
+- credentials that a task sometimes needs: `~/.config/gh`, `~/.npmrc`, `~/.pypirc`,
+  `~/.cargo/credentials*`, `~/.gem/credentials`, `~/.m2/settings*.xml`, `~/.gradle/gradle.properties`,
+  and `~/.docker`;
+- the logins of agents: `~/.claude/.credentials.json`, `~/.codex/auth.json`,
+  `~/.gemini/oauth_creds.json`, `~/.config/github-copilot`, and `~/.local/share/opencode/auth.json`.
+  The preset of each agent names its own;
+- personal files: `~/Desktop`, `~/Documents`, `~/Downloads`, `~/Movies`, `~/Music`, `~/Pictures`,
+  mail, messages, calendars, iCloud and other cloud drives, the data of sandboxed apps
+  (`~/Library/Containers`, `~/Library/Group Containers`), contacts, call history, usage history,
+  accounts, reminders, photos, HomeKit, Spotlight's index of app data, Slack, Discord, Signal, Zoom,
+  the trash, logs, the saved state of windows, other disks (`/Volumes`), and `/Users/Shared`.
+
+**Read, but not written unless named:** what runs later, outside the sandbox:
+
+- programs on `PATH`: `/opt/homebrew`, `/usr/local`, `~/bin`, `~/.local/bin`, `~/go/bin`, and the
+  like;
+- package stores and build caches, as in [Packages and build caches](#packages-and-build-caches);
+- apps: `/Applications`, `~/Applications`;
+- git settings (`~/.gitconfig*`, `~/.config/git`) and agent settings (`~/.claude.json`, the settings,
+  hooks, plugins, skills, commands, and agents in `~/.claude`, `~/.config/opencode`, and the like);
+- the startup files of other shells, editors, and tools: `~/.oh-my-zsh`, `~/.vimrc`, `~/.config/nvim`,
+  `~/.emacs.d`, `~/.tmux.conf`, `~/.curlrc`, `~/.cargo/config.toml`, `~/.gradle/init.d`, pip's
+  settings, and Python's user site-packages, whose `.pth` files run whenever Python starts;
+- what macOS and apps load: `~/Library/Preferences`, `~/Library/Scripts`, `~/Library/Services`,
+  `~/Library/QuickLook`, `~/Library/Input Methods`, iTerm2's scripts, VS Code's settings and
+  extensions, Hammerspoon, and Karabiner.
 
 ## Known gaps
 

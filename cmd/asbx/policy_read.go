@@ -149,6 +149,8 @@ func policyExplain(args []string) error {
 		fmt.Println("  no rule covers this, and what no rule covers is denied")
 	case policy.ByFloor:
 		fmt.Printf("  built-in sensitive list: %s. No policy can allow this.\n", strings.TrimPrefix(d.Rule, "floor "))
+	case policy.ByGuard:
+		fmt.Printf("  built-in guarded list: %s. Only a rule that names this place allows it.\n", strings.TrimPrefix(d.Rule, "guarded "))
 	case policy.Uncontrolled:
 		fmt.Println("  not controlled by policies")
 	case policy.NoVocabulary:
@@ -205,6 +207,7 @@ func policyShow(args []string) error {
 		fmt.Printf("env.set %s=%s\n", v.Name, v.Value)
 	}
 	fmt.Printf("\nplus the built-in sensitive list, %d patterns that no rule can override\n", len(p.Floor))
+	fmt.Printf("and the built-in guarded list, %d patterns that only a rule that names them opens\n", len(p.Guarded))
 	return nil
 }
 

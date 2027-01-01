@@ -5,6 +5,7 @@ filesystem:
     - ~/.zshrc # copied into a snapshot that every command starts from
   write:
     - ~/.claude/**
+    - ~/.claude/.credentials.json # its login, when it is not in the keychain; on the built-in guarded list
     - ~/Library/Caches/claude-cli-nodejs/**
   not_needed:
     - /private/tmp/cc-socks-*/** # shared by all runs; it falls back to $TMPDIR

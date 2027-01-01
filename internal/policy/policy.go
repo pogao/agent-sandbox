@@ -70,6 +70,8 @@ type FloorRule struct {
 	Rule
 	// WriteOnly entries may be read; the rest are denied entirely.
 	WriteOnly bool
+	// What says what the places of a guarded entry hold.
+	What string
 }
 
 // Policy is a fully resolved policy: what Decide and the backends consume.
@@ -96,6 +98,9 @@ type Policy struct {
 	// written with ${realhome}, ${workspace}, or ${tmp} reach into it.
 	HiddenHome *Rule
 	Floor      []FloorRule
+	// Guarded places open only to a rule that names them; see Names. A place
+	// comes after every place that holds it.
+	Guarded []FloorRule
 	// Sockets are the control sockets no rule can open: ControlSockets, and
 	// those the owner's environment names.
 	Sockets []Rule
@@ -189,15 +194,17 @@ func (rv Resolver) Resolve(d *Document) (*Policy, error) {
 		p.Protected = append(p.Protected, rule.at(append(links, real)...)...)
 	}
 	p.Protected = append(p.Protected, r.links...)
-	var links []Rule
+	var links, guardLinks []Rule
 	p.Floor, links = floor(rv.Dirs, rv.Canon)
+	p.Guarded, guardLinks = guarded(rv.Dirs, rv.Canon)
+	links = append(links, guardLinks...)
 	for _, text := range ControlSockets {
 		for _, pat := range Places(homesOf(rv.Dirs), text) {
 			real, _ := canonPattern(pat, rv.Canon)
 			p.Sockets = append(p.Sockets, Rule{Section: "floor", Text: text, Origin: Origin{File: "built-in list of control sockets"}, Path: real})
 		}
 	}
-	if err := checkWorkspace(rv.Dirs, p.Floor); err != nil {
+	if err := checkWorkspace(rv.Dirs, p.Floor, p.Guarded); err != nil {
 		return nil, err
 	}
 	p.Protected = dedupe(append(p.Protected, links...))
@@ -211,7 +218,7 @@ func (rv Resolver) Resolve(d *Document) (*Policy, error) {
 	for _, rule := range slices.Concat(p.Deny, p.DenyWrite) {
 		p.Pinned = append(p.Pinned, pin(rule)...)
 	}
-	for _, f := range p.Floor {
+	for _, f := range slices.Concat(p.Floor, p.Guarded) {
 		p.Pinned = append(p.Pinned, pin(f.Rule)...)
 	}
 	for _, rule := range p.Protected {

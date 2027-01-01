@@ -88,7 +88,7 @@ func printWouldDeny(path string, p *policy.Policy, events []event.Event) bool {
 			groups[d.Reason] = append(groups[d.Reason], denied{e, d})
 		}
 	}
-	n := len(groups[policy.ByDefault]) + len(groups[policy.ByDeny]) + len(groups[policy.ByFloor])
+	n := len(groups[policy.ByDefault]) + len(groups[policy.ByDeny]) + len(groups[policy.ByFloor]) + len(groups[policy.ByGuard])
 	fmt.Printf("%s: %d of %d distinct events would be denied\n", path, n, decided)
 	for _, g := range []struct {
 		reason policy.Reason
@@ -97,6 +97,7 @@ func printWouldDeny(path string, p *policy.Policy, events []event.Event) bool {
 		{policy.ByDefault, "not covered by any rule"},
 		{policy.ByDeny, "denied by a rule"},
 		{policy.ByFloor, "on the built-in sensitive list"},
+		{policy.ByGuard, "on the built-in guarded list (only a rule that names the place opens it)"},
 	} {
 		if len(groups[g.reason]) == 0 {
 			continue

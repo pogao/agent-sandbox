@@ -10,6 +10,7 @@ import (
 	"testing/fstest"
 
 	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/policy/glob"
 )
 
 var testDirs = Dirs{Home: "/Users/dev", RealHome: "/Users/dev", Workspace: "/Users/dev/proj", Tmp: "/private/tmp/run"}
@@ -179,7 +180,8 @@ func TestDecisionNamesRuleAndOrigin(t *testing.T) {
 func TestPresetDenyCannotBeWeakened(t *testing.T) {
 	p := load(t, "version: 0\nextends: [toolchain/go]\nfilesystem: {write: [~/go/**]}\n")
 	check(t, p, []want{
-		{event.FSWrite, "/Users/dev/go/pkg/x", true, ByAllow},
+		{event.FSWrite, "/Users/dev/go/src/x", true, ByAllow},
+		{event.FSWrite, "/Users/dev/go/pkg/x", false, ByGuard}, // a package store: ~/go/** does not name it
 		{event.FSRead, "/Users/dev/go/secret/x", false, ByDeny},
 	})
 }
@@ -389,6 +391,11 @@ func TestWorkspaceMustNotHoldSensitiveOrSharedPlaces(t *testing.T) {
 		"/Volumes/Backup/project":                        true,
 		"/Library":                                       true, // holds nothing on the list
 		"/Users/dev/Library/Application Support/Firefox": false,
+		"/Users/dev/.config/gh":                          false, // guarded
+		"/Users/dev/.vim":                                false, // guarded against writes
+		"/Users/dev/.cargo":                              false, // holds credentials*
+		"/Users/dev/Documents/project/sub":               true,  // inside a guarded place
+		"/Users/Shared/project":                          true,
 	} {
 		d := testDirs
 		d.Workspace = ws
@@ -530,5 +537,142 @@ filesystem:
 	}
 	if none := u.Spare(func(int) bool { return false }); slices.Contains(none, true) {
 		t.Error("a rule that is no candidate was picked")
+	}
+}
+
+// A guarded place opens only to a rule that names it: one that covers nothing
+// but the place and what lies below it (docs/default-policy-plan.md).
+func TestGuardedOpensOnlyToRulesThatNameIt(t *testing.T) {
+	gh := "/Users/dev/.config/gh/hosts.yml"
+	for _, c := range []struct {
+		rule  string
+		allow bool
+	}{
+		{"~/.config/**", false},
+		{"~/**", false},
+		{"~/.config/*/hosts.yml", false},
+		{"~/.config/g*/**", false},
+		{"~/.config/gh/**", true},
+		{"~/.config/gh/hosts.yml", true},
+		{"~/.config/gh/*.yml", true},
+	} {
+		p := load(t, "version: 0\nextends: [base]\nfilesystem: {read: ['"+c.rule+"']}\n")
+		d := Decide(p, event.Event{Kind: event.FSRead, Target: gh})
+		if d.Allow != c.allow {
+			t.Errorf("read %s under %s: %+v, want allow=%v", gh, c.rule, d, c.allow)
+		}
+		if !d.Allow && (d.Reason != ByGuard || d.Note == "") {
+			t.Errorf("read %s under %s: %+v, want a guarded denial with a note", gh, c.rule, d)
+		}
+	}
+	p := load(t, `version: 0
+extends: [base]
+filesystem:
+  read: [~/.config/gh/hosts.yml, "~/Library/**"]
+  write: ["~/**", ~/.vimrc, ~/.cargo/credentials.toml]
+  deny: [~/.config/gh/config.yml]
+`)
+	check(t, p, []want{
+		{event.FSRead, "/Users/dev/.config/gh", true, ByAllow},            // a directory that leads there
+		{event.FSRead, "/Users/dev/.config/gh/config.yml", false, ByDeny}, // a deny still wins
+		{event.FSRead, "/Users/dev/.config/gh/other.yml", false, ByGuard},
+		{event.FSRead, "/Users/dev/.npmrc", false, ByGuard},
+		{event.FSWrite, "/Users/dev/.npmrc", false, ByGuard},
+		{event.FSRead, "/Users/dev/.zshrc", true, ByAllow},
+		{event.FSRead, "/Users/dev/.vim/vimrc", true, ByAllow}, // guarded against writes only
+		{event.FSWrite, "/Users/dev/.vim/vimrc", false, ByGuard},
+		{event.FSWrite, "/Users/dev/.vimrc", true, ByAllow},
+		{event.FSWrite, "/Users/dev/.cargo/credentials.toml", true, ByAllow},
+		{event.FSRead, "/Users/dev/.cargo/credentials", false, ByGuard},
+		{event.FSWrite, "/Users/dev/.cargo/env", true, ByAllow},
+		{event.FSRead, "/Users/dev/Library/Containers/com.apple.Notes/x", false, ByGuard},
+		{event.FSRead, "/Users/dev/Library/Preferences/com.example.plist", true, ByAllow},
+		{event.FSWrite, "/Users/dev/Library/Preferences/com.example.plist", false, ByGuard},
+		{event.FSRead, "/Users/dev/Documents/taxes.pdf", false, ByGuard},
+		{event.FSRead, "/Users/dev/.docker/config.json", false, ByFloor}, // the floor inside a guarded place
+		{event.FSRead, "/Volumes/Backup/x", false, ByGuard},
+	})
+}
+
+// A place inside another one must be named itself: naming the outer one does
+// not open it.
+func TestGuardedInnermostDecides(t *testing.T) {
+	p := load(t, "version: 0\nextends: [base]\nfilesystem: {write: ['~/.cargo/**', '~/.docker/**']}\n")
+	check(t, p, []want{
+		{event.FSWrite, "/Users/dev/.docker/contexts/x", true, ByAllow},
+		{event.FSWrite, "/Users/dev/.cargo/bin/tool", false, ByGuard},
+		{event.FSWrite, "/Users/dev/.cargo/registry/x", false, ByGuard},
+		{event.FSRead, "/Users/dev/.cargo/bin/tool", true, ByAllow},
+	})
+}
+
+func TestGuardedHiddenHome(t *testing.T) {
+	d := Dirs{Home: "/private/tmp/run/home", RealHome: "/Users/dev", Workspace: "/Users/dev/proj", Tmp: "/private/tmp/run"}
+	doc, err := Loader{Presets: testPresets}.Load(write(t, "policy.yaml", `version: 0
+extends: [base]
+home: {mode: throwaway}
+filesystem:
+  read: ["${realhome}/.config/**", "${realhome}/.npmrc", "/Users/dev/.pypirc", "~/.config/gh/**"]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Resolver{Dirs: d}.Resolve(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, p, []want{
+		{event.FSRead, "/Users/dev/.config/tool/x", true, ByAllow},
+		{event.FSRead, "/Users/dev/.config/gh/hosts.yml", false, ByGuard},
+		{event.FSRead, "/Users/dev/.npmrc", true, ByAllow},
+		{event.FSRead, "/Users/dev/.pypirc", false, ByGuard}, // written without ${realhome}
+		{event.FSRead, "/private/tmp/run/home/.config/gh/hosts.yml", true, ByAllow},
+	})
+}
+
+// The profile closes a place after every place that holds it. That works only
+// if two entries either hold one another or do not meet.
+func TestGuardedListIsLaminar(t *testing.T) {
+	p := load(t, "version: 0\nextends: [base]\n")
+	for i, a := range p.Guarded {
+		for j, b := range p.Guarded {
+			if i == j || a.Path.Covers(b.Path) || b.Path.Covers(a.Path) {
+				continue
+			}
+			for _, sample := range samples(b.Path) {
+				if a.Path.Match(sample) {
+					t.Errorf("%s and %s meet at %s, but neither holds the other", a.Text, b.Text, sample)
+				}
+			}
+		}
+		for _, o := range p.Guarded[:i] {
+			if a.Path.Covers(o.Path) && !o.Path.Covers(a.Path) {
+				t.Errorf("%s comes after %s, which it holds", a.Text, o.Text)
+			}
+		}
+	}
+}
+
+// samples returns paths that a pattern matches: itself with each wildcard
+// filled in, and places below it.
+func samples(p glob.Pattern) []string {
+	text := strings.NewReplacer("/**", "/x/y", "*", "x").Replace(p.String())
+	return []string{text, text + "/z", strings.TrimSuffix(strings.Replace(p.String(), "/**", "", 1), "*")}
+}
+
+// A guarded place that holds a home would close the whole home to wide rules.
+func TestGuardedLeavesOutPlacesThatHoldAHome(t *testing.T) {
+	d := Dirs{Home: "/Volumes/Ext/Users/dev", RealHome: "/Volumes/Ext/Users/dev", Workspace: "/Volumes/Ext/Users/dev/proj", Tmp: "/private/tmp/run"}
+	p, err := Resolver{Dirs: d}.Resolve(&Document{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range p.Guarded {
+		if g.Text == "/Volumes/**" {
+			t.Errorf("%s is guarded, and it holds the home", g.Path)
+		}
+	}
+	if !slices.ContainsFunc(p.Guarded, func(g FloorRule) bool { return g.Path.String() == "/Volumes/Ext/Users/dev/Documents/**" }) {
+		t.Error("the personal places of the home are not guarded")
 	}
 }

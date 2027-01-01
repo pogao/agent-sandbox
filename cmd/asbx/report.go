@@ -19,6 +19,7 @@ const (
 	unexpected
 	ruled
 	onFloor
+	guarded
 	hidden
 	// The rest is summed up instead of listed.
 	searched
@@ -31,6 +32,7 @@ var listed = []string{
 	unexpected: "blocked although the policy allows it (please report this)",
 	ruled:      "denied by a rule (already decided)",
 	onFloor:    "on the built-in sensitive list (no policy can allow it)",
+	guarded:    "on the built-in guarded list (only a rule that names the place opens it)",
 	hidden:     "hidden by --anonymous, whatever the policy says",
 }
 
@@ -47,6 +49,8 @@ func classify(p *policy.Policy, t *event.Trace, search generate.Search, e event.
 		return unexpected, ""
 	case d.Reason == policy.ByFloor:
 		return onFloor, ""
+	case d.Reason == policy.ByGuard:
+		return guarded, strings.TrimPrefix(d.Rule, "guarded ")
 	case d.Reason == policy.NotNeeded:
 		return notNeeded, ""
 	case d.Reason == policy.ByDeny:

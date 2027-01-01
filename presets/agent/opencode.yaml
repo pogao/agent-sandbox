@@ -6,6 +6,7 @@ filesystem:
     - /Library/Application Support # looks for a managed configuration
   write:
     - ~/.local/share/opencode/**
+    - ~/.local/share/opencode/auth.json # its logins; on the built-in guarded list
     - ~/.local/state/opencode/**
   not_needed:
     - /private/tmp/opencode-pty-*/** # shared by all runs

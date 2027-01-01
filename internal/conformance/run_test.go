@@ -367,6 +367,37 @@ func TestIntegrationControlSockets(t *testing.T) {
 	}
 }
 
+// A workspace may lie in a guarded place. ${workspace}/** names the place and
+// opens the workspace, and nothing else there.
+func TestIntegrationWorkspaceInAGuardedPlace(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	ws := w.dirs.Home + "/Documents/proj"
+	for path, data := range map[string]string{ws + "/main.go": "package main", w.dirs.Home + "/Documents/taxes": "canary"} {
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ops := []string{"read " + ws + "/main.go", "write " + ws + "/out x", "list " + w.dirs.Home + "/Documents", "read " + w.dirs.Home + "/Documents/taxes"}
+	cmd := exec.Command(asbx, "run", "--workspace", ws, "--tmp", w.dirs.Tmp, "--out", w.root+"/trace", "--policy", w.policyFile(group{Policy: ordinary}),
+		"--", fake, "-c", strings.Join(ops, ";"))
+	cmd.Env = []string{"HOME=" + w.dirs.Home, "PATH=/usr/bin:/bin"}
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	cmd.Run()
+	dec := json.NewDecoder(&out)
+	for i := range ops {
+		var r opResult
+		if err := dec.Decode(&r); err != nil {
+			t.Fatalf("%v\n%s", err, errOut.String())
+		}
+		if want := i < 3; r.OK != want {
+			t.Errorf("%s: ok=%v, want %v (%s)", r.Op, r.OK, want, r.Error)
+		}
+	}
+}
+
 // A run cannot replace the program that sandboxes it, even where it may write.
 func TestIntegrationGuardsProgram(t *testing.T) {
 	asbx, fake := binaries(t)

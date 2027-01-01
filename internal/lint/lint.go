@@ -47,6 +47,7 @@ const (
 	BroadPath     = "broad-path"     // a place that many programs or projects share
 	RunsLater     = "runs-later"     // a write to what later runs outside the sandbox
 	Credentials   = "credentials"    // a token file that the floor leaves to the author
+	PersonalData  = "personal"       // the owner's own files, mail, messages, or photos
 	SecretEnv     = "secret-env"     // env.pass of a variable that likely holds a secret
 	MovableDeny   = "movable-deny"   // a deny that renaming a directory gets around
 	Platform      = "platform"       // any use of the platform section
@@ -373,14 +374,27 @@ func (l linter) partlyBlocked(r policy.Rule) string {
 			cut = append(cut, f.Text)
 		}
 	}
-	if len(cut) == 0 {
-		return ""
+	var msg []string
+	if len(cut) > 0 {
+		msg = append(msg, "does not open what the built-in sensitive list holds inside it: "+few(cut)+". A task that needs those will still fail.")
 	}
-	list := strings.Join(cut[:min(3, len(cut))], ", ")
-	if more := len(cut) - 3; more > 0 {
+	if guarded := l.guardCuts(r, write); len(guarded) > 0 {
+		verb := "does not open"
+		if len(msg) > 0 {
+			verb = "It does not open either"
+		}
+		msg = append(msg, verb+" the places of the built-in guarded list inside it: "+few(guarded)+". Only a rule that names one opens it.")
+	}
+	return strings.Join(msg, " ")
+}
+
+// few lists up to three names and counts the rest.
+func few(names []string) string {
+	list := strings.Join(names[:min(3, len(names))], ", ")
+	if more := len(names) - 3; more > 0 {
 		list += fmt.Sprintf(" and %d more", more)
 	}
-	return "does not open what the built-in sensitive list holds inside it: " + list + ". A task that needs those will still fail."
+	return list
 }
 
 // redundant explains which other rule makes the i-th allow rule unnecessary.

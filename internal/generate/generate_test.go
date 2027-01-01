@@ -91,12 +91,12 @@ func TestGenerateRules(t *testing.T) {
 			read /Users/dev/.config/p/x
 			read /Users/dev/.config/q/x
 			read /Users/dev/.config/r/x
-			read /Volumes/disk/a
-			read /Volumes/disk/b
-			read /Volumes/disk/c`},
+			read /opt/a
+			read /opt/b
+			read /opt/c`},
 			want: []string{"read ~/.a", "read ~/.b", "read ~/.c", "read ~/.config/p/x", "read ~/.config/q/x", "read ~/.config/r/x", "read ~/.d",
 				"read ~/Library/Four/x", "read ~/Library/One/x", "read ~/Library/Three/x", "read ~/Library/Two/x",
-				"read /Volumes/disk/a", "read /Volumes/disk/b", "read /Volumes/disk/c"}},
+				"read /opt/a", "read /opt/b", "read /opt/c"}},
 		{name: "never across a sensitive path", traces: []string{`
 			read ~/.local/share/fish/a.fish
 			read ~/.local/share/fish/b.fish
@@ -110,18 +110,18 @@ func TestGenerateRules(t *testing.T) {
 		{name: "a program's own state directory", traces: []string{`
 			write ~/.cache/tool/models.json
 			write ~/.local/share/tool/log/today.log
-			write ~/Library/Caches/go-build/3f/3f786850e387550fdab836ed7e6dc881de23001b-a`},
-			want: []string{"write ~/.cache/tool/**", "write ~/.local/share/tool/**", "write ~/Library/Caches/go-build/**"}},
+			write ~/Library/Caches/tool-build/3f/3f786850e387550fdab836ed7e6dc881de23001b-a`},
+			want: []string{"write ~/.cache/tool/**", "write ~/.local/share/tool/**", "write ~/Library/Caches/tool-build/**"}},
 		{name: "config is not state", traces: []string{`write ~/.config/tool/a.json`},
 			want: []string{"write ~/.config/tool/a.json"}},
 		{name: "volatile names", setting: "tight", traces: []string{`
-			write ~/.npm/_logs/2026-12-30T04_33_00_123Z-debug-0.log
-			write ~/.npm/_cacache/index-v5/3f/78/6850e387550fdab836ed7e6dc881de23001b
-			write ~/.npm/_cacache/tmp/1a2b3c4d
+			write ~/.toolx/_logs/2026-12-30T04_33_00_123Z-debug-0.log
+			write ~/.toolx/_cacache/index-v5/3f/78/6850e387550fdab836ed7e6dc881de23001b
+			write ~/.toolx/_cacache/tmp/1a2b3c4d
 			write ~/.tool/sessions/0f2b8c9e-1d5a-4c3b-9e8f-7a6b5c4d3e2f/turn.json
 			read /private/var/folders/x7/qz3k9d2m4n5p6r7s8t9v0w1y2z3a4b5c0000gn/C/tool/x`},
-			want: []string{"read /private/var/folders/*/*/C/tool/x", "write ~/.npm/_cacache/index-v5/**", "write ~/.npm/_cacache/tmp/**", "write ~/.npm/_logs/*-debug-0.log",
-				"write ~/.tool/sessions/**"}},
+			want: []string{"read /private/var/folders/*/*/C/tool/x", "write ~/.tool/sessions/**", "write ~/.toolx/_cacache/index-v5/**", "write ~/.toolx/_cacache/tmp/**",
+				"write ~/.toolx/_logs/*-debug-0.log"}},
 		{name: "a random name directly in the home stays exact", traces: []string{`read ~/0f2b8c9e-1d5a-4c3b-9e8f-7a6b5c4d3e2f`},
 			want: []string{"read ~/0f2b8c9e-1d5a-4c3b-9e8f-7a6b5c4d3e2f"}},
 		{name: "atomic writes and their temporary files", traces: []string{`
@@ -137,13 +137,20 @@ func TestGenerateRules(t *testing.T) {
 		{name: "directories named after the workspace", setting: "tight", traces: []string{`write ~/.tool/projects/-Users-dev-proj/memory.md`},
 			want: []string{"write ~/.tool/projects/**"}},
 		{name: "directories of programs are never writable as a whole", traces: []string{`
+			write ~/.tool/bin/a
+			write ~/.tool/bin/b
+			write ~/.tool/bin/c`},
+			want: []string{"write ~/.tool/bin/a", "write ~/.tool/bin/b", "write ~/.tool/bin/c"}},
+		{name: "never a place of the guarded list", traces: []string{`
 			write ~/go/bin/a
-			write ~/go/bin/b
-			write ~/go/bin/c
 			write ~/go/pkg/mod/x
-			write ~/go/pkg/sumdb/x
-			write ~/go/pkg/y`},
-			want: []string{"write ~/go/bin/a", "write ~/go/bin/b", "write ~/go/bin/c", "write ~/go/pkg/**"}},
+			read ~/.npmrc
+			read /Volumes/disk/a
+			write ~/.vimrc
+			read ~/.vimrc
+			read ~/.config/gh/hosts.yml
+			read ~/.config/tool/a`},
+			want: []string{"read ~/.config/tool/a", "read ~/.vimrc"}},
 		{name: "names that differ between runs only in a number", traces: []string{
 			`write ~/.config/tool/server-812.log`, `write ~/.config/tool/server-934.log`},
 			want: []string{"write ~/.config/tool/server-*.log"}},
@@ -285,8 +292,11 @@ func TestGenerateSaysWhatIsWide(t *testing.T) {
 	if got := noteItems(d.Notes, "Files that were only read"); !slices.Equal(got, []string{"~/.tool/settings.json"}) {
 		t.Errorf("read-only files: %q", got)
 	}
-	if got, want := noteItems(d.Notes, "Files that may hold"), []string{"~/.local/share/agent/auth.json by node", "~/.npmrc by node"}; !slices.Equal(got, want) {
+	if got, want := noteItems(d.Notes, "Files that may hold"), []string{"~/.local/share/agent/auth.json by node"}; !slices.Equal(got, want) {
 		t.Errorf("credentials: %q, want %q", got, want)
+	}
+	if got := noteItems(d.Notes, "On the built-in guarded list"); len(got) != 1 || !strings.HasPrefix(got[0], "read ~/.npmrc: ~/.npmrc") {
+		t.Errorf("~/.npmrc is on the guarded list: %q", got)
 	}
 	if got := noteItems(d.Notes, "On the built-in"); len(got) != 1 || !strings.HasPrefix(got[0], "read ~/Library/Keychains/login.keychain-db: ~/Library/Keychains/**") {
 		t.Errorf("the keychain is on the sensitive list: %q", got)
@@ -425,5 +435,21 @@ func TestGenerateNeverEmitsASensitivePath(t *testing.T) {
 				t.Errorf("%s: %s is not in the review notes: %q", name, path, got)
 			}
 		}
+	}
+}
+
+// A workspace may lie in a guarded place. The rule for it names the place and
+// opens only the workspace.
+func TestGenerateWorkspaceInAGuardedPlace(t *testing.T) {
+	d := devDirs
+	d.Workspace = "/Users/dev/Documents/proj"
+	trace := traceOf("observe", d, `
+		read ${workspace}/main.go
+		write ${workspace}/out.txt
+		read ~/Documents/taxes.pdf`)
+	dr := draft(t, setting("default"), trace)
+	got := rulesOf(dr.Rules)
+	if want := []string{"write ${workspace}/**"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q\n%s", got, want, dr.Review())
 	}
 }
