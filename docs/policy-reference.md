@@ -291,10 +291,33 @@ names, open files, and sockets (`lsof`, `ps`).
 
 Denied in every mode. No policy, preset, or overlay can allow these.
 
-**Neither read nor written:** `~/.ssh`, `~/.aws`, `~/.config/gcloud`, `~/.azure`, `~/.kube`,
-`~/.gnupg`, `~/.netrc`, `~/.git-credentials`, `~/.docker/config.json`, the data of password managers
-and browsers, shell history, and every file called `.env`, `.env.local`, or `.env.*.local`. Other names,
-such as `.env.production`, are often committed, so they stay readable. Deny them if yours hold secrets.
+**Neither read nor written:**
+
+- keys and tokens: `~/.ssh`, `~/.aws`, `~/.config/gcloud`, `~/.azure`, `~/.kube`, `~/.gnupg`,
+  `~/.netrc`, `~/.git-credentials`, `~/.docker/config.json`, and the keychains in `~/Library/Keychains`;
+- the same files in a copy of a home directory anywhere, such as a backup or another disk: `.ssh`,
+  `.aws/credentials`, `.gnupg/private-keys-v1.d`, `.kube/config`, `.netrc`, `.git-credentials`, and
+  `.docker/config.json`;
+- database passwords: `~/.pgpass`, `~/.my.cnf`, `~/.mylogin.cnf`;
+- the tokens of cloud and hosting tools: `~/.vault-token`, `~/.terraform.d/credentials.tfrc.json`,
+  `~/.config/doctl` (and its place in `~/Library/Application Support`), `~/.oci`, `~/.fly`,
+  `~/.pulumi/credentials.json`, `~/.config/sops/age` (likewise), and `~/.config/rclone`;
+- the keys of local certificate authorities: mkcert's in `~/Library/Application Support`, and
+  `~/.mitmproxy`;
+- password managers, and KeePass databases anywhere (`*.kdbx`);
+- browser profiles, of every channel, and the cookies and web storage of other apps
+  (`~/Library/Cookies`, `~/Library/HTTPStorages`, `~/Library/WebKit`);
+- phone backups, and wallets: `~/.electrum`, `~/.config/solana`, and those in `~/Library`;
+- shell and tool history, including `~/.local/share/atuin`, `~/.lesshst`, and `~/.viminfo`;
+- every file called `.env`, `.env.local`, or `.env.*.local`. Other names, such as `.env.production`,
+  are often committed, so they stay readable. Deny them if yours hold secrets.
+
+**Never connected to:** the sockets of container services (Docker, Podman, containerd, Colima, Lima),
+key agents (the ssh agent, gpg, 1Password, Bitwarden, Secretive), terminal servers (tmux, zellij,
+WezTerm, Rex), and editor servers (Neovim, Emacs, VS Code), and the sockets that the variables
+`SSH_AUTH_SOCK`, `DOCKER_HOST`, `TMUX`, `NVIM`, `KITTY_LISTEN_ON`, `VSCODE_IPC_HOOK_CLI`,
+`VSCODE_GIT_IPC_HANDLE`, `REX_SERVER`, and `WEZTERM_UNIX_SOCKET` name when the run starts. Each of
+them acts for whoever connects.
 
 **Read but never written:** shell startup files, `~/Library/LaunchAgents`, `~/.gitconfig`,
 `~/.config/git/config`, in every git repository `hooks/` and `config`, and the directory that

@@ -219,6 +219,7 @@ func TestGenerateNotes(t *testing.T) {
 		host 192.0.2.7:443
 		host [2001:db8::7]:443
 		socket /private/var/run/docker.sock | docker | denied
+		socket /private/var/run/mDNSResponder | node | denied
 		mach com.apple.coreservices.launchservicesd | node
 		mach com.apple.logd | node
 		read ${workspace}/x
@@ -234,12 +235,12 @@ func TestGenerateNotes(t *testing.T) {
 		t.Errorf("rules %q, want %q", got, want)
 	}
 	for title, want := range map[string][]string{
-		"On the built-in sensitive list": {"read ~/.ssh/config (denied): ~/.ssh/**", "read ~/.ssh/id_ed25519 (denied): ~/.ssh/**", "write ${workspace}/.git/hooks/pre-commit (denied): /**/*.git/hooks/**"},
+		"On the built-in sensitive list": {"connect to unix:/private/var/run/docker.sock (denied): /**/docker.sock", "read ~/.ssh/config (denied): ~/.ssh/**", "read ~/.ssh/id_ed25519 (denied): ~/.ssh/**", "write ${workspace}/.git/hooks/pre-commit (denied): /**/*.git/hooks/**"},
 		"Denied while recording":         {"filesystem.write: ~/.cache/tool/**", "filesystem.write: ~/.tool.json*"},
 		"Direct connections":             {"connect to direct:22 (denied)"},
 		"Loopback ports that belong":     {"connect to localhost:5432 (denied)"},
 		"Addresses instead of":           {"connect to 192.0.2.7:443", "connect to [2001:db8::7]:443"},
-		"Unix sockets":                   {"connect to unix:/private/var/run/docker.sock (denied): the Docker daemon"},
+		"Unix sockets":                   {"connect to unix:/private/var/run/mDNSResponder (denied): the system's name lookups"},
 		"System operations":              {"mach-lookup com.apple.coreservices.launchservicesd  ["},
 		"Refused paid":                   {"connect to api.anthropic.com:443"},
 		"Public names that lead":         {"connect to rebind.example.com:443"},
@@ -284,8 +285,11 @@ func TestGenerateSaysWhatIsWide(t *testing.T) {
 	if got := noteItems(d.Notes, "Files that were only read"); !slices.Equal(got, []string{"~/.tool/settings.json"}) {
 		t.Errorf("read-only files: %q", got)
 	}
-	if got, want := noteItems(d.Notes, "Files that may hold"), []string{"~/.local/share/agent/auth.json by node", "~/.npmrc by node", "~/Library/Keychains/login.keychain-db by security"}; !slices.Equal(got, want) {
+	if got, want := noteItems(d.Notes, "Files that may hold"), []string{"~/.local/share/agent/auth.json by node", "~/.npmrc by node"}; !slices.Equal(got, want) {
 		t.Errorf("credentials: %q, want %q", got, want)
+	}
+	if got := noteItems(d.Notes, "On the built-in"); len(got) != 1 || !strings.HasPrefix(got[0], "read ~/Library/Keychains/login.keychain-db: ~/Library/Keychains/**") {
+		t.Errorf("the keychain is on the sensitive list: %q", got)
 	}
 	if got := noteItems(d.Notes, "Names that may change"); len(got) != 1 {
 		t.Errorf("names that may change: %q", got)

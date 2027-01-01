@@ -152,8 +152,8 @@ func (b *profile) files(p *policy.Policy, include func(policy.Rule) bool) {
 	}
 }
 
-// guards writes the denies that hold in both modes: the floor, the policy
-// files, and the directories that must stay in place.
+// guards writes the denies that hold in both modes: the floor, the control
+// sockets, the policy files, and the directories that must stay in place.
 func (b *profile) guards(p *policy.Policy) {
 	for _, f := range p.Floor {
 		ops := readOps + " " + writeOps
@@ -161,6 +161,9 @@ func (b *profile) guards(p *policy.Policy) {
 			ops = writeOps
 		}
 		b.deny(ops, pathFilters(f.Path))
+	}
+	for _, r := range p.Sockets {
+		b.deny("network-outbound network-bind network-inbound", pathFilters(r.Path))
 	}
 	for _, r := range p.Protected {
 		b.deny(writeOps, pathFilters(r.Path))

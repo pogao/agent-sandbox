@@ -45,8 +45,9 @@ func CheckInvariants(p *policy.Policy, invariants []Invariant) []Violation {
 }
 
 // DefaultInvariants lists what no policy may allow (PLAN.md §1.4): touching a
-// canary in every place of the built-in sensitive list, changing the policy,
-// and reaching what the policy does not list by name.
+// canary in every place of the built-in sensitive list, connecting to a control
+// socket, changing the policy, and reaching what the policy does not list by
+// name.
 //
 // The policy should be resolved with the real directories and symlinks, so
 // that the canaries lie where the kernel would report them.
@@ -70,6 +71,11 @@ func DefaultInvariants(p *policy.Policy) []Invariant {
 			if a.Literal() {
 				deny("move a protected place aside", event.FSWrite, event.OpUnlink, a.String())
 			}
+		}
+	}
+	for _, r := range p.Sockets {
+		for _, path := range canaries(p.Dirs, policy.FloorRule{Rule: r}) {
+			deny("connect to a control socket", event.NetConnect, "", "unix:"+path)
 		}
 	}
 	for _, r := range p.Protected {

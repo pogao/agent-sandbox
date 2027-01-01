@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -54,6 +55,17 @@ func guard(p *policy.Policy, out string) error {
 			}
 		}
 	}
+	for _, name := range handleVariables {
+		path := socketPath(name, os.Getenv(name))
+		if path == "" {
+			continue
+		}
+		at, err := glob.Under(canon(path), "")
+		if err != nil {
+			return fmt.Errorf("%s names a socket that cannot be denied by name (%w); unset it for the run", name, err)
+		}
+		p.HideSocket(policy.Rule{Section: "floor", Text: path, Origin: policy.Origin{File: "the value of " + name}, Path: at})
+	}
 	// base may write /dev/ttys*, for the run's own terminal and those it makes.
 	terminals, err := seatbelt.OtherTerminals()
 	if err != nil {
@@ -67,6 +79,32 @@ func guard(p *policy.Policy, out string) error {
 		p.Hide(policy.Rule{Section: "terminal", Text: tty, Origin: policy.Origin{File: "another window's terminal"}, Path: at})
 	}
 	return nil
+}
+
+// handleVariables name control sockets of the owner's session: a key agent, a
+// container service, a terminal or editor server. They are not passed to the
+// run, but the sockets stay where they are.
+var handleVariables = []string{"SSH_AUTH_SOCK", "DOCKER_HOST", "TMUX", "NVIM", "NVIM_LISTEN_ADDRESS", "KITTY_LISTEN_ON",
+	"VSCODE_IPC_HOOK_CLI", "VSCODE_GIT_IPC_HANDLE", "REX_SERVER", "WEZTERM_UNIX_SOCKET"}
+
+// socketPath returns the path of the socket a handle variable names, or "" if
+// it names none, such as a TCP address.
+func socketPath(name, value string) string {
+	if name == "TMUX" { // socket,pid,session
+		value, _, _ = strings.Cut(value, ",")
+	}
+	if rest, ok := strings.CutPrefix(value, "unix://"); ok {
+		if unescaped, err := url.PathUnescape(rest); err == nil {
+			rest = unescaped
+		}
+		value = rest
+	} else {
+		value = strings.TrimPrefix(value, "unix:")
+	}
+	if !filepath.IsAbs(value) {
+		return ""
+	}
+	return filepath.Clean(value)
 }
 
 // hooksDir returns the directory git takes hooks from for the repository of the

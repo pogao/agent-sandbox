@@ -96,6 +96,9 @@ type Policy struct {
 	// written with ${realhome}, ${workspace}, or ${tmp} reach into it.
 	HiddenHome *Rule
 	Floor      []FloorRule
+	// Sockets are the control sockets no rule can open: ControlSockets, and
+	// those the owner's environment names.
+	Sockets []Rule
 	// Pinned paths are directories above a denied path. Renaming or deleting
 	// one would move the denied path out from under its rule.
 	Pinned []Rule
@@ -188,6 +191,12 @@ func (rv Resolver) Resolve(d *Document) (*Policy, error) {
 	p.Protected = append(p.Protected, r.links...)
 	var links []Rule
 	p.Floor, links = floor(rv.Dirs, rv.Canon)
+	for _, text := range ControlSockets {
+		for _, pat := range Places(homesOf(rv.Dirs), text) {
+			real, _ := canonPattern(pat, rv.Canon)
+			p.Sockets = append(p.Sockets, Rule{Section: "floor", Text: text, Origin: Origin{File: "built-in list of control sockets"}, Path: real})
+		}
+	}
 	if err := checkWorkspace(rv.Dirs, p.Floor); err != nil {
 		return nil, err
 	}
@@ -253,6 +262,11 @@ func (p *Policy) Protect(r Rule) {
 func (p *Policy) Hide(r Rule) {
 	p.Floor = append(p.Floor, FloorRule{Rule: r})
 	p.Pinned = append(p.Pinned, pin(r)...)
+}
+
+// HideSocket adds a control socket that no rule can open in this run.
+func (p *Policy) HideSocket(r Rule) {
+	p.Sockets = append(p.Sockets, r)
 }
 
 // Grant adds rules that the run works out when it starts, such as the git

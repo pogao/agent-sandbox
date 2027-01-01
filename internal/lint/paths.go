@@ -66,17 +66,29 @@ func stores() []string {
 // tokenFiles exist to hold credentials, but some tasks need them, so they are
 // not on the floor (docs/design.md §7.4).
 var tokenFiles = place{Warning, "credentials", "Pass the one token the task needs with env.pass, or do this step outside the sandbox.",
-	[]string{"~/Library/Keychains/**", "~/.config/gh/**", "~/.npmrc", "~/.pypirc", "~/.cargo/credentials*"}}
+	[]string{"~/.config/gh/**", "~/.npmrc", "~/.pypirc", "~/.cargo/credentials*"}}
 
 // controlSockets act for whoever connects. Entries that start with "/**" are
-// known by name; they count only for a rule that names them.
+// known by name; they count only for a rule that names them. All but the last
+// group are on the floor as well (policy.ControlSockets), so a rule for them
+// never applies; lint still calls it an error, because it says what the
+// author meant.
 var controlSockets = []place{
 	{Error, "a container service, which can mount and change any file of this machine", "Do this step outside the sandbox.",
-		[]string{"/**/docker.sock", "/private/var/run/docker.sock", "~/.docker/run/docker.sock", "/**/podman*.sock"}},
+		[]string{"/**/docker.sock", "/private/var/run/docker.sock", "~/.docker/run/docker.sock", "/**/podman*.sock", "/**/containerd.sock", "~/.colima/**/*.sock", "~/.lima/**/*.sock"}},
 	{Error, "a key agent, which signs in to other machines as you", "Do this step outside the sandbox.",
 		[]string{"/private/tmp/com.apple.launchd.*/Listeners", "/private/var/run/com.apple.launchd.*/Listeners", "/private/tmp/ssh-*/agent.*",
-			"~/.ssh/**", "~/Library/Group Containers/*.com.1password/**", "/**/S.gpg-agent*"}},
-	{Error, "a terminal server, which runs commands outside the sandbox", "Do this step outside the sandbox.", []string{"/private/tmp/tmux-*/**"}},
+			"/private/tmp/ssh-*/**", "/private/var/folders/*/*/T/ssh-*/**",
+			"~/.ssh/**", "~/Library/Group Containers/*.com.1password/**", "~/.1password/**", "/**/S.gpg-agent*",
+			"~/.bitwarden-ssh-agent.sock", "~/Library/Containers/com.bitwarden.desktop/**", "~/Library/Containers/com.maxgoedjen.Secretive.SecretAgent/**"}},
+	{Error, "a terminal server, which runs commands outside the sandbox", "Do this step outside the sandbox.",
+		[]string{"/private/tmp/tmux-*/**", "/private/var/folders/*/*/T/tmux-*/**", "/private/var/folders/*/*/T/zellij-*/**", "~/.local/share/wezterm/**",
+			"~/Library/Application Support/rex/**"}},
+	{Error, "an editor server, which runs commands outside the sandbox", "Do this step outside the sandbox.",
+		[]string{"/private/var/folders/*/*/T/nvim.*/**", "/private/tmp/emacs*/**", "/private/var/folders/*/*/T/emacs*/**",
+			"/private/var/folders/*/*/T/vscode-*.sock", "~/Library/Application Support/Code/*.sock"}},
+	{Error, "a service that acts for this machine: the VPN, an attached phone, or the display", "Do this step outside the sandbox.",
+		[]string{"/private/var/run/tailscaled.socket", "/private/var/run/usbmuxd", "/private/tmp/.X11-unix/**", "/private/tmp/com.apple.launchd.*/*xquartz*"}},
 }
 
 // ownGround reports a grant inside the workspace or ${tmp}, where the agent may

@@ -202,6 +202,11 @@ func (p *Policy) decideNet(e event.Event) Decision {
 	case event.OpProxyLocal:
 		return Decision{Reason: ByDefault, Note: "this name leads to this machine or the local network; list the address itself if that is meant"}
 	}
+	if path, ok := strings.CutPrefix(e.Target, "unix:"); ok {
+		if r, ok := firstPath(p.Sockets, glob.NewPath(path)); ok {
+			return by(ByFloor, r)
+		}
+	}
 	for _, r := range p.NetDeny {
 		if r.Host.Match(e.Target, e.Busy) {
 			return by(ByDeny, r)

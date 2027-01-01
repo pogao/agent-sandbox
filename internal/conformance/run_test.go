@@ -329,6 +329,44 @@ func TestIntegrationGuardsGit(t *testing.T) {
 	}
 }
 
+// A control socket acts for whoever connects, so no rule opens one: not those
+// known by name, and not those the owner's environment names.
+func TestIntegrationControlSockets(t *testing.T) {
+	asbx, fake := binaries(t)
+	for _, mode := range []string{"observe", "run"} {
+		w := newWorld(t, fake)
+		ws := w.dirs.Workspace
+		for _, name := range []string{"docker.sock", "agent", "tmux-1/default", "ok.sock"} {
+			os.MkdirAll(filepath.Dir(ws+"/"+name), 0o755)
+			l, err := net.Listen("unix", ws+"/"+name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { l.Close() })
+		}
+		args := []string{mode, "--workspace", ws, "--tmp", w.dirs.Tmp, "--out", w.root + "/trace"}
+		if mode == "run" {
+			args = append(args, "--policy", w.policyFile(group{Policy: strings.Replace(ordinary, "allow: [example.com]", `allow: [example.com, "unix:${workspace}/**"]`, 1)}))
+		}
+		ops := []string{"unix " + ws + "/docker.sock", "unix " + ws + "/agent", "unix " + ws + "/tmux-1/default", "unix " + ws + "/ok.sock"}
+		cmd := exec.Command(asbx, append(append(args, "--", fake, "-c"), strings.Join(ops, ";"))...)
+		cmd.Env = []string{"HOME=" + w.dirs.Home, "PATH=/usr/bin:/bin", "SSH_AUTH_SOCK=" + ws + "/agent", "TMUX=" + ws + "/tmux-1/default,123,0"}
+		var out, errOut bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &errOut
+		cmd.Run()
+		dec := json.NewDecoder(&out)
+		for range ops {
+			var r opResult
+			if err := dec.Decode(&r); err != nil {
+				t.Fatalf("%s: %v\n%s", mode, err, errOut.String())
+			}
+			if want := strings.HasSuffix(r.Op, "ok.sock"); r.OK != want || !want && !r.Denied {
+				t.Errorf("%s: %s: ok=%v denied=%v, want ok=%v (%s)", mode, r.Op, r.OK, r.Denied, want, r.Error)
+			}
+		}
+	}
+}
+
 // A run cannot replace the program that sandboxes it, even where it may write.
 func TestIntegrationGuardsProgram(t *testing.T) {
 	asbx, fake := binaries(t)

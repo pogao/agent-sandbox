@@ -135,7 +135,8 @@ func TestDecide(t *testing.T) {
 		{event.NetConnect, "localhost:8081", false, ByDefault},
 		{event.NetConnect, "direct:8080", false, ByDefault},
 		{event.NetConnect, "unix:/var/run/thing.sock", true, ByAllow},
-		{event.NetConnect, "unix:/var/run/docker.sock", false, ByDefault},
+		{event.NetConnect, "unix:/var/run/docker.sock", false, ByFloor},
+		{event.NetConnect, "unix:/var/run/mDNSResponder", false, ByDefault},
 		// Exec.
 		{event.ProcExec, "/bin/ls", true, ByAllow},
 		{event.ProcExec, "/usr/bin/osascript", false, ByDeny},

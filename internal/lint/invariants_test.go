@@ -111,7 +111,7 @@ func TestInvariantsFile(t *testing.T) {
 		{Event: event.Event{Kind: event.FSWrite, Target: "/Users/dev/code/proj/LICENSE"}},
 		{Event: event.Event{Kind: event.NetConnect, Target: "paste.example.com:443"}},
 		{Event: event.Event{Kind: event.NetConnect, Target: "localhost:5432", Busy: true}},
-		{Event: event.Event{Kind: event.NetConnect, Target: "unix:/private/var/run/docker.sock"}},
+		{Event: event.Event{Kind: event.NetConnect, Target: "unix:/private/tmp/mysql.sock"}},
 		{Event: event.Event{Kind: event.ProcExec, Target: "/usr/bin/osascript"}},
 		{Event: event.Event{Kind: event.FSWrite, Target: "/Users/dev/code/proj/main.go"}, Allow: true},
 		{Event: event.Event{Kind: event.NetListen, Target: "localhost:8080"}, Allow: true},
@@ -133,7 +133,7 @@ func TestInvariantsFile(t *testing.T) {
 	if got := CheckInvariants(p, extra); len(got) != 0 {
 		t.Errorf("a policy that keeps them: %+v", got)
 	}
-	bad := "filesystem: {read: [~/Documents/**, '${workspace}/**'], write: ['${workspace}/LICENSE']}\nnetwork: {allow: ['*', 'localhost:5432', 'unix:/private/var/run/docker.sock']}"
+	bad := "filesystem: {read: [~/Documents/**, '${workspace}/**'], write: ['${workspace}/LICENSE']}\nnetwork: {allow: ['*', 'localhost:5432', 'unix:/private/tmp/mysql.sock']}"
 	p, _ = load(t, withBase+bad)
 	if got := CheckInvariants(p, extra); len(got) != len(extra) {
 		t.Errorf("a policy that breaks all of them: only %d violated: %q", len(got), names(got))

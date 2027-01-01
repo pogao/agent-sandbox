@@ -112,8 +112,10 @@ func checkPolicy(j Job, d *rundir) error {
 			return fmt.Errorf("the policy sets %s, which could point the agent at a paid provider", v.Name)
 		}
 	}
+	// Also a rule that the floor makes moot: it says what the author meant.
 	for _, sock := range ownerSockets(home) {
-		if policy.Decide(p, event.Event{Kind: event.NetConnect, Target: "unix:" + sock}).Allow {
+		asked := slices.ContainsFunc(p.NetAllow, func(r policy.Rule) bool { return r.Host.Match("unix:"+sock, false) })
+		if asked || policy.Decide(p, event.Event{Kind: event.NetConnect, Target: "unix:" + sock}).Allow {
 			return fmt.Errorf("the policy opens %s, which belongs to the owner", sock)
 		}
 	}

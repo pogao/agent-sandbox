@@ -172,6 +172,7 @@ func TestSuggestLeavesDecisionsAlone(t *testing.T) {
 		connect 5432 | psql | denied
 		host 192.0.2.7:443 | proxy | denied
 		socket /private/var/run/docker.sock | docker | denied
+		socket /private/var/run/mDNSResponder | node | denied
 		mach com.apple.SecurityServer | node | denied
 		mach com.apple.logd | node
 		read ${workspace}/a | node | denied
@@ -182,7 +183,7 @@ func TestSuggestLeavesDecisionsAlone(t *testing.T) {
 		t.Errorf("suggested %q, want %q", got, want)
 	}
 	for title, want := range map[string]int{
-		"Denied by a rule": 2, "On the built-in": 1, "Direct": 1, "Loopback ports": 1, "Addresses": 1, "Unix sockets": 1, "System operations": 1,
+		"Denied by a rule": 2, "On the built-in": 2, "Direct": 1, "Loopback ports": 1, "Addresses": 1, "Unix sockets": 1, "System operations": 1,
 	} {
 		if got := noteItems(adv.Notes, title); len(got) != want {
 			t.Errorf("%s: %q, want %d", title, got, want)

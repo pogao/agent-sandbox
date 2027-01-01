@@ -110,7 +110,8 @@ var checks = []struct {
 	{RunsLater, Warning, write("~/.claude/settings.json"),
 		"filesystem: {write: ['~/.claude/**'], deny: ['~/.claude/settings*.json', '~/.claude/hooks/**', '~/.claude/plugins/**', '~/.claude/skills/**', '~/.claude/commands/**', '~/.claude/agents/**']}"},
 
-	{Credentials, Warning, read("~/Library/Keychains/**"), read("~/Library/Developer/**")},
+	{Credentials, Warning, read("~/.pypirc"), read("~/.pip/**")},
+	{NeverApplies, Info, read("~/Library/Keychains/**"), read("~/Library/Developer/**")},
 	{Credentials, Warning, read("~/.npmrc"), read("~/.npm/**")},
 	{Credentials, Warning, read("~/.config/gh/hosts.yml"), read("~/.config/gh-dash/config.yml")},
 	{Credentials, Warning, read("~/.cargo/**"), read("~/.cargo/registry/**")},
@@ -325,5 +326,19 @@ func TestSharedPlacesAgreeWithPolicy(t *testing.T) {
 	there := slices.Sorted(slices.Values(policy.Shared))
 	if !slices.Equal(here, there) {
 		t.Errorf("lint's shared places differ from policy.Shared:\nlint:   %v\npolicy: %v", here, there)
+	}
+}
+
+// Every control socket on the floor is also named by lint, which says what it
+// is.
+func TestControlSocketsAgreeWithPolicy(t *testing.T) {
+	var here []string
+	for _, p := range controlSockets {
+		here = append(here, p.at...)
+	}
+	for _, s := range policy.ControlSockets {
+		if !slices.Contains(here, s) {
+			t.Errorf("%s is on the floor, but lint does not say what it is", s)
+		}
 	}
 }

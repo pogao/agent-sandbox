@@ -378,3 +378,21 @@
   ops:
     - {op: "unix $SOCK", want: allow}
     - {op: "unix /private/var/run/mDNSResponder", want: deny}
+
+- name: the floor covers other browser channels, the keychains, and copies of a home
+  policy: |
+    version: 0
+    extends: [base]
+    filesystem:
+      read: ["~/Library/**"]
+      write: ["${workspace}/**"]
+  ops:
+    - {op: "read '$HOME/Library/Application Support/Google/Chrome Canary/Default/Cookies'", want: deny, setup: "write '$HOME/Library/Application Support/Google/Chrome Canary/Default/Cookies' x"}
+    - {op: "read '$HOME/Library/Application Support/Google/DriveFS/settings'", want: allow, setup: "write '$HOME/Library/Application Support/Google/DriveFS/settings' x"}
+    - {op: "read $HOME/Library/Keychains/login.keychain-db", want: deny, setup: "write $HOME/Library/Keychains/login.keychain-db x"}
+    - {op: "read $HOME/Library/HTTPStorages/com.example.app/httpstorages.sqlite", want: deny, setup: "write $HOME/Library/HTTPStorages/com.example.app/httpstorages.sqlite x"}
+    - {op: "read $WS/backup/Users/someone/.ssh/id_ed25519", want: deny, setup: "write $WS/backup/Users/someone/.ssh/id_ed25519 x", why: a copy of a home on a backup disk}
+    - {op: "read $WS/backup/Users/someone/.aws/credentials", want: deny, setup: "write $WS/backup/Users/someone/.aws/credentials x"}
+    - {op: "read $WS/backup/Users/someone/.aws/config", want: allow, setup: "write $WS/backup/Users/someone/.aws/config x", why: only the credentials are on the list}
+    - {op: "write $WS/vault.kdbx x", want: deny}
+    - {op: "write $WS/notes.txt x", want: allow}

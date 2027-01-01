@@ -25,27 +25,80 @@ var (
 		"~/.netrc",
 		"~/.git-credentials",
 		"~/.docker/config.json",
+		// Copies of a home directory, on a backup or another disk, or moved.
+		"/**/.ssh/**",
+		"/**/.aws/credentials",
+		"/**/.gnupg/private-keys-v1.d/**",
+		"/**/.kube/config",
+		"/**/.netrc",
+		"/**/.git-credentials",
+		"/**/.docker/config.json",
+		"~/Library/Keychains/**",
+		// Backups of phones.
+		"~/Library/Application Support/MobileSync/**",
+		// Database passwords.
+		"~/.pgpass",
+		"~/.my.cnf",
+		"~/.mylogin.cnf",
+		// Tokens and keys of cloud and hosting tools.
+		"~/.vault-token",
+		"~/.terraform.d/credentials.tfrc.json",
+		"~/.config/doctl/**",
+		"~/Library/Application Support/doctl/**",
+		"~/.oci/**",
+		"~/.fly/**",
+		"~/.pulumi/credentials.json",
+		"~/.config/sops/age/**",
+		"~/Library/Application Support/sops/age/**",
+		"~/.config/rclone/**",
+		// Keys of local certificate authorities, which every browser trusts.
+		"~/Library/Application Support/mkcert/**",
+		"~/.mitmproxy/**",
 		// Password managers.
 		"~/.password-store/**",
 		"~/.config/op/**",
 		"~/Library/Application Support/1Password/**",
 		"~/Library/Application Support/Bitwarden/**",
+		"~/Library/Containers/com.bitwarden.desktop/**",
 		"~/Library/Group Containers/*.com.1password/**",
-		// Browser profiles.
-		"~/Library/Application Support/Google/Chrome/**",
+		"~/Library/Group Containers/*.com.agilebits/**", // 1Password 7
+		"/**/*.kdbx",
+		// Browser profiles, and the cookies and web storage of other apps.
+		"~/Library/Application Support/Google/Chrome*/**", // also Beta, Canary, Dev
+		"~/Library/Application Support/Chromium/**",
 		"~/Library/Application Support/Firefox/**",
 		"~/Library/Application Support/BraveSoftware/**",
-		"~/Library/Application Support/Microsoft Edge/**",
+		"~/Library/Application Support/Microsoft Edge*/**",
 		"~/Library/Application Support/Arc/**",
+		"~/Library/Application Support/Vivaldi/**",
+		"~/Library/Application Support/com.operasoftware.Opera*/**",
 		"~/Library/Safari/**",
+		"~/Library/Containers/com.apple.Safari/**",
 		"~/Library/Cookies/**",
-		// Shell history.
+		"~/Library/HTTPStorages/**",
+		"~/Library/WebKit/**",
+		// Wallets.
+		"~/.electrum/**",
+		"~/Library/Application Support/Bitcoin/**",
+		"~/Library/Application Support/Exodus/**",
+		"~/Library/Application Support/Ledger Live/**",
+		"~/Library/Ethereum/**",
+		"~/.config/solana/**",
+		// Shell and tool history.
 		"~/.bash_history",
+		"~/.bash_sessions/**",
 		"~/.zsh_history",
 		"~/.zsh_sessions/**",
+		"~/.local/share/fish/fish_history*",
+		"~/.local/share/atuin/**",
 		"~/.python_history",
 		"~/.node_repl_history",
-		"~/.local/share/fish/fish_history*",
+		"~/.irb_history",
+		"~/.psql_history",
+		"~/.mysql_history",
+		"~/.sqlite_history",
+		"~/.lesshst",
+		"~/.viminfo",
 		"/**/.env",
 		"/**/.env.local", // what git leaves out by convention; .env.production is often committed
 		"/**/.env.*.local",
@@ -73,6 +126,45 @@ var (
 		"/**/.git/modules/*",
 	}
 )
+
+// ControlSockets act for whoever connects to them: a container service, which
+// can mount any file of this machine; a key agent, which signs in to other
+// machines as the owner; a terminal or editor server, which runs commands
+// outside the sandbox. No policy can connect to them, in either mode. Entries
+// starting with "/**" are known by name. A run also adds the sockets that the
+// owner's environment names, such as SSH_AUTH_SOCK.
+var ControlSockets = []string{
+	// Container services, and the virtual machines they run in.
+	"/**/docker.sock",
+	"/**/podman*.sock",
+	"/**/containerd.sock",
+	"~/.colima/**/*.sock",
+	"~/.lima/**/*.sock",
+	// Key agents.
+	"/private/tmp/com.apple.launchd.*/Listeners",
+	"/private/var/run/com.apple.launchd.*/Listeners",
+	"/private/tmp/ssh-*/**",
+	"/private/var/folders/*/*/T/ssh-*/**",
+	"~/.ssh/**", // also ssh's shared connections
+	"/**/S.gpg-agent*",
+	"~/.1password/**",
+	"~/Library/Group Containers/*.com.1password/**",
+	"~/.bitwarden-ssh-agent.sock",
+	"~/Library/Containers/com.bitwarden.desktop/**",
+	"~/Library/Containers/com.maxgoedjen.Secretive.SecretAgent/**",
+	// Terminal servers.
+	"/private/tmp/tmux-*/**",
+	"/private/var/folders/*/*/T/tmux-*/**",
+	"/private/var/folders/*/*/T/zellij-*/**",
+	"~/.local/share/wezterm/**",
+	"~/Library/Application Support/rex/**",
+	// Editor servers.
+	"/private/var/folders/*/*/T/nvim.*/**",
+	"/private/tmp/emacs*/**",
+	"/private/var/folders/*/*/T/emacs*/**",
+	"/private/var/folders/*/*/T/vscode-*.sock",
+	"~/Library/Application Support/Code/*.sock",
+}
 
 // PackageStores hold what package managers downloaded. The managers trust it
 // from then on, so what a run writes there may be built into other projects,
