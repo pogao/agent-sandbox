@@ -284,16 +284,16 @@ ecosystem, `H` its host.
 |--------|---------|---------|
 | go | `GOPROXY=B`, with no `,direct` | Through pkgwarden, in the sandbox |
 | npm | `npm_config_registry=B` | Through pkgwarden, in the sandbox |
-| pnpm | `npm_config_registry=B` | Not run: pnpm's documents do not say whether it reads the variable |
+| pnpm | `pnpm_config_registry=B`, and `npm_config_registry=B` as for npm. pnpm 12 ignores `npm_config_registry` | pnpm 12.31, through pkgwarden, in the sandbox. Older pnpm not run |
 | Yarn 1 | `YARN_REGISTRY=B`; it ignores `npm_config_registry` | Through pkgwarden, in the sandbox |
-| Yarn 2 and later | `YARN_NPM_REGISTRY_SERVER=B`, and for `http` `YARN_UNSAFE_HTTP_WHITELIST=H` | Not run. Yarn's documents say a list cannot be set through the environment, so an `http` proxy may need `unsafeHttpWhitelist` in `.yarnrc.yml` |
-| bun | `BUN_CONFIG_REGISTRY=B` | Not run; from bun's documents |
+| Yarn 2 and later | `YARN_NPM_REGISTRY_SERVER=B`, and for `http` `YARN_UNSAFE_HTTP_WHITELIST=H`. For a proxy that is not on loopback, also `YARN_HTTP_PROXY` and `YARN_HTTPS_PROXY`, set to the run's own proxy, because Yarn ignores `HTTPS_PROXY` | Yarn 4.19, a release of the project's own, through pkgwarden on loopback, in the sandbox. Yarn reads the list from the environment, and without it refuses the proxy over `http`. With the run's proxy in `YARN_HTTPS_PROXY`, Yarn went through it to the same pkgwarden. Yarn 2 and 3 not run |
+| bun | `BUN_CONFIG_REGISTRY=B` | bun 1.4.5, through pkgwarden, in the sandbox |
 | pip | `PIP_INDEX_URL=B`, and `PIP_TRUSTED_HOST=H:PORT` for `http` to a host that is not loopback | Through pkgwarden, in the sandbox |
 | uv | `UV_DEFAULT_INDEX=B` | Through pkgwarden, outside the sandbox. uv does not run in the sandbox: its cache needs a file named `.git`, which the sensitive list refuses |
 | Poetry | none: its sources are part of the project | From Poetry's documents |
 | Bundler | `BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/=B` | Through pkgwarden, in the sandbox |
 | gem | `GEMRC`, naming a file that `asbx` writes afresh into `${tmp}` with `B/` as the only source | Through pkgwarden, in the sandbox |
-| cargo | source replacement in `$CARGO_HOME/config.toml`; no variable exists for it | Not run; from Cargo's documents |
+| cargo | source replacement in `$CARGO_HOME/config.toml`, with `sparse+B`; no variable exists for it | cargo 1.101, through pkgwarden, in the sandbox, with a throwaway home |
 
 With a throwaway home, `asbx` writes `~/.cargo/config.toml` there, unless `CARGO_HOME` lies
 elsewhere or `home.copy_in` brought that file. With the real home it writes nothing, and the line at
@@ -312,6 +312,22 @@ into a file it did not create: a run may have written to `${tmp}` before, when `
 When it cannot, the line at the start says that gem or cargo is not set up and why, and `GEMRC` is
 left out. The built-in default does not let the run read `~/.cargo`, so cargo is not set up there;
 `--overlay` with `filesystem: {read: ["~/.cargo/config.toml"]}` sets it up.
+
+The settings point the clients at the proxy. What a client keeps on disk is the policy's business,
+and `eval/package-proxy.sh` needed these, with a throwaway home:
+
+- cargo keeps what it downloads, and its locks, in `CARGO_HOME`, which has to lie in the throwaway
+  home for `asbx` to write its file there. The policy reads `~/.cargo/config.toml` and writes
+  `~/.cargo/registry/**`, which is on the guarded list and has to be named, `~/.cargo/.package-cache*`,
+  and `~/.cargo/.global-cache*`.
+- pnpm 12 takes a lock in `/tmp/pnpm-store-operation-locks-UID`, outside `${tmp}`, unless
+  `XDG_RUNTIME_DIR` names another place: `env: {set: {XDG_RUNTIME_DIR: ${tmp}}}`. Its store then
+  goes into `node_modules/.pnpm-store`.
+- Yarn 2 and later keep a global folder, with the cache in it, in `~/.local/share/yarn`:
+  `YARN_GLOBAL_FOLDER: ${tmp}/yarn-global`. They refuse to start with a `YARN_` variable they do
+  not know, such as Yarn 1's `YARN_DISABLE_SELF_UPDATE_CHECK` in `env.set`. `YARN_REGISTRY`, which
+  `asbx` sets for Yarn 1, is one they ignore.
+- bun needs nothing more: it keeps its cache in `node_modules/.cache` when the home cannot be written.
 
 A client with no setting fails closed: it asks the public registry and is refused. At the start of
 a run, `asbx` names the proxy and the ecosystems it serves, and connects to each proxy host once,
@@ -520,5 +536,5 @@ not open them without anybody deciding.
 | With `packages.proxy`, `sum.golang.org` is reached directly when the policy allows it | Low | It serves no packages, and `go` needs it |
 | A package proxy that needs a token is not supported | Not a hole | The token would have to be in the run's environment |
 | Whatever else a package proxy serves is reachable: for pkgwarden, `/metrics` and `/api/v1/check` | Low | The rule is for a host and a port |
-| Poetry, and cargo with the real home, are not set up for a package proxy | Not a hole | They fail closed |
+| Poetry, cargo with the real home, and cargo when the policy does not let the run read `~/.cargo/config.toml` (as under the built-in default) are not set up for a package proxy | Not a hole | They fail closed |
 | `asbx policy check` and `suggest` read the policy file, not `--package-proxy` | Low | Put `packages.proxy` in the file to keep them in step with the run |
