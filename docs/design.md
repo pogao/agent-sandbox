@@ -114,7 +114,19 @@ env:
 home:
   mode: real             # real | throwaway (§5.1, rule 14)
   copy_in: []            # with throwaway: files copied in from the real home before the run
+
+packages:                # dependencies only through a package proxy (added with pkgwarden in mind)
+  proxy: http://127.0.0.1:8080   # allows its host and port, to connect only
+  registries: {}                 # one URL per ecosystem: npm, pypi, rubygems, go, cargo
 ```
+
+`packages` adds rules of its own when the policy is resolved, so `Decide`, the Seatbelt profile,
+and the proxy see them like any other: an allow, to connect only, for the host and port of each
+URL, and a deny on every port for the public registries of the five ecosystems
+(`docs/policy-reference.md`). Deny beats allow, so a preset that lists a registry no longer opens
+it. The client settings that `asbx` adds to the environment are a convenience; a client left alone
+asks its public registry and is refused. The option's value comes from the policy files and from
+`--package-proxy` on the command line, never from the workspace (§5.1, rule 13).
 
 The example shows the language for the eventual product. It is not a policy to run during
 development, where §12.1 applies and no paid provider key is ever passed to an agent.
@@ -293,7 +305,7 @@ Makefile                    `check` and `integration` gates (§9.3)
 
 ```
 asbx observe [--workspace DIR] [--allow-write PATH...] [--out DIR] [--anonymous] -- <command...>
-asbx run [--policy FILE] [--overlay FILE...] [--workspace DIR] [--out DIR] [--report-allows] -- <command...>
+asbx run [--policy FILE] [--overlay FILE...] [--package-proxy URL] [--workspace DIR] [--out DIR] [--report-allows] -- <command...>
                                                                     # without --policy: the preset default, and presets picked from the command
 
 asbx policy check    --policy FILE [--invariants FILE] <trace...>   # offline; non-zero exit on a would-deny
@@ -301,7 +313,7 @@ asbx policy usage    --policy FILE <trace...>                       # which rule
 asbx policy explain  --policy FILE <kind> <target>                  # which rule decides, and why
 asbx policy show     --policy FILE --resolved                       # merged policy with rule origins
 asbx policy compile  --policy FILE                                  # print the Seatbelt profile
-asbx policy generate [--extends PRESET...] <trace...>               # draft policy + review notes; picks fitting presets
+asbx policy generate [--extends PRESET...] [--package-proxy URL] <trace...>   # draft policy + review notes; picks fitting presets
 asbx policy suggest  --policy FILE <trace...>                       # additions for recorded denials
 asbx policy lint     [--overlay FILE] FILE                          # a policy, or a policy with a one-run grant
 asbx policy describe --policy FILE                                  # the policy in plain words, for an agent to read
