@@ -1,6 +1,7 @@
 package lint
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -67,6 +68,9 @@ var checks = []struct {
 	{AnyHost, Error, connect("*"), connect("example.com")},
 	{AnyHost, Error, connect("*:8443"), connect("example.com:8443")},
 	{AnyHost, Error, connect("*.com"), connect("*.example.com")},
+	{AnyHost, Error, connect("*.github.io"), connect("*.pages.example.com")},
+	{AnyHost, Error, connect("*.amazonaws.com"), connect("bucket.s3.amazonaws.com")},
+	{AnyHost, Error, connect("*.co.uk"), connect("*.example.co.uk")},
 	{WildcardHost, Warning, connect("*.example.com"), connect("www.example.com")},
 	{Address, Warning, connect("192.0.2.7"), connect("localhost:8080")},
 	{Address, Warning, connect("10.0.0.5:8443"), connect("localhost:*")},
@@ -77,6 +81,8 @@ var checks = []struct {
 	{ControlSocket, Error, connect("unix:/private/tmp/com.apple.launchd.*/Listeners"), connect("unix:/private/tmp/mytool.*/socket")},
 	{ControlSocket, Error, connect("unix:/tmp/**"), connect("unix:${tmp}/**")},
 	{ControlSocket, Error, connect("unix:/tmp/tmux-501/default"), connect("unix:${workspace}/dev.sock")},
+	{ControlSocket, Error, connect("localhost:9222"), connect("localhost:9223")},
+	{ControlSocket, Error, connect("localhost:2375"), connect("localhost:2376")},
 
 	{BroadPath, Error, read("/**"), read("/")},
 	{BroadPath, Error, read("/Users/**"), read("/Users")},
@@ -126,6 +132,9 @@ var checks = []struct {
 	{SecretEnv, Warning, pass("CLIENT_SECRET_ID"), pass("SECRETARY")},
 	{SecretEnv, Warning, pass("AWS_*"), pass("AWS_REGION")},
 	{SecretEnv, Warning, pass("G*"), pass("GOFLAGS")},
+	{HandleEnv, Warning, pass("SSH_AUTH_SOCK"), pass("SSH_ASKPASS")},
+	{HandleEnv, Warning, pass("VSCODE_*"), pass("VSCODE")},
+	{HandleEnv, Warning, pass("DISPLAY"), pass("DISPLAY_NAME")},
 
 	{MovableDeny, Warning, deny("${workspace}/*/secret"), deny("${workspace}/config/secret")},
 	{MovableDeny, Warning, deny("${workspace}/**/*.pem"), deny("/**/*.pem")},
@@ -134,6 +143,8 @@ var checks = []struct {
 		"filesystem: {read: ['${workspace}/**'], deny: ['${workspace}/*/secret']}"},
 
 	{Platform, Info, mach("com.example.service"), read("/usr/lib/**")},
+	{Platform, Error, mach("com.apple.pasteboard.1"), mach("com.example.service")},
+	{Platform, Error, mach("com.apple.coreservices.appleevents"), mach("com.apple.logd")},
 	{Platform, Warning, mach("com.apple.trustd.agent"), mach("com.example.service")},
 	{Platform, Warning, mach("com.apple.SecurityServer"), read("/usr/lib/**")},
 	{Platform, Warning, raw("(allow iokit-open)"), read("/usr/lib/**")},
@@ -193,7 +204,7 @@ func TestChecks(t *testing.T) {
 			}
 		})
 	}
-	for _, c := range []string{AnyHost, WildcardHost, Address, ControlSocket, BroadPath, RunsLater, Credentials, PersonalData, SecretEnv,
+	for _, c := range []string{AnyHost, WildcardHost, Address, ControlSocket, BroadPath, RunsLater, Credentials, PersonalData, SecretEnv, HandleEnv,
 		MovableDeny, Platform, RealHome, NeverApplies, PartlyBlocked, Redundant} {
 		if !seen[c] {
 			t.Errorf("check %s has no test", c)
@@ -213,6 +224,22 @@ func TestBasePresetIsClean(t *testing.T) {
 	}
 }
 
+// No preset may give up a protection the sandbox exists for (presets/presets.go).
+func TestPresetsHaveNoErrors(t *testing.T) {
+	names, err := fs.Glob(presets.FS, "*/*.yaml")
+	if err != nil || len(names) == 0 {
+		t.Fatal(names, err)
+	}
+	for _, name := range names {
+		text := withBase + "extends: [base, " + strings.TrimSuffix(name, ".yaml") + "]\n"
+		for _, f := range Lint(load(t, strings.Replace(text, "extends: [base]\n", "", 1))) {
+			if f.Severity == Error {
+				t.Errorf("%s: %s %s: %s", name, f.Check, f.Rule, f.Message)
+			}
+		}
+	}
+}
+
 // What a coding agent and its toolchains plainly need is not worth a warning.
 func TestOrdinaryGrantsAreClean(t *testing.T) {
 	reads := []string{
@@ -227,7 +254,7 @@ func TestOrdinaryGrantsAreClean(t *testing.T) {
 	}
 	text := withBase + "filesystem:\n  read: ['" + strings.Join(reads, "', '") + "']\n  write: ['" + strings.Join(writes, "', '") + "']\n" +
 		"network: {allow: [registry.npmjs.org, proxy.golang.org, 'localhost:*', 'localhost:8080']}\n" +
-		"env: {pass: [EDITOR, 'GIT_*', 'NODE_OPTIONS', 'XDG_*', SSH_AUTH_SOCK]}\n"
+		"env: {pass: [EDITOR, 'GIT_*', 'NODE_OPTIONS', 'XDG_*']}\n"
 	for _, f := range Lint(load(t, text)) {
 		if f.Severity > Info {
 			t.Errorf("%s %s %s: %s", f.Severity, f.Check, f.Rule, f.Message)

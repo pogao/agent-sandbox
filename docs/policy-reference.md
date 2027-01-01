@@ -169,6 +169,10 @@ All traffic to other machines goes through a proxy that `asbx` starts. A program
 `HTTPS_PROXY` cannot reach them, whatever the policy says. A name that resolves to this machine or
 a network this machine is on is refused, unless the policy lists the address itself.
 
+`policy lint` calls these an error: `*` in front of a domain under which anybody can get a name,
+such as `*.github.io`, `*.vercel.app`, `*.amazonaws.com`, or `*.co.uk`; `localhost:2375`, the Docker
+API; and `localhost:9222`, a browser's debugging port. Each acts for whoever reaches it.
+
 ### `exec.default`, `exec.allow`, `exec.deny`
 
 Which programs may start. `default` is `allow` or `deny`, and must be set here or in a preset.
@@ -198,6 +202,11 @@ env:
 
 A tool with a cache needs both the variable and a rule, here `filesystem.write: ["${state}/pip/**"]`.
 
+`policy lint` warns about variables that point at a service outside the sandbox: `SSH_AUTH_SOCK`,
+`DOCKER_HOST`, `KUBECONFIG`, `TMUX`, `NVIM`, `KITTY_LISTEN_ON`, `VSCODE_IPC_HOOK_CLI`, `DISPLAY`, and
+the like. Most of the services are never connected to, whatever the policy says, so passing one only
+tells the agent where the service is.
+
 `asbx` adds the proxy variables, `NODE_USE_ENV_PROXY`, `TMPDIR`, and `TMPPREFIX` by itself. The last one
 is where zsh keeps here-documents.
 
@@ -217,6 +226,10 @@ home:
 
 An escape hatch for needs the other keys cannot express. `mach_lookup` names system services, and
 `not_needed` those that programs ask for and do without.
+`policy lint` calls a service an error if it leads out of the sandbox or to what the sandbox keeps
+from the agent: the clipboard, Spotlight, starting apps, Apple events, the window server, the
+keyboard and mouse, screen recording, privacy prompts, the preferences daemon, password prompts, the
+directory of accounts, the camera, the microphone, location, and sharing.
 `raw_sbpl` is text for the Seatbelt profile. It may not mention files, network, or exec, which have
 their own keys, nor `signal`, `lsopen`, `appleevent-send`, or `job-creation`, which lead out of the
 sandbox.
