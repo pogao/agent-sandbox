@@ -175,7 +175,21 @@ var checks = []struct {
 	{Redundant, Info, "exec: {allow: [/bin/ls]}", "exec: {default: deny, allow: [/bin/ls]}"},
 	// The narrow rule is the one to keep.
 	{Redundant, Info, "filesystem: {read: [~/a/b/**, ~/a/**]}", "filesystem: {read: [~/a/b/**, ~/**]}"},
+
+	// docs/package-proxy-plan.md
+	{ControlSocket, Error, proxy("http://127.0.0.1:2375"), proxy("http://127.0.0.1:2376")},
+	{ControlSocket, Error, "packages: {registries: {npm: 'http://localhost:9222/'}}", proxy("http://localhost:9223")},
+	{PlainHTTP, Warning, proxy("http://10.0.0.5:8080"), proxy("http://127.0.0.1:8080")},
+	{PlainHTTP, Warning, "packages: {registries: {pypi: 'http://pkgs.example.com/simple/'}}", proxy("https://pkgs.example.com")},
+	{CodeHost, Warning, connect("github.com") + "\n" + proxy("http://127.0.0.1:8080"), connect("github.com")},
+	{CodeHost, Warning, connect("*.githubusercontent.com") + "\n" + proxy("http://127.0.0.1:8080"), connect("api.github.com") + "\n" + proxy("http://127.0.0.1:8080")},
+	{CodeHost, Warning, connect("gitlab.com:443") + "\n" + proxy("http://127.0.0.1:8080"), connect("gitlab.com:22") + "\n" + proxy("http://127.0.0.1:8080")},
+	{ClientEnv, Warning, "env: {set: {GOPROXY: 'https://proxy.golang.org,direct'}}\n" + proxy("http://127.0.0.1:8080"), "env: {set: {GOPROXY: 'http://127.0.0.1:8080/go'}}\n" + proxy("http://127.0.0.1:8080")},
+	{ClientEnv, Warning, "env: {set: {GEMRC: /tmp/gemrc}}\n" + proxy("http://127.0.0.1:8080"), "env: {set: {GEMRC: /tmp/gemrc}}"},
+	{ClientEnv, Warning, "env: {set: {PIP_TRUSTED_HOST: pypi.org}}\n" + proxy("http://127.0.0.1:8080"), "env: {set: {GOFLAGS: -mod=mod}}\n" + proxy("http://127.0.0.1:8080")},
 }
+
+func proxy(url string) string { return "packages: {proxy: '" + url + "'}" }
 
 func TestChecks(t *testing.T) {
 	seen := map[string]bool{}
@@ -207,7 +221,7 @@ func TestChecks(t *testing.T) {
 		})
 	}
 	for _, c := range []string{AnyHost, WildcardHost, Address, ControlSocket, BroadPath, RunsLater, Credentials, PersonalData, SecretEnv, HandleEnv,
-		MovableDeny, Platform, RealHome, NeverApplies, PartlyBlocked, Redundant} {
+		MovableDeny, Platform, RealHome, NeverApplies, PartlyBlocked, Redundant, PlainHTTP, CodeHost, ClientEnv} {
 		if !seen[c] {
 			t.Errorf("check %s has no test", c)
 		}

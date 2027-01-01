@@ -256,3 +256,46 @@ func TestPackageEndLine(t *testing.T) {
 		t.Errorf("a registry line without a package proxy:\n%s", got)
 	}
 }
+
+// docs/package-proxy-plan.md, unit 5: generate and suggest propose no rule for
+// a registry that the option closes, and name the proxy instead.
+func TestPackageProxyGenerateAndSuggest(t *testing.T) {
+	s := newSandbox(t)
+	trace := &event.Trace{Header: event.Header{Mode: "enforce", Executable: "/usr/bin/curl", Workspace: s.dirs.Workspace, Home: s.dirs.Home, RealHome: s.dirs.RealHome, Tmp: s.dirs.Tmp, ExitCode: 1}}
+	for _, r := range []event.Record{
+		{RawOp: event.OpProxyConnect, Arg: "registry.npmjs.org:443", Verdict: event.Deny, Count: 1, Proc: "proxy"},
+		{RawOp: event.OpProxyConnect, Arg: "pypi.org:443", Verdict: event.Allow, Count: 1, Proc: "proxy"},
+		{RawOp: event.OpProxyConnect, Arg: "api.example.com:443", Verdict: event.Allow, Count: 1, Proc: "proxy"},
+	} {
+		trace.Records = append(trace.Records, r)
+	}
+	file := s.dirs.Tmp + "/trace.jsonl"
+	s.must(trace.WriteFile(file))
+
+	out := s.dirs.Tmp + "/draft"
+	if text, code := output(t, policyGenerate, "--extends", "base", "--package-proxy", "http://127.0.0.1:8080", "--out", out, file); code != 0 {
+		t.Fatalf("exit %d: %s", code, text)
+	}
+	draft, _ := os.ReadFile(out + "/policy.yaml")
+	review, _ := os.ReadFile(out + "/review.md")
+	if !strings.Contains(string(draft), "packages:\n  proxy: 'http://127.0.0.1:8080'\n") || !strings.Contains(string(draft), "api.example.com") ||
+		strings.Contains(string(draft), "npmjs") || strings.Contains(string(draft), "pypi.org") {
+		t.Errorf("draft:\n%s", draft)
+	}
+	for _, want := range []string{"## Public registries that the package proxy closes", "registry.npmjs.org:443 (denied): the public npm registry, closed because packages.proxy is set: npm packages come only through http://127.0.0.1:8080/npm/", "pypi.org:443"} {
+		if !strings.Contains(string(review), want) {
+			t.Errorf("review lacks %q:\n%s", want, review)
+		}
+	}
+	// The draft loads, and lint finds nothing to say about the option.
+	if text, code := output(t, policyLint, out+"/policy.yaml"); code != 0 || strings.Contains(text, "plain-http") {
+		t.Errorf("lint: exit %d\n%s", code, text)
+	}
+
+	policyFile := s.write(s.dirs.Tmp+"/policy.yaml", "version: 0\nextends: [base, toolchain/node]\npackages: {proxy: 'http://127.0.0.1:8080'}\n")
+	// The review goes to standard error; what may be pasted, to standard output.
+	text, _ := output(t, policySuggest, "--policy", policyFile, file)
+	if strings.Contains(text, "npmjs") || strings.Contains(text, "pypi") || !strings.Contains(text, "- api.example.com") {
+		t.Errorf("suggest:\n%s", text)
+	}
+}

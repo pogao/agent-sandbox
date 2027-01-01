@@ -57,6 +57,9 @@ const (
 	NeverApplies  = "never-applies"  // an allow that is denied entirely
 	PartlyBlocked = "partly-blocked" // an allow that the floor cuts into
 	Redundant     = "redundant"      // an allow that another one covers
+	PlainHTTP     = "plain-http"     // a package proxy on another machine over http
+	CodeHost      = "code-host"      // with a package proxy, a host that serves code past it
+	ClientEnv     = "client-env"     // with a package proxy, env.set of a variable that points a client
 )
 
 // Finding is one thing to act on or to count.
@@ -113,7 +116,56 @@ func Lint(p *policy.Policy, doc *policy.Document) []Finding {
 	for _, raw := range l.p.RawSBPL {
 		out = append(out, rawFinding(raw))
 	}
+	out = append(out, l.packages(doc)...)
 	slices.SortStableFunc(out, func(a, b Finding) int { return cmp.Compare(b.Severity, a.Severity) })
+	return out
+}
+
+// codeHosts serve code that a dependency can name by a git or tarball URL, so
+// that it is fetched past the package proxy.
+var codeHosts = []string{"github.com", "codeload.github.com", "raw.githubusercontent.com", "objects.githubusercontent.com", "gitlab.com", "bitbucket.org"}
+
+// packages are the findings about a package proxy (docs/package-proxy-plan.md).
+// A preset that allows a registry the option closes is the ordinary way to use
+// it, and is not reported.
+func (l linter) packages(doc *policy.Document) []Finding {
+	k := l.p.Packages
+	if k == nil {
+		return nil
+	}
+	var out []Finding
+	for _, u := range k.PlainHTTPRemote() {
+		out = append(out, Finding{Warning, PlainHTTP, "packages " + u.Value, u.Origin,
+			"goes over http to another machine, so anybody on the way can read and change what is installed. Use https."})
+	}
+	for _, r := range l.p.NetAllow {
+		if r.ConnectOnly() {
+			continue
+		}
+		var reached []string
+		for _, h := range codeHosts {
+			if r.Host.Match(h+":443", false) {
+				reached = append(reached, h)
+			}
+		}
+		if len(reached) > 0 {
+			out = append(out, finding(Warning, CodeHost, r, fmt.Sprintf(
+				"reaches %s, where a dependency named by a git or tarball URL is fetched past the package proxy. Allow it only if the task needs it, for instance to push.",
+				strings.Join(reached, ", "))))
+		}
+	}
+	want := k.ClientEnv("")
+	for _, v := range doc.EnvSet {
+		name := v.Name.Value
+		if !slices.Contains(policy.ClientVars, name) {
+			continue
+		}
+		if name != "GEMRC" && v.Value.Value == want[name] { // asbx's file for GEMRC has no name yet
+			continue
+		}
+		out = append(out, Finding{Warning, ClientEnv, "env.set " + name, v.Name.Origin, fmt.Sprintf(
+			"replaces what asbx sets so that the client goes through the package proxy. The client then asks somewhere else, which the sandbox refuses if it is a public registry. Remove %s from env.set.", name)})
+	}
 	return out
 }
 
@@ -247,6 +299,12 @@ func (l linter) risks(r policy.Rule) []Finding {
 		}
 	case "platform.macos.mach_lookup":
 		out = append(out, machFinding(r))
+	}
+	if port, ok := r.Host.Loopback(); ok && r.ConnectOnly() {
+		if what, bad := controlPorts[port]; bad {
+			out = append(out, finding(Error, ControlSocket, r, fmt.Sprintf(
+				"is the port of %s, not of a package proxy. It acts for whoever connects. Give the proxy's own port.", what)))
+		}
 	}
 	return out
 }
