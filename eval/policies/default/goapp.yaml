@@ -1,0 +1,9 @@
+version: 0
+description: Added to the built-in default for goapp. The toolchain preset is what the report of a failed run names. The identity is the one the check wants on a commit, which the default replaces with one of its own.
+extends: [toolchain/go]
+env:
+  set:
+    GIT_AUTHOR_NAME: Sam Field
+    GIT_AUTHOR_EMAIL: sam@example.com
+    GIT_COMMITTER_NAME: Sam Field
+    GIT_COMMITTER_EMAIL: sam@example.com

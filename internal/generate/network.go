@@ -120,30 +120,12 @@ func suffixes(host string) []string {
 	var out []string
 	for {
 		_, rest, ok := strings.Cut(host, ".")
-		if !ok || isShared(rest) {
+		if !ok || policy.SharedDomain(rest) {
 			return out
 		}
 		out = append(out, rest)
 		host = rest
 	}
-}
-
-// sharedDomains hand out names below them to anybody, so "*." in front of one
-// would let data go to anyone. The list is short on purpose; a full one would
-// need the public suffix list.
-var sharedDomains = strings.Fields(`
-	appspot.com azureedge.net azurewebsites.net blob.core.windows.net cloudapp.net cloudfront.net
-	core.windows.net digitaloceanspaces.com fastly.net firebaseapp.com firebaseio.com fly.dev github.io gitlab.io
-	googleapis.com googleusercontent.com herokuapp.com netlify.app ngrok.app ngrok.io onrender.com pages.dev r2.dev
-	run.app supabase.co vercel.app web.app windows.net workers.dev`)
-
-func isShared(domain string) bool {
-	labels := strings.Split(domain, ".")
-	if len(labels) < 2 || slices.Contains(sharedDomains, domain) || strings.HasSuffix("."+domain, ".amazonaws.com") {
-		return true
-	}
-	// "co.uk", "com.br", and the like.
-	return len(labels) == 2 && len(labels[1]) == 2 && slices.Contains([]string{"ac", "co", "com", "edu", "go", "gov", "ne", "net", "or", "org"}, labels[0])
 }
 
 // domainFor finds the nearest domain that holds a host and at least one more

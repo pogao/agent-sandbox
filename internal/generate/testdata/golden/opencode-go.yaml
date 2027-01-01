@@ -6,9 +6,11 @@ extends: [base]
 filesystem:
   read:
     - ~/.config/git/ignore  # 2 events in 2 of 2 traces by git
+    - ~/.config/opencode/**  # 6 events in 2 of 2 traces by opencode; 3 entries of it were used
     - ~/.gitconfig  # 2 events in 2 of 2 traces by git
     - "~/Library/Application Support/go/env"  # 2 events in 2 of 2 traces by go
     - "~/Library/Application Support/go/telemetry/mode"  # 2 events in 2 of 2 traces by go
+    - ~/Library/Caches/go-build/README  # 2 events in 2 of 2 traces by go
     - ~/go/pkg/**  # 6 events in 2 of 2 traces by compile, go; a store of downloaded packages
     - /Library/Developer/CommandLineTools/usr/bin/git  # 2 events in 2 of 2 traces by git
     - /Library/Developer/CommandLineTools/usr/share/git-core/gitconfig  # 2 events in 2 of 2 traces by git
@@ -19,11 +21,9 @@ filesystem:
   write:
     - ${workspace}/**  # 14 events (8 writes) in 2 of 2 traces by git, go, opencode; the whole workspace
     - ~/.cache/opencode/**  # 6 events in 2 of 2 traces by opencode; a directory where one program keeps its own data
-    - ~/.config/opencode/**  # 14 events (8 writes) in 2 of 2 traces by opencode; 3 entries of it were used
-    - ~/.local/share/opencode/**  # 20 events (18 writes) in 2 of 2 traces by git, opencode; a directory where one program keeps its own data
+    - ~/.local/share/opencode/**  # 18 events in 2 of 2 traces by git, opencode; a directory where one program keeps its own data
     - ~/.local/state/opencode/**  # 4 events in 2 of 2 traces by opencode; a directory where one program keeps its own data
     - "~/Library/Application Support/go/telemetry/local/go@go1.27.5-go1.27.5-darwin-arm64-*.v1.count"  # 2 events in 2 of 2 traces by go; part of the name looks random
-    - ~/Library/Caches/go-build/**  # 10 events (8 writes) in 2 of 2 traces by compile, go; a directory where one program keeps its own data
 
 network:
   allow:

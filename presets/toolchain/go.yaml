@@ -10,6 +10,9 @@ filesystem:
     - ~/Library/Application Support/go/telemetry/**
 network:
   allow:
+    # The proxy fetches a module it has not seen from the server that the
+    # module path names, so data can leave through it: the accepted limit of
+    # PLAN.md §1.4.
     - proxy.golang.org
     - sum.golang.org
 env:

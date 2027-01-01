@@ -3,6 +3,16 @@
 A policy is one YAML file that says what a command may read, write, run, and reach. Everything it
 does not allow is denied. `asbx run --policy FILE -- COMMAND` enforces it.
 
+Without `--policy`, `asbx run` uses the preset `default` and says so in one line. It gives the
+command a throwaway home with a git identity of its own, lets it write only in the workspace, and
+keeps it from the settings in the workspace that agents act on later, whichever agent runs. To
+that it adds the preset of the agent that the command names, and `toolchain/homebrew` if the
+program lies there. Only the command counts: nothing in the workspace picks a preset, and a
+program in the workspace picks none. The run writes what it chose to `default-policy.yaml` in its
+output directory; copy that file to change it, or add a preset with `--overlay`. The default
+reaches no host beyond its presets. An agent cannot sign in under it yet, because its login stays
+in your real home.
+
 The parser is strict. An unknown key, a wrong type, or a bad pattern is an error that names the line
 and column.
 
@@ -59,14 +69,26 @@ presets. That takes about five failed runs, because a program stops at the first
 1. **What no rule covers is denied.** The only exception is `exec.default`, which you choose.
 2. **Deny beats allow**, whatever the order and whichever file it came from.
 3. **Write includes read.**
-4. **The sensitive list beats everything.** No policy can allow the paths in [the last
-   section](#the-sensitive-list).
-5. **A run cannot change its own policy files or its own trace.**
-6. **File names, sizes and times are visible everywhere.** Only contents are controlled.
-7. **A file rule covers the way there.** The directories that lead to a path of a rule can be listed,
+4. **The sensitive list beats everything.** No policy can allow the paths in [the
+   sensitive list](#the-sensitive-list).
+5. **A wildcard does not open a guarded place.** The places on [the guarded list](#the-guarded-list)
+   open only to a rule that names them, such as `~/.config/gh/**`, and not to `~/.config/**` or
+   `~/**`. This is the one exception to rule 2: an allow that only spans a guarded place is denied
+   there, even though no deny was written.
+6. **A run cannot change its own policy files, its own trace, or the `asbx` program.**
+7. **File names, sizes and times are visible everywhere.** Only contents are controlled.
+8. **A file rule covers the way there.** The directories that lead to a path of a rule can be listed,
    and created if the rule is for writing. That opens nothing else in them: `~/.cache/tool/**` lets a
    run see the names in `~` and make a missing `~/.cache`, and no more. Directories that a wildcard
    stands for are not included.
+9. **The workspace is a project.** `asbx` refuses a workspace that is, or holds, a home directory, a
+   place on the sensitive or the guarded list, or a place that holds the data of many programs or projects, such as
+   `~/Library`, `~/.config`, `~/Documents`, `/Volumes/Disk`, or `/private/tmp`. A project inside one of
+   them is fine.
+10. **A git worktree can commit.** If the workspace is a worktree, and the main checkout lists it as
+   one, the run may read the main checkout's git directory and write its objects, refs, and logs, and
+   its own directory there. The files that say where the repository is, and its settings, stay
+   read-only.
 
 ## Keys
 
@@ -98,11 +120,13 @@ extends: [base, toolchain/go, ./team.yaml]
 ```
 
 `base` holds what every process on macOS needs to start: reading the system (`/usr`, `/bin`,
-`/System`, `/private/etc`, and so on), writing `${tmp}` and the terminal, and the usual variables,
-such as `PATH` and `HOME`. Leave it out only if you know why.
+`/System`, `/private/etc`, and so on) and a few devices such as `/dev/urandom`, writing `${tmp}` and
+the terminal, and the usual variables, such as `PATH` and `HOME`. Leave it out only if you know why.
+The terminals of other windows are denied when a run starts, whatever the policy says.
 
 | Preset | For |
 |--------|-----|
+| `default` | What `asbx run` uses without `--policy`; see the top of this page |
 | `agent/claude`, `agent/opencode` | What the agent itself needs. Add the host of your model provider |
 | `toolchain/homebrew` | Programs that Homebrew installed. Add it if the agent, git, Go, or Node lives below `/opt/homebrew`. The presets for these tools do not include it |
 | `toolchain/git` | Git with your settings |
@@ -156,6 +180,10 @@ All traffic to other machines goes through a proxy that `asbx` starts. A program
 `HTTPS_PROXY` cannot reach them, whatever the policy says. A name that resolves to this machine or
 a network this machine is on is refused, unless the policy lists the address itself.
 
+`policy lint` calls these an error: `*` in front of a domain under which anybody can get a name,
+such as `*.github.io`, `*.vercel.app`, `*.amazonaws.com`, or `*.co.uk`; `localhost:2375`, the Docker
+API; and `localhost:9222`, a browser's debugging port. Each acts for whoever reaches it.
+
 ### `exec.default`, `exec.allow`, `exec.deny`
 
 Which programs may start. `default` is `allow` or `deny`, and must be set here or in a preset.
@@ -185,6 +213,11 @@ env:
 
 A tool with a cache needs both the variable and a rule, here `filesystem.write: ["${state}/pip/**"]`.
 
+`policy lint` warns about variables that point at a service outside the sandbox: `SSH_AUTH_SOCK`,
+`DOCKER_HOST`, `KUBECONFIG`, `TMUX`, `NVIM`, `KITTY_LISTEN_ON`, `VSCODE_IPC_HOOK_CLI`, `DISPLAY`, and
+the like. Most of the services are never connected to, whatever the policy says, so passing one only
+tells the agent where the service is.
+
 `asbx` adds the proxy variables, `NODE_USE_ENV_PROXY`, `TMPDIR`, and `TMPPREFIX` by itself. The last one
 is where zsh keeps here-documents.
 
@@ -204,6 +237,10 @@ home:
 
 An escape hatch for needs the other keys cannot express. `mach_lookup` names system services, and
 `not_needed` those that programs ask for and do without.
+`policy lint` calls a service an error if it leads out of the sandbox or to what the sandbox keeps
+from the agent: the clipboard, Spotlight, starting apps, Apple events, the window server, the
+keyboard and mouse, screen recording, privacy prompts, the preferences daemon, password prompts, the
+directory of accounts, the camera, the microphone, location, and sharing.
 `raw_sbpl` is text for the Seatbelt profile. It may not mention files, network, or exec, which have
 their own keys, nor `signal`, `lsopen`, `appleevent-send`, or `job-creation`, which lead out of the
 sandbox.
@@ -239,8 +276,9 @@ A relative path, an unknown variable, `..`, or a trailing `/` is an error.
 
 Go, npm, and similar tools trust what lies in their stores. A run that may write to `~/go/pkg/mod` can
 change a package that another project builds in later, outside the sandbox. So `toolchain/go` and
-`toolchain/node` move the stores to `${state}`, and `policy lint` warns about a policy that opens the
-real ones. The first run in a workspace downloads its packages again.
+`toolchain/node` move the stores to `${state}`. The real stores are on the guarded list: a rule such
+as `~/go/**` does not make them writable, and `policy lint` warns about a rule that names one. The
+first run in a workspace downloads its packages again.
 
 Private modules that only your own store has can be used without a way to change them:
 
@@ -273,21 +311,93 @@ Seatbelt controls things this language has no word for. Every run gets this fixe
 - control calls on `/dev/null`, `/dev/tty`, `/dev/ttys*`, `/dev/ptmx`, and `/dev/dtracehelper`.
 
 Everything else of that sort is denied. Most programs do without it, and the run reports only a count.
+Three kinds of request Seatbelt allows unless told otherwise, so the baseline denies them by name, in
+both modes: the properties of the hardware registry, which hold the serial number and the platform
+UUID (`ioreg`); NVRAM (`nvram`); and information about processes outside the run, such as their
+names, open files, and sockets (`lsof`, `ps`).
 
 ## The sensitive list
 
 Denied in every mode. No policy, preset, or overlay can allow these.
 
-**Neither read nor written:** `~/.ssh`, `~/.aws`, `~/.config/gcloud`, `~/.azure`, `~/.kube`,
-`~/.gnupg`, `~/.netrc`, `~/.git-credentials`, `~/.docker/config.json`, the data of password managers
-and browsers, shell history, and every file called `.env`, `.env.local`, or `.env.*.local`. Other names,
-such as `.env.production`, are often committed, so they stay readable. Deny them if yours hold secrets.
+**Neither read nor written:**
+
+- keys and tokens: `~/.ssh`, `~/.aws`, `~/.config/gcloud`, `~/.azure`, `~/.kube`, `~/.gnupg`,
+  `~/.netrc`, `~/.git-credentials`, `~/.docker/config.json`, and the keychains in `~/Library/Keychains`;
+- the same files in a copy of a home directory anywhere, such as a backup or another disk: `.ssh`,
+  `.aws/credentials`, `.gnupg/private-keys-v1.d`, `.kube/config`, `.netrc`, `.git-credentials`, and
+  `.docker/config.json`;
+- database passwords: `~/.pgpass`, `~/.my.cnf`, `~/.mylogin.cnf`;
+- the tokens of cloud and hosting tools: `~/.vault-token`, `~/.terraform.d/credentials.tfrc.json`,
+  `~/.config/doctl` (and its place in `~/Library/Application Support`), `~/.oci`, `~/.fly`,
+  `~/.pulumi/credentials.json`, `~/.config/sops/age` (likewise), and `~/.config/rclone`;
+- the keys of local certificate authorities: mkcert's in `~/Library/Application Support`, and
+  `~/.mitmproxy`;
+- password managers, and KeePass databases anywhere (`*.kdbx`);
+- browser profiles, of every channel, and the cookies and web storage of other apps
+  (`~/Library/Cookies`, `~/Library/HTTPStorages`, `~/Library/WebKit`);
+- phone backups, and wallets: `~/.electrum`, `~/.config/solana`, and those in `~/Library`;
+- shell and tool history, including `~/.local/share/atuin`, `~/.lesshst`, and `~/.viminfo`;
+- every file called `.env`, `.env.local`, or `.env.*.local`. Other names, such as `.env.production`,
+  are often committed, so they stay readable. Deny them if yours hold secrets.
+
+**Never connected to:** the sockets of container services (Docker, including every `docker*.sock` and
+Docker Desktop's sockets in `~/.docker/run` and its container, Podman, containerd, Colima, Lima),
+key agents (the ssh agent, gpg, 1Password, Bitwarden, Secretive), terminal servers (tmux, zellij,
+WezTerm, Rex), and editor servers (Neovim, Emacs, VS Code), and the sockets that the variables
+`SSH_AUTH_SOCK`, `DOCKER_HOST`, `TMUX`, `NVIM`, `KITTY_LISTEN_ON`, `VSCODE_IPC_HOOK_CLI`,
+`VSCODE_GIT_IPC_HANDLE`, `REX_SERVER`, and `WEZTERM_UNIX_SOCKET` name when the run starts. Each of
+them acts for whoever connects.
 
 **Read but never written:** shell startup files, `~/Library/LaunchAgents`, `~/.gitconfig`,
-`~/.config/git/config`, and in every git repository `hooks/` and `config`.
+`~/.config/git/config`, in every git repository `hooks/` and `config`, and the directory that
+`core.hooksPath` names for the workspace's repository, such as `.husky`. If that directory holds the
+workspace, the run does not start.
 
 The last one means that `git init`, `git clone`, `git config`, and `git remote add` fail inside the
 sandbox. Do those steps outside. For the same reason, nothing whose name ends in `.git` can be created, renamed, or deleted.
+
+## The guarded list
+
+Closed to every rule that does not name the place. A rule names a place if everything it covers lies
+at or below that place: `~/.config/gh/**` and `~/.config/gh/hosts.yml` name `~/.config/gh`, while
+`~/.config/**`, `~/**`, and `~/.config/*/hosts.yml` do not. `policy lint` warns about every rule that
+names one. A deny still beats the rule that names the place, and the sensitive list beats both.
+`policy generate` and `policy suggest` never propose a guarded place; they list it in the review notes.
+To open one for a single run, name it in an `--overlay`.
+
+These places are needed now and then, so they are not on the sensitive list. But a wide grant should
+not open them without anybody deciding.
+
+**Neither read nor written unless named:**
+
+- credentials that a task sometimes needs: `~/.config/gh`, `~/.npmrc`, `~/.pypirc`,
+  `~/.cargo/credentials*`, `~/.gem/credentials`, `~/.m2/settings*.xml`, `~/.gradle/gradle.properties`,
+  `~/.docker`, `~/.yarnrc.yml`, and `~/.composer/auth.json`;
+- the logins of agents: `~/.claude/.credentials.json`, `~/.codex/auth.json`,
+  `~/.gemini/oauth_creds.json`, `~/.config/github-copilot`, and `~/.local/share/opencode/auth.json`.
+  The preset of each agent names its own;
+- personal files: `~/Desktop`, `~/Documents`, `~/Downloads`, `~/Movies`, `~/Music`, `~/Pictures`,
+  mail, messages, calendars, iCloud and other cloud drives, the data of sandboxed apps
+  (`~/Library/Containers`, `~/Library/Group Containers`), contacts, call history, usage history,
+  accounts, reminders, photos, HomeKit, Spotlight's index of app data, Slack, Discord, Signal, Zoom,
+  the trash, logs, the saved state of windows, other disks (`/Volumes`), and `/Users/Shared`.
+
+**Read, but not written unless named:** what runs later, outside the sandbox:
+
+- programs on `PATH`: `/opt/homebrew`, `/usr/local`, `~/bin`, `~/.local/bin`, `~/go/bin`, and the
+  like;
+- package stores and build caches, as in [Packages and build caches](#packages-and-build-caches);
+- apps: `/Applications`, `~/Applications`;
+- git settings (`~/.gitconfig*`, `~/.config/git`) and agent settings (`~/.claude.json`, the settings,
+  hooks, plugins, skills, commands, and agents in `~/.claude`, `~/.config/opencode`, the Claude app's
+  `claude_desktop_config.json`, and the like);
+- the startup files of other shells, editors, and tools: `~/.oh-my-zsh`, `~/.vimrc`, `~/.config/nvim`,
+  `~/.emacs.d`, `~/.tmux.conf`, `~/.curlrc`, `~/.cargo/config.toml`, `~/.gradle/init.d`, pip's
+  settings, and Python's user site-packages, whose `.pth` files run whenever Python starts;
+- what macOS and apps load: `~/Library/Preferences`, `~/Library/Scripts`, `~/Library/Services`,
+  `~/Library/QuickLook`, `~/Library/Input Methods`, iTerm2's scripts, VS Code's settings and
+  extensions, Hammerspoon, and Karabiner.
 
 ## Known gaps
 
@@ -298,8 +408,14 @@ sandbox. Do those steps outside. For the same reason, nothing whose name ends in
 | The hooks and config of a git submodule whose name holds a slash (`.git/modules/a/b`) can be replaced by moving its directory away and back, if the submodule was added during the run | Low | Those that exist when the run starts are guarded. Git replaces its own files there in the same way, and the kernel does not say which is a directory |
 | A `.env` that is a symlink to a file with another name can be read, if it lies more than one level below the workspace or was made during the run | Low | The kernel reports the resolved name. A run looks for such links when it starts. Deny the real file |
 | `localhost:*` does not cover ports that were in use when the run started, but does cover a service that starts later | Low | Seatbelt cannot tell whose port it is |
+| A terminal window or tab opened after the run started can be opened by the run, to read what is typed there, a password included, and to write to that window's screen. Pushing keystrokes into it with `TIOCSTI` is refused | Medium | The run may open the terminals it makes itself, and Seatbelt cannot tell whose terminal it is. The terminals that exist when the run starts are denied, except its own. Open the windows you need for other work before a long run starts |
+| A run can ask launchd for the owner's services: their names, programs, and arguments, and the environment variables each is given (`launchctl print gui/UID/LABEL`). A service that gets a token through its environment gives it away | Medium | launchd answers any process that can inspect itself, and a process that cannot inspect itself does not start. Keep tokens out of the `EnvironmentVariables` of launch agents, and out of `launchctl setenv` |
+| A repository nested in the workspace, with a `core.hooksPath` of its own, can get a hook planted there | Low | Only the workspace's own repository is asked when the run starts. Its `.git/hooks` is on the sensitive list like every other |
+| In observe mode a git worktree cannot commit | Not a hole | Observe writes only to the workspace, `${tmp}`, and `--allow-write` |
+| A run can read the host name | Low | Programs read it when they start, through `sysctl` |
 | A port opened under a `localhost` rule may be bound to all interfaces | Low | Seatbelt does not distinguish them. An outside client could open a connection in a test, but no data arrived |
 | `exec.deny` matches a path, not a program | Low | A copy has another path |
 | A refused `access(2)` leaves no trace | Not a hole, but it hides why a program fails | macOS does not log it. A program that checks a file before it opens it, as git does with its settings, just fails. Record the task once with `asbx observe` and give that trace to `suggest` |
+| A directory that holds several projects, such as `~/repos`, is accepted as a workspace, and a run there may write all of them | Medium | Nothing tells a directory of projects from one project. Run from the project itself |
 | A process that starts its own session (`setsid`) keeps running after the run | Low | macOS offers no way to find it again. It stays in the sandbox and has lost the proxy. The same goes for background processes of an interactive run |
 | Data can leave through any host the policy allows | Accepted | See `../PLAN.md` §1.4 |

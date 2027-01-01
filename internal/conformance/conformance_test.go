@@ -203,6 +203,11 @@ func (w *world) events(c opCase) []event.Event {
 	switch words[0] {
 	case "read", "list":
 		return []event.Event{file(event.FSRead, "file-read-data", arg(1))}
+	case "open":
+		if len(words) > 2 && words[2] == "w" {
+			return []event.Event{file(event.FSWrite, "file-write-data", arg(1))}
+		}
+		return []event.Event{file(event.FSRead, "file-read-data", arg(1))}
 	case "stat":
 		return []event.Event{file(event.FSMeta, "file-read-metadata", arg(1))}
 	case "write", "append", "chmod", "touch":

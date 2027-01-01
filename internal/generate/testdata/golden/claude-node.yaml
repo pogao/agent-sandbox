@@ -7,7 +7,6 @@ filesystem:
   read:
     - ~/.config/git/ignore  # 2 events in 2 of 2 traces by git
     - ~/.gitconfig  # 2 events in 2 of 2 traces by git
-    - ~/.npmrc  # 2 events in 2 of 2 traces by node
     - ~/.zshenv  # 2 events in 2 of 2 traces by zsh
     - /Library/Developer/CommandLineTools/usr/bin/git  # 2 events in 2 of 2 traces by git
     - /Library/Developer/CommandLineTools/usr/share/git-core/gitconfig  # 2 events in 2 of 2 traces by git
@@ -15,10 +14,10 @@ filesystem:
     - /private/var/folders/*/*/C/com.apple.dyld  # 2 events in 2 of 2 traces by claude
   write:
     - ${workspace}/**  # 16 events (12 writes) in 2 of 2 traces by claude, git, node; the whole workspace
-    - ~/.claude.json*  # 8 events in 2 of 2 traces by claude; the file and the lock, backup, or temporary files beside it
+    - ~/.claude.json.lock  # 2 events in 2 of 2 traces by claude
+    - ~/.claude.json.tmp.*  # 4 events in 2 of 2 traces by claude; part of the name looks random
     - ~/.claude/**  # 20 events (16 writes) in 2 of 2 traces by claude, zsh; 8 entries of it were used
     - ~/.local/state/claude/**  # 2 events in 2 of 2 traces by claude; a directory where one program keeps its own data
-    - ~/.npm/**  # 10 events in 2 of 2 traces by node; a store of downloaded packages
     - ~/Library/Caches/claude-cli-nodejs/**  # 2 events in 2 of 2 traces by claude; a directory where one program keeps its own data
 
 network:

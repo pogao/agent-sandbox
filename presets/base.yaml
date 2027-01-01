@@ -11,7 +11,13 @@ filesystem:
     - /Library/Apple/**
     - /private/etc/**
     - /private/var/db/timezone/**
-    - /dev/**
+    # The devices programs read, and those written below. Not /dev/**, which
+    # holds serial ports and the terminals of other windows.
+    - /dev/zero
+    - /dev/random
+    - /dev/urandom
+    # The C library opens it so as not to start an automount.
+    - /dev/autofs_nowait
     # Read by the system library when any process starts to log.
     - /Library/Preferences/Logging/**
     # Read by the system frameworks in most programs.
@@ -20,9 +26,14 @@ filesystem:
   write:
     - /dev/null
     - /dev/tty
+    # The run's own terminal and those it makes. asbx denies the terminals of
+    # other windows when the run starts.
     - /dev/ttys*
     - /dev/ptmx
     - /dev/dtracehelper
+    # What /dev/stdin, /dev/stdout, and /dev/stderr lead to. Opening one only
+    # copies a descriptor the process already has.
+    - /dev/fd/**
     - ${tmp}/**
     # Apple's diff copies a pipe to this name, whatever TMPDIR says.
     - /private/tmp/diff.*

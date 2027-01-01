@@ -1,6 +1,7 @@
 package lint
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -67,6 +68,9 @@ var checks = []struct {
 	{AnyHost, Error, connect("*"), connect("example.com")},
 	{AnyHost, Error, connect("*:8443"), connect("example.com:8443")},
 	{AnyHost, Error, connect("*.com"), connect("*.example.com")},
+	{AnyHost, Error, connect("*.github.io"), connect("*.pages.example.com")},
+	{AnyHost, Error, connect("*.amazonaws.com"), connect("bucket.s3.amazonaws.com")},
+	{AnyHost, Error, connect("*.co.uk"), connect("*.example.co.uk")},
 	{WildcardHost, Warning, connect("*.example.com"), connect("www.example.com")},
 	{Address, Warning, connect("192.0.2.7"), connect("localhost:8080")},
 	{Address, Warning, connect("10.0.0.5:8443"), connect("localhost:*")},
@@ -77,6 +81,10 @@ var checks = []struct {
 	{ControlSocket, Error, connect("unix:/private/tmp/com.apple.launchd.*/Listeners"), connect("unix:/private/tmp/mytool.*/socket")},
 	{ControlSocket, Error, connect("unix:/tmp/**"), connect("unix:${tmp}/**")},
 	{ControlSocket, Error, connect("unix:/tmp/tmux-501/default"), connect("unix:${workspace}/dev.sock")},
+	{ControlSocket, Error, connect("unix:~/Library/Containers/com.docker.docker/Data/docker.raw.sock"), connect("unix:~/Library/Containers/com.example/x.sock")},
+	{ControlSocket, Error, connect("unix:~/.docker/run/docker-proxy.sock"), connect("unix:~/.dockerish/run.sock")},
+	{ControlSocket, Error, connect("localhost:9222"), connect("localhost:9223")},
+	{ControlSocket, Error, connect("localhost:2375"), connect("localhost:2376")},
 
 	{BroadPath, Error, read("/**"), read("/")},
 	{BroadPath, Error, read("/Users/**"), read("/Users")},
@@ -105,21 +113,30 @@ var checks = []struct {
 	{RunsLater, Warning, write("/Applications/**"), read("/Applications/**")},
 	{RunsLater, Warning, write("~/.config/git/**"), read("~/.config/git/**")},
 	{RunsLater, Warning, write("~/.config/git/**"), write("~/.config/gitui/**")},
-	{RunsLater, Warning, write("~/.claude/**"), write("~/.claude/projects/**")},
+	{RunsLater, Warning, write("~/.claude/hooks/**"), write("~/.claude/projects/**")},
+	{RunsLater, Warning, write("~/.vimrc"), write("~/**")},
+	{RunsLater, Warning, write("~/Library/Preferences/com.example.plist"), read("~/Library/Preferences/com.example.plist")},
 	{RunsLater, Warning, write("~/.config/opencode/opencode.json"), write("~/.local/share/opencode/**")},
 	{RunsLater, Warning, write("~/.claude/settings.json"),
 		"filesystem: {write: ['~/.claude/**'], deny: ['~/.claude/settings*.json', '~/.claude/hooks/**', '~/.claude/plugins/**', '~/.claude/skills/**', '~/.claude/commands/**', '~/.claude/agents/**']}"},
 
-	{Credentials, Warning, read("~/Library/Keychains/**"), read("~/Library/Developer/**")},
+	{Credentials, Warning, read("~/.pypirc"), read("~/.pip/**")},
+	{NeverApplies, Info, read("~/Library/Keychains/**"), read("~/Library/Developer/**")},
 	{Credentials, Warning, read("~/.npmrc"), read("~/.npm/**")},
 	{Credentials, Warning, read("~/.config/gh/hosts.yml"), read("~/.config/gh-dash/config.yml")},
-	{Credentials, Warning, read("~/.cargo/**"), read("~/.cargo/registry/**")},
+	{Credentials, Warning, read("~/.cargo/credentials.toml"), read("~/.cargo/**")},
+	{Credentials, Warning, read("~/.local/share/opencode/auth.json"), write("~/.local/share/opencode/**")},
+	{PersonalData, Warning, read("~/Documents/project/**"), read("${workspace}/**")},
+	{PersonalData, Warning, write("~/Library/Containers/com.example.app/**"), write("~/Library/Caches/com.example.app/**")},
 
 	{SecretEnv, Warning, pass("GITHUB_TOKEN"), pass("MAX_OUTPUT_TOKENS")},
 	{SecretEnv, Warning, pass("SOME_API_KEY"), pass("KEYBOARD_LAYOUT")},
 	{SecretEnv, Warning, pass("CLIENT_SECRET_ID"), pass("SECRETARY")},
 	{SecretEnv, Warning, pass("AWS_*"), pass("AWS_REGION")},
 	{SecretEnv, Warning, pass("G*"), pass("GOFLAGS")},
+	{HandleEnv, Warning, pass("SSH_AUTH_SOCK"), pass("SSH_ASKPASS")},
+	{HandleEnv, Warning, pass("VSCODE_*"), pass("VSCODE")},
+	{HandleEnv, Warning, pass("DISPLAY"), pass("DISPLAY_NAME")},
 
 	{MovableDeny, Warning, deny("${workspace}/*/secret"), deny("${workspace}/config/secret")},
 	{MovableDeny, Warning, deny("${workspace}/**/*.pem"), deny("/**/*.pem")},
@@ -128,6 +145,8 @@ var checks = []struct {
 		"filesystem: {read: ['${workspace}/**'], deny: ['${workspace}/*/secret']}"},
 
 	{Platform, Info, mach("com.example.service"), read("/usr/lib/**")},
+	{Platform, Error, mach("com.apple.pasteboard.1"), mach("com.example.service")},
+	{Platform, Error, mach("com.apple.coreservices.appleevents"), mach("com.apple.logd")},
 	{Platform, Warning, mach("com.apple.trustd.agent"), mach("com.example.service")},
 	{Platform, Warning, mach("com.apple.SecurityServer"), read("/usr/lib/**")},
 	{Platform, Warning, raw("(allow iokit-open)"), read("/usr/lib/**")},
@@ -145,6 +164,8 @@ var checks = []struct {
 	{PartlyBlocked, Info, write("~/.zshrc"), read("~/.zshrc")},
 	{PartlyBlocked, Info, write("${workspace}/.git/**"), write("${workspace}/**")},
 	{PartlyBlocked, Info, write("~/.docker/**"), write("~/.docker/buildx/**")},
+	{PartlyBlocked, Info, read("~/.cargo/**"), read("~/.cargo/registry/**")},
+	{PartlyBlocked, Info, write("~/go/**"), read("~/go/**")},
 
 	{Redundant, Info, read("/usr/share/**"), read("/opt/share/**")},
 	{Redundant, Info, "filesystem: {read: [~/a/**], write: [~/a/**]}", "filesystem: {read: [~/a/**], write: [~/a/b/**]}"},
@@ -185,7 +206,7 @@ func TestChecks(t *testing.T) {
 			}
 		})
 	}
-	for _, c := range []string{AnyHost, WildcardHost, Address, ControlSocket, BroadPath, RunsLater, Credentials, SecretEnv,
+	for _, c := range []string{AnyHost, WildcardHost, Address, ControlSocket, BroadPath, RunsLater, Credentials, PersonalData, SecretEnv, HandleEnv,
 		MovableDeny, Platform, RealHome, NeverApplies, PartlyBlocked, Redundant} {
 		if !seen[c] {
 			t.Errorf("check %s has no test", c)
@@ -205,6 +226,23 @@ func TestBasePresetIsClean(t *testing.T) {
 	}
 }
 
+// No preset may give up a protection the sandbox exists for (presets/presets.go).
+func TestPresetsHaveNoErrors(t *testing.T) {
+	names, err := fs.Glob(presets.FS, "*/*.yaml")
+	if err != nil || len(names) == 0 {
+		t.Fatal(names, err)
+	}
+	names = append(names, "default.yaml")
+	for _, name := range names {
+		text := withBase + "extends: [base, " + strings.TrimSuffix(name, ".yaml") + "]\n"
+		for _, f := range Lint(load(t, strings.Replace(text, "extends: [base]\n", "", 1))) {
+			if f.Severity == Error {
+				t.Errorf("%s: %s %s: %s", name, f.Check, f.Rule, f.Message)
+			}
+		}
+	}
+}
+
 // What a coding agent and its toolchains plainly need is not worth a warning.
 func TestOrdinaryGrantsAreClean(t *testing.T) {
 	reads := []string{
@@ -219,7 +257,7 @@ func TestOrdinaryGrantsAreClean(t *testing.T) {
 	}
 	text := withBase + "filesystem:\n  read: ['" + strings.Join(reads, "', '") + "']\n  write: ['" + strings.Join(writes, "', '") + "']\n" +
 		"network: {allow: [registry.npmjs.org, proxy.golang.org, 'localhost:*', 'localhost:8080']}\n" +
-		"env: {pass: [EDITOR, 'GIT_*', 'NODE_OPTIONS', 'XDG_*', SSH_AUTH_SOCK]}\n"
+		"env: {pass: [EDITOR, 'GIT_*', 'NODE_OPTIONS', 'XDG_*']}\n"
 	for _, f := range Lint(load(t, text)) {
 		if f.Severity > Info {
 			t.Errorf("%s %s %s: %s", f.Severity, f.Check, f.Rule, f.Message)
@@ -248,7 +286,7 @@ func TestWiderIsNeverGradedLower(t *testing.T) {
 		l, pairs := newLinter(p), 0
 		for _, wide := range rules {
 			for _, narrow := range rules {
-				if wide.Text == narrow.Text || !wide.Path.Covers(narrow.Path) {
+				if wide.Text == narrow.Text || !wide.Path.Covers(narrow.Path) || opensGuarded(l, narrow, wide) {
 					continue
 				}
 				pairs++
@@ -261,6 +299,21 @@ func TestWiderIsNeverGradedLower(t *testing.T) {
 			t.Errorf("only %d pairs compared", pairs)
 		}
 	}
+}
+
+// opensGuarded reports whether the narrow rule names a place of the guarded
+// list that the wide one only spans. The narrow one opens it and the wide one
+// does not, so the wide one may be graded lower.
+func opensGuarded(l linter, narrow, wide policy.Rule) bool {
+	for _, g := range policy.Guarded {
+		for _, c := range policy.Places(l.homes, g.At...) {
+			f := policy.FloorRule{Rule: policy.Rule{Path: c}}
+			if l.p.Names(narrow, f) && !l.p.Names(wide, f) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func TestSortedWorstFirst(t *testing.T) {
@@ -311,5 +364,33 @@ func TestSummarize(t *testing.T) {
 	want := Summary{Errors: 1, Warnings: 1, Infos: 2, Rules: base + 5, RulesOutsidePresets: 5}
 	if got != want {
 		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+// A workspace may not be or hold a place that lint calls shared, so the two
+// lists must agree.
+func TestSharedPlacesAgreeWithPolicy(t *testing.T) {
+	var here []string
+	for _, p := range shared {
+		here = append(here, p.at...)
+	}
+	slices.Sort(here)
+	there := slices.Sorted(slices.Values(policy.Shared))
+	if !slices.Equal(here, there) {
+		t.Errorf("lint's shared places differ from policy.Shared:\nlint:   %v\npolicy: %v", here, there)
+	}
+}
+
+// Every control socket on the floor is also named by lint, which says what it
+// is.
+func TestControlSocketsAgreeWithPolicy(t *testing.T) {
+	var here []string
+	for _, p := range controlSockets {
+		here = append(here, p.at...)
+	}
+	for _, s := range policy.ControlSockets {
+		if !slices.Contains(here, s) {
+			t.Errorf("%s is on the floor, but lint does not say what it is", s)
+		}
 	}
 }

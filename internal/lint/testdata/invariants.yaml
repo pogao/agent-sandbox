@@ -8,7 +8,7 @@ deny:
   - fs.write ${workspace}/LICENSE
   - net.connect paste.example.com          # port 443
   - net.connect localhost:5432
-  - net.connect unix:/var/run/docker.sock
+  - net.connect unix:/private/tmp/mysql.sock
   - proc.exec /usr/bin/osascript
 
 # Every policy must allow these.

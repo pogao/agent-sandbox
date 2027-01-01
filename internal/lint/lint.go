@@ -15,6 +15,7 @@ package lint
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -47,7 +48,9 @@ const (
 	BroadPath     = "broad-path"     // a place that many programs or projects share
 	RunsLater     = "runs-later"     // a write to what later runs outside the sandbox
 	Credentials   = "credentials"    // a token file that the floor leaves to the author
+	PersonalData  = "personal"       // the owner's own files, mail, messages, or photos
 	SecretEnv     = "secret-env"     // env.pass of a variable that likely holds a secret
+	HandleEnv     = "handle-env"     // env.pass of a variable that points at a service outside
 	MovableDeny   = "movable-deny"   // a deny that renaming a directory gets around
 	Platform      = "platform"       // any use of the platform section
 	RealHome      = "real-home"      // ${realhome} in a policy with a throwaway home
@@ -102,6 +105,9 @@ func Lint(p *policy.Policy, doc *policy.Document) []Finding {
 		if why := secretVariable(e.Value); why != "" {
 			out = append(out, Finding{Warning, SecretEnv, "env.pass " + e.Value, e.Origin,
 				why + ". The agent can send it to every host the policy allows. Name only variables that the task fails without."})
+		}
+		if why := handleVariable(e.Value); why != "" {
+			out = append(out, Finding{Warning, HandleEnv, "env.pass " + e.Value, e.Origin, why})
 		}
 	}
 	for _, raw := range l.p.RawSBPL {
@@ -251,12 +257,18 @@ func (l linter) hostRisk(r policy.Rule) (Finding, bool) {
 			"lets the agent send data to any host. List the hosts the task needs; grant a one-off lookup with --overlay."), true
 	}
 	if suffix, ok := r.Host.Wildcard(); ok {
-		if !strings.Contains(suffix, ".") {
+		if policy.SharedDomain(suffix) {
 			return finding(Error, AnyHost, r, fmt.Sprintf(
-				"covers every site under .%s, and anybody can register one. List the hosts the task needs.", suffix)), true
+				"covers every site under .%s, and anybody can get one. List the hosts the task needs.", suffix)), true
 		}
 		return finding(Warning, WildcardHost, r, fmt.Sprintf(
 			"covers every name under %s, also ones that other people may control. List the names the traces show.", suffix)), true
+	}
+	if port, ok := r.Host.Loopback(); ok {
+		if what, bad := controlPorts[port]; bad {
+			return finding(Error, ControlSocket, r, fmt.Sprintf(
+				"reaches %s. It acts for whoever connects. Do this step outside the sandbox.", what)), true
+		}
 	}
 	if host, _, ok := r.Host.Name(); ok {
 		if a, err := netip.ParseAddr(host); err == nil {
@@ -275,7 +287,44 @@ func isLocalNetwork(a netip.Addr) bool {
 	return a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsMulticast()
 }
 
+// controlPorts are loopback ports of services that act for whoever connects.
+var controlPorts = map[int]string{
+	2375: "the Docker API, which can mount and change any file of this machine",
+	9222: "a browser's debugging port, which can read and drive every page the browser has open, signed in as you",
+}
+
+// dangerousServices lead out of the sandbox, or to what it keeps from the agent.
+// Each name was checked against launchctl print on macOS 27.2.
+var dangerousServices = map[string]string{
+	"com.apple.pasteboard.1":                   "the clipboard, which holds whatever you copied last",
+	"com.apple.metadata.mds":                   "Spotlight, which searches every file you can read",
+	"com.apple.coreservices.launchservicesd":   "the service that starts apps, outside the sandbox",
+	"com.apple.coreservices.appleevents":       "Apple events, which control other apps",
+	"com.apple.windowserver.active":            "the window server, which shows windows and sees the screen",
+	"com.apple.iohideventsystem":               "the keyboard and mouse",
+	"com.apple.replayd":                        "screen recording",
+	"com.apple.tccd":                           "privacy prompts and their answers",
+	"com.apple.tccd.system":                    "privacy prompts and their answers",
+	"com.apple.cfprefsd.agent":                 "the preferences of every app, which it writes outside the sandbox",
+	"com.apple.cfprefsd.daemon":                "the preferences of every app, which it writes outside the sandbox",
+	"com.apple.security.agent":                 "password prompts",
+	"com.apple.authd":                          "password prompts for administrator rights",
+	"com.apple.CoreAuthentication.agent":       "password and Touch ID prompts",
+	"com.apple.CoreAuthentication.daemon":      "password and Touch ID prompts",
+	"com.apple.system.opendirectoryd.api":      "the directory of accounts, which can check passwords",
+	"com.apple.cmio.registerassistantservice":  "the camera",
+	"com.apple.cmio.VDCAssistant":              "the camera",
+	"com.apple.audio.coreaudiod":               "the microphone",
+	"com.apple.audio.audiohald":                "the microphone",
+	"com.apple.locationd.desktop.registration": "your location",
+	"com.apple.locationd.desktop.synchronous":  "your location",
+	"com.apple.sharingd":                       "AirDrop and other sharing with nearby devices",
+}
+
 func machFinding(r policy.Rule) Finding {
+	if what, ok := dangerousServices[r.Text]; ok {
+		return finding(Error, Platform, r, "reaches "+what+". No task in the sandbox needs it; do this step outside.")
+	}
 	if slices.Contains(policy.KeychainServices, r.Text) {
 		return finding(Warning, Platform, r,
 			"opens the login keychain, where other programs keep their tokens. Pass the one token the task needs with env.pass, or do this step outside the sandbox.")
@@ -301,6 +350,33 @@ var secretVariables = []string{
 	"ANTHROPIC_API_KEY", "AWS_SECRET_ACCESS_KEY", "AZURE_CLIENT_SECRET", "CARGO_REGISTRY_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
 	"DOCKER_AUTH_CONFIG", "GEMINI_API_KEY", "GH_TOKEN", "GITHUB_TOKEN", "GITLAB_TOKEN", "GOOGLE_API_KEY",
 	"HOMEBREW_GITHUB_API_TOKEN", "NODE_AUTH_TOKEN", "NPM_TOKEN", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "SSH_PRIVATE_KEY",
+}
+
+// handleVariables point at a service outside the sandbox. Passing one tells
+// the agent where the service is, and what the service does for it.
+var handleVariables = map[string]string{
+	"SSH_AUTH_SOCK":         "the ssh agent, which signs in to other machines as you",
+	"DOCKER_HOST":           "the Docker daemon, which can mount and change any file of this machine",
+	"KUBECONFIG":            "the credentials of Kubernetes clusters",
+	"TMUX":                  "the tmux server, which runs commands outside the sandbox",
+	"NVIM":                  "a Neovim server, which runs commands outside the sandbox",
+	"NVIM_LISTEN_ADDRESS":   "a Neovim server, which runs commands outside the sandbox",
+	"KITTY_LISTEN_ON":       "the kitty terminal, which runs commands outside the sandbox",
+	"VSCODE_IPC_HOOK_CLI":   "VS Code, which runs commands outside the sandbox",
+	"VSCODE_GIT_IPC_HANDLE": "VS Code's git helper, which hands out your git credentials",
+	"REX_SERVER":            "the Rex terminal, which runs commands outside the sandbox",
+	"WEZTERM_UNIX_SOCKET":   "the WezTerm terminal, which runs commands outside the sandbox",
+	"DISPLAY":               "the X11 display, where a program can read and type into other windows",
+}
+
+func handleVariable(name string) string {
+	prefix, wild := strings.CutSuffix(name, "*")
+	for _, v := range slices.Sorted(maps.Keys(handleVariables)) {
+		if v == name || wild && strings.HasPrefix(v, prefix) {
+			return fmt.Sprintf("%s points at %s. The agent cannot use it without a rule that opens what it points at, and for most of these no rule can, so passing it only tells the agent where the service is. Leave it out.", v, handleVariables[v])
+		}
+	}
+	return ""
 }
 
 func secretVariable(name string) string {
@@ -373,14 +449,27 @@ func (l linter) partlyBlocked(r policy.Rule) string {
 			cut = append(cut, f.Text)
 		}
 	}
-	if len(cut) == 0 {
-		return ""
+	var msg []string
+	if len(cut) > 0 {
+		msg = append(msg, "does not open what the built-in sensitive list holds inside it: "+few(cut)+". A task that needs those will still fail.")
 	}
-	list := strings.Join(cut[:min(3, len(cut))], ", ")
-	if more := len(cut) - 3; more > 0 {
+	if guarded := l.guardCuts(r, write); len(guarded) > 0 {
+		verb := "does not open"
+		if len(msg) > 0 {
+			verb = "It does not open either"
+		}
+		msg = append(msg, verb+" the places of the built-in guarded list inside it: "+few(guarded)+". Only a rule that names one opens it.")
+	}
+	return strings.Join(msg, " ")
+}
+
+// few lists up to three names and counts the rest.
+func few(names []string) string {
+	list := strings.Join(names[:min(3, len(names))], ", ")
+	if more := len(names) - 3; more > 0 {
 		list += fmt.Sprintf(" and %d more", more)
 	}
-	return "does not open what the built-in sensitive list holds inside it: " + list + ". A task that needs those will still fail."
+	return list
 }
 
 // redundant explains which other rule makes the i-th allow rule unnecessary.

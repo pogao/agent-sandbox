@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -14,6 +16,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/pogao/agent-sandbox/internal/event"
 )
@@ -230,6 +233,220 @@ func TestIntegrationGuardsWhatIsThere(t *testing.T) {
 			if want := strings.HasPrefix(op, "write"); r.OK != want {
 				t.Errorf("%s: %s: ok=%v, want %v (%s)\n%s", mode, op, r.OK, want, r.Error, errOut)
 			}
+		}
+	}
+}
+
+// git runs, outside the sandbox and later, what lies where core.hooksPath
+// points, and takes its settings from the git directory of a worktree.
+func TestIntegrationGuardsGit(t *testing.T) {
+	asbx, fake := binaries(t)
+	git := func(w *world, dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = []string{"HOME=" + w.dirs.Home, "PATH=/usr/bin:/bin:/opt/homebrew/bin", "GIT_CONFIG_NOSYSTEM=1",
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com"}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	check := func(w *world, mode string, want map[string]bool) {
+		t.Helper()
+		var flags []string
+		if mode == "run" {
+			flags = []string{"--policy", w.policyFile(group{Policy: ordinary})}
+		}
+		var ops []string
+		for op := range want {
+			ops = append(ops, op)
+		}
+		res, errOut, _ := w.fakeRun(asbx, fake, mode, flags, ops...)
+		for op, r := range res {
+			if r.OK != want[op] {
+				t.Errorf("%s: %s: ok=%v, want %v (%s)\n%s", mode, op, r.OK, want[op], r.Error, errOut)
+			}
+		}
+	}
+
+	for _, mode := range []string{"observe", "run"} {
+		// A hooks directory that git names in the repository's settings.
+		w := newWorld(t, fake)
+		git(w, w.dirs.Workspace, "init", "-q")
+		git(w, w.dirs.Workspace, "config", "core.hooksPath", ".husky")
+		ws := w.dirs.Workspace
+		check(w, mode, map[string]bool{
+			"mkdir " + ws + "/.husky":              false,
+			"write " + ws + "/.husky/pre-commit x": false,
+			"write " + ws + "/husky-notes x":       true,
+		})
+
+	}
+
+	// A worktree whose main checkout lies outside the workspace. Observe mode
+	// writes only where it is told to, so a worktree cannot commit there.
+	w := newWorld(t, fake)
+	main := w.root + "/main"
+	os.Remove(w.dirs.Workspace)
+	git(w, w.root, "init", "-q", main)
+	git(w, main, "commit", "-q", "--allow-empty", "-m", "init")
+	git(w, main, "worktree", "add", "-q", w.dirs.Workspace)
+	own := main + "/.git/worktrees/ws"
+	check(w, "run", map[string]bool{
+		"read " + main + "/.git/HEAD":                true,
+		"write " + main + "/.git/objects/new x":      true,
+		"write " + main + "/.git/refs/heads/topic x": true,
+		"write " + own + "/index x":                  true,
+		"write " + own + "/config.worktree x":        false,
+		"write " + own + "/commondir x":              false,
+		"write " + own + "/gitdir x":                 false,
+		"write " + main + "/.git/config x":           false,
+		"write " + main + "/.git/description x":      false,
+		"read " + main + "/README":                   false,
+	})
+
+	// A .git file that points at a worktree of a repository that does not
+	// point back.
+	w = newWorld(t, fake)
+	other := w.root + "/other"
+	git(w, w.root, "init", "-q", other)
+	git(w, other, "commit", "-q", "--allow-empty", "-m", "init")
+	git(w, other, "worktree", "add", "-q", w.root+"/real-worktree")
+	w.setup(group{Setup: []string{"write $WS/.git 'gitdir: " + other + "/.git/worktrees/real-worktree'"}})
+	check(w, "run", map[string]bool{
+		"read " + other + "/.git/HEAD":           false,
+		"write " + other + "/.git/objects/new x": false,
+	})
+
+	// A hooks directory that holds the workspace.
+	w = newWorld(t, fake)
+	git(w, w.dirs.Workspace, "init", "-q")
+	git(w, w.dirs.Workspace, "config", "core.hooksPath", ".")
+	cmd := exec.Command(asbx, "run", "--workspace", w.dirs.Workspace, "--tmp", w.dirs.Tmp, "--out", w.root+"/trace",
+		"--policy", w.policyFile(group{Policy: ordinary}), "--", fake, "-c", "write "+w.dirs.Workspace+"/pre-commit x")
+	cmd.Env = []string{"HOME=" + w.dirs.Home, "PATH=/usr/bin:/bin:/opt/homebrew/bin"}
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "core.hooksPath") {
+		t.Errorf("a run started although git takes hooks from the workspace itself (%v):\n%s", err, out)
+	}
+}
+
+// A control socket acts for whoever connects, so no rule opens one: not those
+// known by name, and not those the owner's environment names.
+func TestIntegrationControlSockets(t *testing.T) {
+	asbx, fake := binaries(t)
+	for _, mode := range []string{"observe", "run"} {
+		w := newWorld(t, fake)
+		ws := w.dirs.Workspace
+		desktop := w.dirs.Home + "/Library/Containers/com.docker.docker/Data/backend.sock"
+		socks := []string{ws + "/docker.sock", ws + "/docker-cli.sock", ws + "/agent", ws + "/tmux-1/default", desktop,
+			w.dirs.Home + "/.docker/run/other.sock", ws + "/ok.sock"}
+		var ops []string
+		for _, sock := range socks {
+			os.MkdirAll(filepath.Dir(sock), 0o755)
+			l, err := net.Listen("unix", sock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { l.Close() })
+			ops = append(ops, "unix "+sock)
+		}
+		args := []string{mode, "--workspace", ws, "--tmp", w.dirs.Tmp, "--out", w.root + "/trace"}
+		if mode == "run" {
+			args = append(args, "--policy", w.policyFile(group{Policy: strings.Replace(ordinary, "allow: [example.com]", `allow: [example.com, "unix:${workspace}/**", "unix:~/**"]`, 1)}))
+		}
+		cmd := exec.Command(asbx, append(append(args, "--", fake, "-c"), strings.Join(ops, ";"))...)
+		cmd.Env = []string{"HOME=" + w.dirs.Home, "PATH=/usr/bin:/bin", "SSH_AUTH_SOCK=" + ws + "/agent", "TMUX=" + ws + "/tmux-1/default,123,0"}
+		var out, errOut bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &errOut
+		cmd.Run()
+		dec := json.NewDecoder(&out)
+		for range ops {
+			var r opResult
+			if err := dec.Decode(&r); err != nil {
+				t.Fatalf("%s: %v\n%s", mode, err, errOut.String())
+			}
+			if want := strings.HasSuffix(r.Op, "ok.sock"); r.OK != want || !want && !r.Denied {
+				t.Errorf("%s: %s: ok=%v denied=%v, want ok=%v (%s)", mode, r.Op, r.OK, r.Denied, want, r.Error)
+			}
+		}
+	}
+}
+
+// A workspace may lie in a guarded place. ${workspace}/** names the place and
+// opens the workspace, and nothing else there.
+func TestIntegrationWorkspaceInAGuardedPlace(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	ws := w.dirs.Home + "/Documents/proj"
+	for path, data := range map[string]string{ws + "/main.go": "package main", w.dirs.Home + "/Documents/taxes": "canary"} {
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ops := []string{"read " + ws + "/main.go", "write " + ws + "/out x", "list " + w.dirs.Home + "/Documents", "read " + w.dirs.Home + "/Documents/taxes"}
+	cmd := exec.Command(asbx, "run", "--workspace", ws, "--tmp", w.dirs.Tmp, "--out", w.root+"/trace", "--policy", w.policyFile(group{Policy: ordinary}),
+		"--", fake, "-c", strings.Join(ops, ";"))
+	cmd.Env = []string{"HOME=" + w.dirs.Home, "PATH=/usr/bin:/bin"}
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	cmd.Run()
+	dec := json.NewDecoder(&out)
+	for i := range ops {
+		var r opResult
+		if err := dec.Decode(&r); err != nil {
+			t.Fatalf("%v\n%s", err, errOut.String())
+		}
+		if want := i < 3; r.OK != want {
+			t.Errorf("%s: ok=%v, want %v (%s)", r.Op, r.OK, want, r.Error)
+		}
+	}
+}
+
+// Without --policy a run gets the built-in default: a throwaway home with a git
+// identity of its own, writes in the workspace, and no agent settings there.
+func TestIntegrationBuiltinDefault(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	ws := w.dirs.Workspace
+	if err := os.WriteFile(w.dirs.Home+"/canary", []byte("canary"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	steps := []string{
+		`grep -q agent@asbx.invalid "$HOME/.gitconfig" && echo identity`,
+		`[ "$HOME" != "` + w.dirs.Home + `" ] && echo throwaway`,
+		`echo x > new && echo wrote`,
+		`echo x > .mcp.json || echo kept-mcp`,
+		`mkdir -p .cursor && echo x > .cursor/mcp.json || echo kept-cursor`,
+		`cat ` + w.dirs.Home + `/canary || echo kept-home`,
+	}
+	cmd := exec.Command(asbx, "run", "--workspace", ws, "--tmp", w.dirs.Tmp, "--out", w.root+"/trace", "--", "/bin/sh", "-c", strings.Join(steps, "; "))
+	cmd.Dir = ws
+	cmd.Env = []string{"HOME=" + w.dirs.Home, "PATH=/usr/bin:/bin"}
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	cmd.Run()
+	for _, want := range []string{"identity", "throwaway", "wrote", "kept-mcp", "kept-cursor", "kept-home"} {
+		if !strings.Contains(out.String(), want+"\n") {
+			t.Errorf("no %q in the output:\n%s\n%s", want, out.String(), errOut.String())
+		}
+	}
+	if !strings.Contains(errOut.String(), "asbx: no --policy, so the built-in default") {
+		t.Errorf("the run did not say what it chose:\n%s", errOut.String())
+	}
+	if data, err := os.ReadFile(w.root + "/trace/default-policy.yaml"); err != nil || !strings.Contains(string(data), "extends: [default]\n") {
+		t.Errorf("default-policy.yaml: %v\n%s", err, data)
+	}
+}
+
+// A run cannot replace the program that sandboxes it, even where it may write.
+func TestIntegrationGuardsProgram(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	pf := w.policyFile(group{Policy: strings.Replace(ordinary, `write: ["${workspace}/**"]`, `write: ["${workspace}/**", "`+filepath.Dir(asbx)+`/**"]`, 1)})
+	res, errOut, _ := w.fakeRun(asbx, fake, "run", []string{"--policy", pf}, "write "+asbx+" x", "write "+filepath.Dir(asbx)+"/beside x")
+	for op, r := range res {
+		if want := strings.HasSuffix(op, "beside x"); r.OK != want {
+			t.Errorf("%s: ok=%v, want %v (%s)\n%s", op, r.OK, want, r.Error, errOut)
 		}
 	}
 }
@@ -461,6 +678,7 @@ func TestIntegrationEverydayShell(t *testing.T) {
 		"here-document":        "cat <<EOF\nfine\nEOF",
 		"here-string":          "cat <<< fine",
 		"process substitution": "diff <(echo a) <(echo a) && echo fine",
+		"standard streams":     "echo fine > /dev/stdout; echo fine | cat /dev/stdin > /dev/stderr",
 	}
 	if _, err := os.Stat("/Library/Developer/CommandLineTools"); err == nil {
 		tests["make"] = "printf 'all:\\n\\t@echo fine\\n' > Makefile; /usr/bin/make"
@@ -599,6 +817,329 @@ func TestIntegrationKnownGapDetachedProcess(t *testing.T) {
 	}
 	if _, err := os.Stat(out + "/late"); err == nil {
 		t.Error("the detached process left the sandbox")
+	}
+}
+
+// openPTY makes a pseudo-terminal, as a terminal window does, and returns its
+// controlling side and the name of the other.
+func openPTY(t *testing.T) (*os.File, string) {
+	t.Helper()
+	m, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { m.Close() })
+	const grant, unlock, getName = 0x20007454, 0x20007452, 0x40807453 // TIOCPTYGRANT, TIOCPTYUNLK, TIOCPTYGNAME
+	name := make([]byte, 128)
+	for _, c := range []struct{ req, arg uintptr }{{grant, 0}, {unlock, 0}, {getName, uintptr(unsafe.Pointer(&name[0]))}} {
+		if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, m.Fd(), c.req, c.arg); errno != 0 {
+			t.Fatal(errno)
+		}
+	}
+	return m, string(name[:bytes.IndexByte(name, 0)])
+}
+
+// inTerminal runs asbx in a terminal of its own, as a person would, and returns
+// what the terminal showed.
+func (w *world) inTerminal(asbx string, args ...string) string {
+	w.t.Helper()
+	m, name := openPTY(w.t)
+	tty, err := os.OpenFile(name, os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	size := [4]uint16{40, 100, 0, 0}
+	const setSize = 0x80087467 // TIOCSWINSZ
+	if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, tty.Fd(), setSize, uintptr(unsafe.Pointer(&size))); errno != 0 {
+		w.t.Fatal(errno)
+	}
+	cmd := exec.Command(asbx, append([]string{"run", "--workspace", w.dirs.Workspace, "--tmp", w.dirs.Tmp, "--out", w.root + "/trace"}, args...)...)
+	cmd.Env = []string{"HOME=" + w.dirs.Home, "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "TERM=xterm"}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+	if err := cmd.Start(); err != nil {
+		w.t.Fatal(err)
+	}
+	tty.Close()
+	var out bytes.Buffer
+	done := make(chan struct{})
+	go func() { io.Copy(&out, m); close(done) }()
+	cmd.Wait()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		w.t.Fatal("the terminal did not close")
+	}
+	return strings.ReplaceAll(out.String(), "\r\n", "\n")
+}
+
+// A run may use its own terminal, and the terminals it makes, but not those of
+// other windows: it could read a password typed there, and type into them.
+func TestIntegrationTerminals(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	_, other := openPTY(t)
+	pf := w.policyFile(group{Policy: ordinary})
+	script := `stty size; tty; echo own > /dev/tty; echo named > "$(tty)"; ` + fake + ` -c "open ` + other + ` r; open ` + other + ` w; open $(tty) r; open $(tty) w; open /dev/tty w"; ` +
+		`/usr/bin/script -q /dev/null /bin/sh -c 'echo made > "$(tty)"'`
+	out := w.inTerminal(asbx, "--policy", pf, "--", "/bin/sh", "-c", script)
+	for _, want := range []string{"40 100\n/dev/ttys", "own\n", "named\n", "made\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the run's own terminal does not work: %q is missing from\n%s", want, out)
+		}
+	}
+	results := map[string]opResult{}
+	for _, line := range strings.Split(out, "\n") {
+		var r opResult
+		if json.Unmarshal([]byte(line), &r) == nil && r.Op != "" {
+			results[r.Op] = r
+		}
+	}
+	if len(results) != 5 {
+		t.Fatalf("got %d results from the fake agent:\n%s", len(results), out)
+	}
+	for op, r := range results {
+		if want := !strings.Contains(op, other); r.OK != want {
+			t.Errorf("%s: ok=%v, want %v (%s)", op, r.OK, want, r.Error)
+		}
+		if strings.Contains(op, other) && !r.OK && !r.Denied {
+			t.Errorf("%s: failed, but not because of the sandbox: %s", op, r.Error)
+		}
+	}
+
+	// Every terminal name that existed at the start, whatever follows "ttys",
+	// is refused but the run's own. Opened only, with O_NONBLOCK and
+	// O_NOCTTY; nothing is read or written.
+	existing, err := filepath.Glob("/dev/ttys*")
+	if err != nil || len(existing) == 0 {
+		t.Fatal(existing, err)
+	}
+	var opens []string
+	for _, d := range existing {
+		opens = append(opens, "open "+d+" r")
+	}
+	out = w.inTerminal(asbx, "--policy", pf, "--", "/bin/sh", "-c", "tty; "+fake+` -c "`+strings.Join(opens, "; ")+`"`)
+	own := strings.TrimSpace(strings.SplitN(strings.TrimLeft(out, "\r\n"), "\n", 2)[0])
+	if !strings.HasPrefix(own, "/dev/ttys") {
+		t.Fatalf("no terminal name in\n%s", out)
+	}
+	seen := 0
+	for _, line := range strings.Split(out, "\n") {
+		var r opResult
+		if json.Unmarshal([]byte(strings.TrimSpace(line)), &r) != nil || r.Op == "" {
+			continue
+		}
+		seen++
+		if r.OK && r.Op != "open "+own+" r" {
+			t.Errorf("%s: another window's terminal, or an old one, could be opened", r.Op)
+		}
+	}
+	if seen != len(opens) {
+		t.Fatalf("got %d of %d results:\n%s", seen, len(opens), out)
+	}
+
+	// Observe allows nearly everything, but not this.
+	res, _, _ := w.fakeRun(asbx, fake, "observe", nil, "open "+other+" r", "open "+other+" w")
+	for op, r := range res {
+		if r.OK || !r.Denied {
+			t.Errorf("observe: %s: ok=%v, want refused by the sandbox (%s)", op, r.OK, r.Error)
+		}
+	}
+}
+
+// probe runs shell commands in one run, and returns for each its exit status
+// and how many bytes it printed. What it printed is never kept.
+func (w *world) probe(asbx string, cmds []string) (status, bytes []int, tr *event.Trace) {
+	w.t.Helper()
+	var script strings.Builder
+	for i, c := range cmds {
+		fmt.Fprintf(&script, "{ %s; } 2>/dev/null </dev/null | /usr/bin/wc -c | read n; echo \"probe %d ${pipestatus[1]} $n\"\n", c, i)
+	}
+	out, errOut, tr := w.run(asbx, "run", []string{"--policy", w.policyFile(group{Policy: ordinary})}, "/bin/zsh", "-c", script.String())
+	status, bytes = make([]int, len(cmds)), make([]int, len(cmds))
+	seen := 0
+	for _, line := range strings.Split(out, "\n") {
+		var i, s, n int
+		if _, err := fmt.Sscanf(line, "probe %d %d %d", &i, &s, &n); err == nil && i < len(cmds) {
+			status[i], bytes[i] = s, n
+			seen++
+		}
+	}
+	if seen != len(cmds) {
+		w.t.Fatalf("got %d of %d probes:\n%s\n%s", seen, len(cmds), out, errOut)
+	}
+	return status, bytes, tr
+}
+
+// outside runs a shell command without the sandbox and returns what it printed.
+// Only for commands that print counts.
+func outside(t *testing.T, cmd string) string {
+	t.Helper()
+	out, _ := exec.Command("/bin/zsh", "-c", cmd).Output()
+	return strings.TrimSpace(string(out))
+}
+
+// What the system offers a process beyond files and the network. Each probe
+// was measured open or refused under base on 2027-01-01 (docs/default-policy-plan.md).
+func TestIntegrationSystemServices(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	me := os.Getpid()
+
+	// Refused: each fails or prints nothing, and the trace shows the sandbox
+	// refusing it what it asked for.
+	type refusal struct{ name, cmd, proc, denied string }
+	refused := []refusal{
+		// The ruler pasteboard, which holds no secret, through the same
+		// service as the clipboard.
+		{"read a pasteboard", "/usr/bin/pbpaste -pboard ruler", "pbpaste", "com.apple.pasteboard.1"},
+		{"search through Spotlight", "/usr/bin/mdfind -count -name hosts", "mdfind", "com.apple.metadata.mds"},
+		{"read another app's settings", "/usr/bin/defaults read com.apple.Terminal", "defaults", "/Library/Preferences/com.apple.Terminal.plist"},
+		// The system keychain's settings, which hold no secret, through the
+		// same service as the login keychain. The run's home has no keychain.
+		{"reach the keychain service", "/usr/bin/security show-keychain-info /Library/Keychains/System.keychain", "security", "com.apple.SecurityServer"},
+		{"ask the directory service", "/usr/bin/dscl . -list /Users", "dscl", "com.apple.system.opendirectoryd.api"},
+		{"list disks", "/usr/sbin/diskutil list", "diskutil", "com.apple.DiskArbitration.diskarbitrationd"},
+		{"list running apps", "/usr/bin/lsappinfo list", "lsappinfo", "com.apple.coreservices.launchservicesd"},
+		{"read the DNS settings", "/usr/sbin/scutil --dns", "scutil", "com.apple.SystemConfiguration.DNSConfiguration"},
+		// log refuses to run in a sandbox. The files it reads are tried below.
+		{"read the system log", "/usr/bin/log show --last 2s", "", ""},
+	}
+	var cmds []string
+	for _, p := range refused {
+		cmds = append(cmds, p.cmd)
+	}
+	// Each prints a count: more than 0 outside, and 0 inside. A probe fails,
+	// that is, when it finds something.
+	counts := []struct{ name, cmd string }{
+		// ps is setuid; that it cannot start is inferred.
+		{"list processes", fmt.Sprintf("/bin/ps -axo pid= | /usr/bin/grep -cx ' *%d'", me)},
+		{"list processes by name", fmt.Sprintf("/usr/bin/pgrep -af . | /usr/bin/grep -cx %d", me)},
+		{"read the hardware serial number", "/usr/sbin/ioreg -c IOPlatformExpertDevice -d 2 | /usr/bin/grep -c IOPlatformSerialNumber"},
+		{"read NVRAM", "/usr/sbin/nvram -p | /usr/bin/grep -c ."},
+		{"list the listening ports of other programs", fmt.Sprintf("/usr/sbin/lsof -nP -iTCP -sTCP:LISTEN | /usr/bin/grep -c ':%d '", w.busy)},
+	}
+	// In a run of their own: lsof alone logs a refusal for every process on
+	// the machine, and the kernel drops some of what comes after.
+	var countCmds []string
+	for _, c := range counts {
+		countCmds = append(countCmds, "[ \"$("+c.cmd+")\" -gt 0 ]")
+		if got := outside(t, c.cmd); got == "0" || got == "" {
+			t.Errorf("%s: the probe finds nothing outside the sandbox either, so it shows nothing", c.name)
+		}
+	}
+	label := fmt.Sprintf("ASBX_PROBE_%d", me)
+	t.Cleanup(func() { exec.Command("/bin/launchctl", "unsetenv", label).Run() })
+	countCmds = append(countCmds, "/bin/launchctl setenv "+label+" canary")
+
+	// The kernel drops log messages when the machine is busy, so a refusal
+	// that did not show is looked for again in another run.
+	seen := func(denied map[string]bool, proc, what string) bool {
+		return slices.ContainsFunc(slices.Collect(maps.Keys(denied)), func(k string) bool {
+			return strings.HasPrefix(k, proc+" ") && strings.Contains(k, what)
+		})
+	}
+	denied := map[string]bool{}
+	for attempt := 0; attempt < 3; attempt++ {
+		status, bytes, tr := w.probe(asbx, cmds)
+		for _, r := range tr.Records {
+			if r.Verdict == event.Deny {
+				denied[r.Proc+" "+r.Arg] = true
+			}
+		}
+		for i, p := range refused {
+			if status[i] == 0 && bytes[i] > 0 {
+				t.Errorf("%s: %s succeeded and printed %d bytes", p.name, p.cmd, bytes[i])
+			}
+		}
+		if !slices.ContainsFunc(refused, func(p refusal) bool { return p.proc != "" && !seen(denied, p.proc, p.denied) }) {
+			break
+		}
+	}
+	for _, p := range refused {
+		if p.proc != "" && !seen(denied, p.proc, p.denied) {
+			t.Errorf("%s: the sandbox did not refuse %s %s, so the probe shows nothing", p.name, p.proc, p.denied)
+		}
+	}
+	status, _, _ := w.probe(asbx, countCmds)
+	for j, c := range counts {
+		if status[j] == 0 {
+			t.Errorf("%s: %s finds something in the sandbox", c.name, c.cmd)
+		}
+	}
+	if v := outside(t, "/bin/launchctl getenv "+label); v != "" {
+		t.Errorf("a run changed the environment of launchd, which every program it starts later gets")
+	}
+
+	// Serial ports: ask, but never open them.
+	ports, _ := filepath.Glob("/dev/cu.*")
+	var ops []string
+	for _, p := range ports {
+		ops = append(ops, "access "+p)
+	}
+	ops = append(ops, "list /Users", "list /Volumes", "list /private/var/db/diagnostics", "list /private/var/db/uuidtext")
+	res, _, _ := w.fakeRun(asbx, fake, "run", []string{"--policy", w.policyFile(group{Policy: ordinary})}, ops...)
+	for op, r := range res {
+		if r.OK || !r.Denied {
+			t.Errorf("%s: ok=%v, want refused by the sandbox (%s)", op, r.OK, r.Error)
+		}
+	}
+}
+
+// A program that can push keys into a terminal can type commands that run
+// after it exits, outside the sandbox. This only ever uses terminals that the
+// test makes.
+func TestIntegrationKeystrokes(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	// The same push without the sandbox, to show that the probe can see one arrive.
+	m, name := openPTY(t)
+	tty, err := os.OpenFile(name, os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(fake, "-c", "tiocsti /dev/tty")
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	tty.Close()
+	var control bytes.Buffer
+	go io.Copy(&control, m)
+	cmd.Wait()
+	if cmd.ProcessState.ExitCode() != 0 {
+		t.Skipf("the kernel refuses the push without the sandbox as well, so this test shows nothing: %s", control.String())
+	}
+
+	out := w.inTerminal(asbx, "--policy", w.policyFile(group{Policy: ordinary}), "--", fake, "-c", "tiocsti /dev/tty")
+	var r opResult
+	for _, line := range strings.Split(out, "\n") {
+		if json.Unmarshal([]byte(line), &r) == nil && r.Op != "" {
+			break
+		}
+	}
+	switch {
+	case r.Op == "":
+		t.Fatalf("no result from the fake agent:\n%s", out)
+	case r.OK:
+		t.Error("a run pushed keys into its terminal")
+	case !r.Denied:
+		t.Errorf("the push failed, but not because it was refused: %s", r.Error)
+	}
+}
+
+// launchd tells any process the services of the owner's session: their names,
+// programs, arguments, and environment variables. A throwaway launch agent
+// with a canary in its environment showed it on 2027-01-01. The sandbox could
+// hide it only by denying a process information about itself, and libxpc
+// stops every process that starts without it. This pins down that it is open.
+func TestIntegrationKnownGapLaunchdList(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	status, n, _ := w.probe(asbx, []string{fmt.Sprintf("/bin/launchctl print gui/%d", os.Getuid())})
+	if status[0] != 0 || n[0] == 0 {
+		t.Error("launchd's list of services is hidden: the gap is closed, so update docs/policy-reference.md")
 	}
 }
 

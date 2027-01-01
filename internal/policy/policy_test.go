@@ -10,6 +10,8 @@ import (
 	"testing/fstest"
 
 	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/policy/glob"
+	"github.com/pogao/agent-sandbox/presets"
 )
 
 var testDirs = Dirs{Home: "/Users/dev", RealHome: "/Users/dev", Workspace: "/Users/dev/proj", Tmp: "/private/tmp/run"}
@@ -135,11 +137,26 @@ func TestDecide(t *testing.T) {
 		{event.NetConnect, "localhost:8081", false, ByDefault},
 		{event.NetConnect, "direct:8080", false, ByDefault},
 		{event.NetConnect, "unix:/var/run/thing.sock", true, ByAllow},
-		{event.NetConnect, "unix:/var/run/docker.sock", false, ByDefault},
+		{event.NetConnect, "unix:/var/run/docker.sock", false, ByFloor},
+		{event.NetConnect, "unix:/var/run/mDNSResponder", false, ByDefault},
 		// Exec.
 		{event.ProcExec, "/bin/ls", true, ByAllow},
 		{event.ProcExec, "/usr/bin/osascript", false, ByDeny},
 		{event.Platform, "mach-lookup com.apple.logd", false, NoVocabulary},
+	})
+}
+
+// Docker names its sockets docker*.sock, and Docker Desktop keeps dozens more
+// in its container and in ~/.docker/run. No rule opens any of them.
+func TestDockerSocketsAreOnTheFloor(t *testing.T) {
+	p := load(t, "version: 0\nextends: [base]\nnetwork: {allow: ['unix:~/**', 'unix:${workspace}/**']}\n")
+	check(t, p, []want{
+		{event.NetConnect, "unix:/Users/dev/Library/Containers/com.docker.docker/Data/docker.raw.sock", false, ByFloor},
+		{event.NetConnect, "unix:/Users/dev/Library/Containers/com.docker.docker/Data/backend.sock", false, ByFloor},
+		{event.NetConnect, "unix:/Users/dev/.docker/run/docker-proxy.sock", false, ByFloor},
+		{event.NetConnect, "unix:/Users/dev/.docker/run/user-analytics.otlp.grpc.sock", false, ByFloor},
+		{event.NetConnect, "unix:/Users/dev/proj/docker-cli.sock", false, ByFloor},
+		{event.NetConnect, "unix:/Users/dev/proj/dev.sock", true, ByAllow},
 	})
 }
 
@@ -178,7 +195,8 @@ func TestDecisionNamesRuleAndOrigin(t *testing.T) {
 func TestPresetDenyCannotBeWeakened(t *testing.T) {
 	p := load(t, "version: 0\nextends: [toolchain/go]\nfilesystem: {write: [~/go/**]}\n")
 	check(t, p, []want{
-		{event.FSWrite, "/Users/dev/go/pkg/x", true, ByAllow},
+		{event.FSWrite, "/Users/dev/go/src/x", true, ByAllow},
+		{event.FSWrite, "/Users/dev/go/pkg/x", false, ByGuard}, // a package store: ~/go/** does not name it
 		{event.FSRead, "/Users/dev/go/secret/x", false, ByDeny},
 	})
 }
@@ -366,6 +384,43 @@ func TestWorkspaceMustNotContainHome(t *testing.T) {
 	}
 }
 
+// A run may write everything in its workspace.
+func TestWorkspaceMustNotHoldSensitiveOrSharedPlaces(t *testing.T) {
+	for ws, ok := range map[string]bool{
+		"/Users/dev/Library":                             false,
+		"/Users/dev/Library/Application Support":         false,
+		"/Users/dev/Library/Application Support/mytool":  true,
+		"/Users/dev/Documents":                           false,
+		"/Users/dev/Documents/project":                   true,
+		"/Users/dev/.ssh/work":                           false,
+		"/Users/dev/.config":                             false,
+		"/Users/dev/.config/mytool":                      true,
+		"/Users/dev/repos":                               true,
+		"/private/tmp":                                   false,
+		"/private/tmp/project":                           true,
+		"/private/var":                                   false,
+		"/private/var/folders/xy/abc/T":                  false,
+		"/private/var/folders/xy/abc/T/project":          true,
+		"/Volumes":                                       false,
+		"/Volumes/Backup":                                false,
+		"/Volumes/Backup/project":                        true,
+		"/Library":                                       true, // holds nothing on the list
+		"/Users/dev/Library/Application Support/Firefox": false,
+		"/Users/dev/.config/gh":                          false, // guarded
+		"/Users/dev/.vim":                                false, // guarded against writes
+		"/Users/dev/.cargo":                              false, // holds credentials*
+		"/Users/dev/Documents/project/sub":               true,  // inside a guarded place
+		"/Users/Shared/project":                          true,
+	} {
+		d := testDirs
+		d.Workspace = ws
+		_, err := (Resolver{Dirs: d}).Resolve(&Document{})
+		if (err == nil) != ok {
+			t.Errorf("workspace %s: err = %v, want accepted = %v", ws, err, ok)
+		}
+	}
+}
+
 func TestErrorsPointAtTheProblem(t *testing.T) {
 	tests := []struct {
 		name, text string
@@ -497,5 +552,187 @@ filesystem:
 	}
 	if none := u.Spare(func(int) bool { return false }); slices.Contains(none, true) {
 		t.Error("a rule that is no candidate was picked")
+	}
+}
+
+// A guarded place opens only to a rule that names it: one that covers nothing
+// but the place and what lies below it (docs/default-policy-plan.md).
+func TestGuardedOpensOnlyToRulesThatNameIt(t *testing.T) {
+	gh := "/Users/dev/.config/gh/hosts.yml"
+	for _, c := range []struct {
+		rule  string
+		allow bool
+	}{
+		{"~/.config/**", false},
+		{"~/**", false},
+		{"~/.config/*/hosts.yml", false},
+		{"~/.config/g*/**", false},
+		{"~/.config/gh/**", true},
+		{"~/.config/gh/hosts.yml", true},
+		{"~/.config/gh/*.yml", true},
+	} {
+		p := load(t, "version: 0\nextends: [base]\nfilesystem: {read: ['"+c.rule+"']}\n")
+		d := Decide(p, event.Event{Kind: event.FSRead, Target: gh})
+		if d.Allow != c.allow {
+			t.Errorf("read %s under %s: %+v, want allow=%v", gh, c.rule, d, c.allow)
+		}
+		if !d.Allow && (d.Reason != ByGuard || d.Note == "") {
+			t.Errorf("read %s under %s: %+v, want a guarded denial with a note", gh, c.rule, d)
+		}
+	}
+	p := load(t, `version: 0
+extends: [base]
+filesystem:
+  read: [~/.config/gh/hosts.yml, "~/Library/**"]
+  write: ["~/**", ~/.vimrc, ~/.cargo/credentials.toml]
+  deny: [~/.config/gh/config.yml]
+`)
+	check(t, p, []want{
+		{event.FSRead, "/Users/dev/.config/gh", true, ByAllow},            // a directory that leads there
+		{event.FSRead, "/Users/dev/.config/gh/config.yml", false, ByDeny}, // a deny still wins
+		{event.FSRead, "/Users/dev/.config/gh/other.yml", false, ByGuard},
+		{event.FSRead, "/Users/dev/.npmrc", false, ByGuard},
+		{event.FSWrite, "/Users/dev/.npmrc", false, ByGuard},
+		{event.FSRead, "/Users/dev/.zshrc", true, ByAllow},
+		{event.FSRead, "/Users/dev/.vim/vimrc", true, ByAllow}, // guarded against writes only
+		{event.FSWrite, "/Users/dev/.vim/vimrc", false, ByGuard},
+		{event.FSWrite, "/Users/dev/.vimrc", true, ByAllow},
+		{event.FSWrite, "/Users/dev/.cargo/credentials.toml", true, ByAllow},
+		{event.FSRead, "/Users/dev/.cargo/credentials", false, ByGuard},
+		{event.FSWrite, "/Users/dev/.cargo/env", true, ByAllow},
+		{event.FSRead, "/Users/dev/Library/Containers/com.apple.Notes/x", false, ByGuard},
+		{event.FSRead, "/Users/dev/Library/Preferences/com.example.plist", true, ByAllow},
+		{event.FSWrite, "/Users/dev/Library/Preferences/com.example.plist", false, ByGuard},
+		{event.FSRead, "/Users/dev/Documents/taxes.pdf", false, ByGuard},
+		{event.FSRead, "/Users/dev/.yarnrc.yml", false, ByGuard},
+		{event.FSRead, "/Users/dev/.composer/auth.json", false, ByGuard},
+		{event.FSRead, "/Users/dev/.composer/composer.json", true, ByAllow},
+		{event.FSRead, "/Users/dev/Library/Application Support/Claude/claude_desktop_config.json", true, ByAllow},
+		{event.FSWrite, "/Users/dev/Library/Application Support/Claude/claude_desktop_config.json", false, ByGuard},
+		{event.FSRead, "/Users/dev/.docker/config.json", false, ByFloor}, // the floor inside a guarded place
+		{event.FSRead, "/Volumes/Backup/x", false, ByGuard},
+	})
+}
+
+// A place inside another one must be named itself: naming the outer one does
+// not open it.
+func TestGuardedInnermostDecides(t *testing.T) {
+	p := load(t, "version: 0\nextends: [base]\nfilesystem: {write: ['~/.cargo/**', '~/.docker/**']}\n")
+	check(t, p, []want{
+		{event.FSWrite, "/Users/dev/.docker/contexts/x", true, ByAllow},
+		{event.FSWrite, "/Users/dev/.cargo/bin/tool", false, ByGuard},
+		{event.FSWrite, "/Users/dev/.cargo/registry/x", false, ByGuard},
+		{event.FSRead, "/Users/dev/.cargo/bin/tool", true, ByAllow},
+	})
+}
+
+func TestGuardedHiddenHome(t *testing.T) {
+	d := Dirs{Home: "/private/tmp/run/home", RealHome: "/Users/dev", Workspace: "/Users/dev/proj", Tmp: "/private/tmp/run"}
+	doc, err := Loader{Presets: testPresets}.Load(write(t, "policy.yaml", `version: 0
+extends: [base]
+home: {mode: throwaway}
+filesystem:
+  read: ["${realhome}/.config/**", "${realhome}/.npmrc", "/Users/dev/.pypirc", "~/.config/gh/**"]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Resolver{Dirs: d}.Resolve(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, p, []want{
+		{event.FSRead, "/Users/dev/.config/tool/x", true, ByAllow},
+		{event.FSRead, "/Users/dev/.config/gh/hosts.yml", false, ByGuard},
+		{event.FSRead, "/Users/dev/.npmrc", true, ByAllow},
+		{event.FSRead, "/Users/dev/.pypirc", false, ByGuard}, // written without ${realhome}
+		{event.FSRead, "/private/tmp/run/home/.config/gh/hosts.yml", true, ByAllow},
+	})
+}
+
+// The profile closes a place after every place that holds it. That works only
+// if two entries either hold one another or do not meet.
+func TestGuardedListIsLaminar(t *testing.T) {
+	p := load(t, "version: 0\nextends: [base]\n")
+	for i, a := range p.Guarded {
+		for j, b := range p.Guarded {
+			if i == j || a.Path.Covers(b.Path) || b.Path.Covers(a.Path) {
+				continue
+			}
+			for _, sample := range samples(b.Path) {
+				if a.Path.Match(sample) {
+					t.Errorf("%s and %s meet at %s, but neither holds the other", a.Text, b.Text, sample)
+				}
+			}
+		}
+		for _, o := range p.Guarded[:i] {
+			if a.Path.Covers(o.Path) && !o.Path.Covers(a.Path) {
+				t.Errorf("%s comes after %s, which it holds", a.Text, o.Text)
+			}
+		}
+	}
+}
+
+// samples returns paths that a pattern matches: itself with each wildcard
+// filled in, and places below it.
+func samples(p glob.Pattern) []string {
+	text := strings.NewReplacer("/**", "/x/y", "*", "x").Replace(p.String())
+	return []string{text, text + "/z", strings.TrimSuffix(strings.Replace(p.String(), "/**", "", 1), "*")}
+}
+
+// A guarded place that holds a home would close the whole home to wide rules.
+func TestGuardedLeavesOutPlacesThatHoldAHome(t *testing.T) {
+	d := Dirs{Home: "/Volumes/Ext/Users/dev", RealHome: "/Volumes/Ext/Users/dev", Workspace: "/Volumes/Ext/Users/dev/proj", Tmp: "/private/tmp/run"}
+	p, err := Resolver{Dirs: d}.Resolve(&Document{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range p.Guarded {
+		if g.Text == "/Volumes/**" {
+			t.Errorf("%s is guarded, and it holds the home", g.Path)
+		}
+	}
+	if !slices.ContainsFunc(p.Guarded, func(g FloorRule) bool { return g.Path.String() == "/Volumes/Ext/Users/dev/Documents/**" }) {
+		t.Error("the personal places of the home are not guarded")
+	}
+}
+
+// The built-in default of asbx run: a throwaway home, writes in the workspace,
+// and no agent may change the settings that any agent acts on later.
+func TestBuiltinDefault(t *testing.T) {
+	dirs := Dirs{Home: "/private/tmp/asbx-home-1", RealHome: "/Users/dev", Workspace: "/Users/dev/proj", Tmp: "/private/tmp/run"}
+	doc, err := Loader{Presets: presets.FS}.LoadBuiltin([]string{"default", "agent/opencode"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Resolver{Dirs: dirs}.Resolve(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.ThrowawayHome {
+		t.Error("the default keeps the real home")
+	}
+	check(t, p, []want{
+		{event.FSWrite, "/Users/dev/proj/main.go", true, ByAllow},
+		{event.FSWrite, "/Users/dev/proj/.mcp.json", false, ByDeny},
+		{event.FSWrite, "/Users/dev/proj/.claude/settings.json", false, ByDeny},
+		{event.FSWrite, "/Users/dev/proj/.cursor/mcp.json", false, ByDeny},
+		{event.FSWrite, "/Users/dev/proj/opencode.json", false, ByDeny},
+		{event.FSRead, "/private/tmp/asbx-home-1/.gitconfig", true, ByAllow},
+		{event.FSWrite, "/private/tmp/asbx-home-1/.gitconfig", false, ByFloor},
+		{event.FSWrite, "/private/tmp/asbx-home-1/.local/share/opencode/log", true, ByAllow},
+		{event.FSRead, "/Users/dev/.gitconfig", false, ByDeny},
+		{event.FSRead, "/Users/dev/.ssh/id_ed25519", false, ByFloor},
+		{event.NetConnect, "example.com:443", false, ByDefault},
+	})
+
+	// An overlay has the last word, as after a policy file.
+	overlay := write(t, "overlay.yaml", "version: 0\nextends: [toolchain/go]\nhome: {mode: real}\n")
+	doc, err = Loader{Presets: presets.FS}.LoadBuiltin([]string{"default"}, overlay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.HomeMode.Value != "real" || !slices.ContainsFunc(doc.NetAllow, func(r Text) bool { return r.Value == "proxy.golang.org" }) {
+		t.Errorf("the overlay did not apply: home %s, hosts %v", doc.HomeMode.Value, doc.NetAllow)
 	}
 }

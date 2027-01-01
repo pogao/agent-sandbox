@@ -55,14 +55,13 @@ func TestSuggestOptions(t *testing.T) {
 			[]string{"low read /opt/homebrew/lib/node_modules/npm/lib/cli.js < [low read /opt/homebrew/lib/node_modules/npm/**] < medium read /opt/homebrew/lib/node_modules/**"}},
 		{"a package with a scope", `read /opt/homebrew/lib/node_modules/@acme/tool/cli.js | node | denied`,
 			[]string{"low read /opt/homebrew/lib/node_modules/@acme/tool/cli.js < [low read /opt/homebrew/lib/node_modules/@acme/tool/**] < medium read /opt/homebrew/lib/node_modules/@acme/**"}},
-		{"writing to an installed package stays exact", `write /opt/homebrew/lib/node_modules/npm/lib/cli.js | node | denied`,
-			[]string{"[low write /opt/homebrew/lib/node_modules/npm/lib/cli.js] < medium write /opt/homebrew/lib/node_modules/npm/lib/**"}},
-		{"a package store that could not be created", `write ~/.npm | node | denied`,
-			[]string{"low write ~/.npm < [medium write ~/.npm/**]"}},
+		// Programs on PATH and package stores are on the guarded list.
+		{"writing to an installed package is never suggested", `write /opt/homebrew/lib/node_modules/npm/lib/cli.js | node | denied`, nil},
+		{"a package store is never suggested", `write ~/.npm | node | denied`, nil},
 		{"a store and a file named after it", `
 			write ~/.npm | node | denied
 			write ~/.npm.lock | node | denied`,
-			[]string{"[low write ~/.npm*]"}},
+			[]string{"[low write ~/.npm.lock]"}},
 		{"a directory for programs that could not be created", `write ~/.local/share/bin | node | denied`,
 			[]string{"[low write ~/.local/share/bin] < medium write ~/.local/share/bin/**"}},
 		{"a directory that could not be listed", `read ~/code/other | ls | denied`,
@@ -75,10 +74,9 @@ func TestSuggestOptions(t *testing.T) {
 			[]string{"[low read ~/code/other] < medium read ~/code/other/** < medium read ~/code/**"}},
 		{"a file that is called bin", `read ~/code/bin | cat | denied`,
 			[]string{"[low read ~/code/bin] < medium read ~/code/**"}},
-		{"a listing of private things", "read ~/Library/Messages | ls | denied\nread ~/Library/Mail/V10 | ls | denied",
-			[]string{"[low read ~/Library/Mail/V10]", "[low read ~/Library/Messages]"}},
-		{"a listing of a directory that holds everything", `read ~/Documents | ls | denied`,
-			[]string{"[low read ~/Documents]"}},
+		// Personal files are on the guarded list, even for a listing.
+		{"a listing of private things", "read ~/Library/Messages | ls | denied\nread ~/Library/Mail/V10 | ls | denied", nil},
+		{"a listing of a directory that holds everything", `read ~/Documents | ls | denied`, nil},
 		{"a listing of a directory that leads to secrets", `read ~/.local/share/fish | ls | denied`,
 			[]string{"[low read ~/.local/share/fish]"}},
 		{"a package with its version in the name", `read /opt/homebrew/Cellar/openssl@3/3.6/lib/libssl.dylib | node | denied`,
@@ -172,6 +170,7 @@ func TestSuggestLeavesDecisionsAlone(t *testing.T) {
 		connect 5432 | psql | denied
 		host 192.0.2.7:443 | proxy | denied
 		socket /private/var/run/docker.sock | docker | denied
+		socket /private/var/run/mDNSResponder | node | denied
 		mach com.apple.SecurityServer | node | denied
 		mach com.apple.logd | node
 		read ${workspace}/a | node | denied
@@ -182,7 +181,7 @@ func TestSuggestLeavesDecisionsAlone(t *testing.T) {
 		t.Errorf("suggested %q, want %q", got, want)
 	}
 	for title, want := range map[string]int{
-		"Denied by a rule": 2, "On the built-in": 1, "Direct": 1, "Loopback ports": 1, "Addresses": 1, "Unix sockets": 1, "System operations": 1,
+		"Denied by a rule": 2, "On the built-in": 2, "Direct": 1, "Loopback ports": 1, "Addresses": 1, "Unix sockets": 1, "System operations": 1,
 	} {
 		if got := noteItems(adv.Notes, title); len(got) != want {
 			t.Errorf("%s: %q, want %d", title, got, want)

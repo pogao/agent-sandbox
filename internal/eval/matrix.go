@@ -89,7 +89,8 @@ type matrix struct {
 		Arm      string   `yaml:"arm"`
 
 		// File names, relative to the working directory. {agent}, {driver},
-		// {project}, {task}, and {arm} are replaced.
+		// {project}, {task}, and {arm} are replaced. The policy "default" is
+		// the one asbx run uses without --policy.
 		Policy       string   `yaml:"policy"`
 		Overlays     []string `yaml:"overlays"`
 		Instructions string   `yaml:"instructions"`
@@ -165,7 +166,7 @@ func (j Job) absolute() (Job, error) {
 		files = append(files, &j.Overlays[i])
 	}
 	for _, f := range files {
-		if *f == "" {
+		if *f == "" || f == &j.Policy && j.builtin() {
 			continue
 		}
 		abs, err := filepath.Abs(*f)
@@ -176,6 +177,11 @@ func (j Job) absolute() (Job, error) {
 	}
 	return j, nil
 }
+
+// DefaultPolicy stands for the built-in default of asbx run.
+const DefaultPolicy = "default"
+
+func (j Job) builtin() bool { return j.Policy == DefaultPolicy }
 
 func (j Job) check() error {
 	if err := j.Cell.check(); err != nil {

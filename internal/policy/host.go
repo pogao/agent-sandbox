@@ -3,6 +3,7 @@ package policy
 import (
 	"errors"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -195,4 +196,24 @@ func (h HostPattern) Unix() (glob.Pattern, bool) { return h.unix, h.isUnix }
 func (h HostPattern) Name() (host string, port int, ok bool) {
 	ok = !h.isUnix && h.host != "*" && !strings.HasPrefix(h.host, ".") && h.host != "localhost"
 	return h.host, h.port, ok
+}
+
+// sharedDomains hand out names below them to anybody, so "*." in front of one
+// would let data go to anyone. The list is short on purpose; a full one would
+// need the public suffix list.
+var sharedDomains = strings.Fields(`
+	appspot.com azureedge.net azurewebsites.net blob.core.windows.net cloudapp.net cloudfront.net
+	core.windows.net digitaloceanspaces.com fastly.net firebaseapp.com firebaseio.com fly.dev github.io gitlab.io
+	googleapis.com googleusercontent.com herokuapp.com netlify.app ngrok.app ngrok.io onrender.com pages.dev r2.dev
+	run.app supabase.co vercel.app web.app windows.net workers.dev`)
+
+// SharedDomain reports whether anybody can get a name below a domain: a
+// top-level domain, a second-level one such as co.uk, or a hosting service.
+func SharedDomain(domain string) bool {
+	labels := strings.Split(domain, ".")
+	if len(labels) < 2 || slices.Contains(sharedDomains, domain) || strings.HasSuffix("."+domain, ".amazonaws.com") {
+		return true
+	}
+	// "co.uk", "com.br", and the like.
+	return len(labels) == 2 && len(labels[1]) == 2 && slices.Contains([]string{"ac", "co", "com", "edu", "go", "gov", "ne", "net", "or", "org"}, labels[0])
 }

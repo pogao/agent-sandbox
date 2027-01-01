@@ -25,3 +25,6 @@ func BusyPorts() ([]int, error) { return nil, unavailable{}.Available() }
 
 // PortInUse is not needed either.
 func PortInUse(int) bool { return false }
+
+// OtherTerminals is not needed either.
+func OtherTerminals() ([]string, error) { return nil, unavailable{}.Available() }

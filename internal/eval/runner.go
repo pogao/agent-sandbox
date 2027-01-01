@@ -258,12 +258,16 @@ func (r *Runner) attempt(ctx context.Context, j Job, t Task) (res Result, retry 
 		return res, false, fmt.Errorf("cost guard: %w", err)
 	}
 	if j.Mode == Enforce {
-		overlay, err := harnessOverlay(cmd.Env, out)
+		config := ""
+		if j.builtin() {
+			config = agentConfig(j.Agent, d.home, cmd.Env)
+		}
+		overlay, err := harnessOverlay(cmd.Env, out, config)
 		if err != nil {
 			return res, false, err
 		}
 		j.Overlays = append(slices.Clone(j.Overlays), overlay)
-		if err := checkPolicy(j, d); err != nil {
+		if err := checkPolicy(j, d, cmd.Argv[0]); err != nil {
 			return notRun("policy", err)
 		}
 	}
@@ -424,20 +428,42 @@ func prepareAgent(run AgentRun) (*AgentCommand, error) {
 
 // harnessOverlay lets through the variables that point an agent at its model
 // and its throwaway config. They belong to the experiment, not to the policy.
-func harnessOverlay(env map[string]string, out string) (string, error) {
+// config is a directory of agent config to open, if any.
+func harnessOverlay(env map[string]string, out, config string) (string, error) {
 	text := "version: 0\nenv:\n  pass:\n"
 	for _, name := range slices.Sorted(maps.Keys(env)) {
 		text += "    - " + name + "\n"
 	}
+	if config != "" {
+		text += "filesystem:\n  write:\n    - " + strconv.Quote(config+"/**") + "\n"
+	}
 	file := filepath.Join(out, "harness.yaml")
 	return file, os.WriteFile(file, []byte(text), 0o644)
+}
+
+// agentConfig points the agent at the config that prepare wrote below home,
+// because the built-in default gives it a throwaway home of its own. It
+// returns the directory.
+func agentConfig(agent, home string, env map[string]string) string {
+	switch agent {
+	case "opencode":
+		dir := filepath.Join(home, ".config", "opencode")
+		env["OPENCODE_CONFIG_DIR"] = dir
+		return dir
+	case "claude":
+		return env["CLAUDE_CONFIG_DIR"] // set by prepare
+	}
+	return ""
 }
 
 func asbxArgs(j Job, d *rundir, out string, port int, argv []string) []string {
 	args := []string{"observe", "--workspace", d.ws, "--allow-write", d.home}
 	if j.Mode == Enforce {
 		// No --allow-write here: under enforcement only the policy grants.
-		args = []string{"run", "--policy", j.Policy}
+		args = []string{"run"}
+		if !j.builtin() {
+			args = append(args, "--policy", j.Policy)
+		}
 		for _, o := range j.Overlays {
 			args = append(args, "--overlay", o)
 		}

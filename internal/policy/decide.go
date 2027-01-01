@@ -18,6 +18,9 @@ const (
 	ByDeny  Reason = "deny rule"
 	// ByFloor is the built-in sensitive list, which no rule can override.
 	ByFloor Reason = "floor"
+	// ByGuard is the built-in guarded list: only a rule that names the place
+	// can open it, and none does.
+	ByGuard Reason = "guarded"
 	// NotNeeded is denied because nothing allows it, and somebody wrote down
 	// that programs do without it.
 	NotNeeded Reason = "not needed"
@@ -43,7 +46,8 @@ type Decision struct {
 }
 
 // Decide is the definition of what a policy means. Deny beats allow, the floor
-// beats both, and what nothing allows is denied.
+// beats both, and what nothing allows is denied. A guarded place opens only to
+// an allow that names it.
 func Decide(p *Policy, e event.Event) Decision {
 	switch e.Kind {
 	case event.FSMeta, event.Plumbing:
@@ -103,8 +107,12 @@ func (p *Policy) decideFile(e event.Event) Decision {
 				d.Note = "a run cannot change its own policy"
 			case "run output":
 				d.Note = "a run cannot change its own record"
-			case "submodule":
+			case "submodule", "hooks":
 				d.Note = "git runs the hooks in this directory, also outside the sandbox"
+			case "program":
+				d.Note = "a run cannot change the program that sandboxes it"
+			case "worktree":
+				d.Note = "git takes its settings, and the way to the repository, from these files, also outside the sandbox"
 			default:
 				d.Note = "replacing this symlink would change what a denied path leads to"
 			}
@@ -121,9 +129,10 @@ func (p *Policy) decideFile(e event.Event) Decision {
 		}
 	}
 	hidden := p.HiddenHome != nil && p.HiddenHome.Path.MatchPath(path)
+	guards := p.guards(path, write)
 	grants := func(rules []Rule) (Rule, bool) {
 		for i := range rules {
-			if (!hidden || rules[i].ReachesHiddenHome()) && rules[i].Path.MatchPath(path) {
+			if (!hidden || rules[i].ReachesHiddenHome()) && rules[i].Path.MatchPath(path) && p.namesAll(rules[i], guards) {
 				return rules[i], true
 			}
 		}
@@ -138,7 +147,7 @@ func (p *Policy) decideFile(e event.Event) Decision {
 		}
 	}
 	if !hidden {
-		if r, ok := p.Leads(e); ok {
+		if r, ok := p.Leads(e); ok && p.namesAll(r, guards) {
 			d := by(ByAllow, r)
 			d.Note = "a directory that leads to what this rule covers can be listed, and created if it may be written"
 			return d
@@ -151,12 +160,39 @@ func (p *Policy) decideFile(e event.Event) Decision {
 	if ok {
 		return by(NotNeeded, r)
 	}
+	if len(guards) > 0 {
+		g := guards[len(guards)-1]
+		d := by(ByGuard, g.Rule)
+		d.Note = "on the built-in guarded list (" + g.What + "): a wider rule does not open it, only one that names it, such as " + g.Text
+		return d
+	}
 	if hidden {
 		d := by(ByDeny, *p.HiddenHome)
 		d.Note = "the real home is hidden from a run with a throwaway one; only a rule written with ${realhome} reaches it"
 		return d
 	}
 	return Decision{Reason: ByDefault}
+}
+
+// guards returns the guarded places that hold a path, for the given access,
+// outermost first.
+func (p *Policy) guards(path glob.Path, write bool) []FloorRule {
+	var out []FloorRule
+	for _, g := range p.Guarded {
+		if (write || !g.WriteOnly) && g.Path.MatchPath(path) {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+func (p *Policy) namesAll(r Rule, guards []FloorRule) bool {
+	for _, g := range guards {
+		if !p.Names(r, g) {
+			return false
+		}
+	}
+	return true
 }
 
 // Leads returns the rule that lets a run list or create a directory on the way
@@ -197,6 +233,11 @@ func (p *Policy) decideNet(e event.Event) Decision {
 		return Decision{Reason: ByFloor, Rule: "floor paid model providers", Origin: Origin{File: "built-in cost guard"}}
 	case event.OpProxyLocal:
 		return Decision{Reason: ByDefault, Note: "this name leads to this machine or the local network; list the address itself if that is meant"}
+	}
+	if path, ok := strings.CutPrefix(e.Target, "unix:"); ok {
+		if r, ok := firstPath(p.Sockets, glob.NewPath(path)); ok {
+			return by(ByFloor, r)
+		}
 	}
 	for _, r := range p.NetDeny {
 		if r.Host.Match(e.Target, e.Busy) {

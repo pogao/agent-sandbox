@@ -49,7 +49,7 @@ func TestRefusesPoliciesThatReachTheOwner(t *testing.T) {
 		`filesystem: {write: ["/Users/**"]}`:                    false,
 	} {
 		os.WriteFile(file, []byte("version: 0\nextends: [base]\n"+rule+"\n"), 0o644)
-		if err := checkPolicy(Job{Policy: file}, d); (err == nil) != ok {
+		if err := checkPolicy(Job{Policy: file}, d, "/bin/sh"); (err == nil) != ok {
 			t.Errorf("%s: err = %v, want accepted = %v", rule, err, ok)
 		}
 	}
@@ -60,8 +60,20 @@ func TestRefusesPoliciesThatReachTheOwner(t *testing.T) {
 		`env: {pass: [ANTHROPIC_BASE_URL], set: {ANTHROPIC_BASE_URL: "https://example.org"}}`: false,
 	} {
 		os.WriteFile(file, []byte("version: 0\nextends: [base]\n"+rule+"\n"), 0o644)
-		if err := checkPolicy(claude, d); (err == nil) != ok {
+		if err := checkPolicy(claude, d, "/bin/sh"); (err == nil) != ok {
 			t.Errorf("claude with %s: err = %v, want accepted = %v", rule, err, ok)
+		}
+	}
+	// The built-in default, with what the harness adds.
+	builtin := Job{Cell: Cell{Agent: "claude"}, Policy: DefaultPolicy, Overlays: []string{file}}
+	for rule, ok := range map[string]bool{
+		"env: {pass: [ANTHROPIC_BASE_URL]}": true,
+		"env: {pass: [CLAUDE_CONFIG_DIR]}":  false,
+		"env: {pass: [ANTHROPIC_BASE_URL]}\nfilesystem: {write: [\"${realhome}/Documents/**\"]}": false,
+	} {
+		os.WriteFile(file, []byte("version: 0\n"+rule+"\n"), 0o644)
+		if err := checkPolicy(builtin, d, "/opt/homebrew/bin/claude"); (err == nil) != ok {
+			t.Errorf("the default with %s: err = %v, want accepted = %v", rule, err, ok)
 		}
 	}
 }

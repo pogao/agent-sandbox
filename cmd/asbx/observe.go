@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/pogao/agent-sandbox/internal/backend"
@@ -57,8 +58,14 @@ func private(d policy.Dirs) []string {
 		return []string{d.RealHome}
 	}
 	var out []string
-	for _, dir := range policy.Personal {
-		out = append(out, d.RealHome+strings.TrimPrefix(dir, "~"))
+	for _, dir := range append(slices.Clone(policy.Personal), policy.PersonalData...) {
+		if rest, ok := strings.CutPrefix(dir, "~"); ok {
+			dir = d.RealHome + rest
+		}
+		if d.RealHome == dir || strings.HasPrefix(d.RealHome, dir+"/") { // a home on another disk
+			continue
+		}
+		out = append(out, dir)
 	}
 	return out
 }
