@@ -32,6 +32,9 @@ func (d *Draft) YAML() string {
 		}
 		b.WriteByte('\n')
 	}
+	if d.PackageProxy != "" { // CheckPackageURL refuses quotes
+		fmt.Fprintf(&b, "\n# From --package-proxy: dependencies come only through it, and the public registries are closed.\npackages:\n  proxy: '%s'\n", d.PackageProxy)
+	}
 	var entries []entry
 	for _, r := range d.Rules {
 		entries = append(entries, entry{Proposal: r, comment: r.comment(len(d.study.runs))})

@@ -218,12 +218,16 @@ func (b *profile) guards(p *policy.Policy) {
 // network allows loopback ports and Unix sockets. Hosts are the proxy's job.
 func (b *profile) network(p *policy.Policy, o Options) {
 	explicit := slices.Clone(o.PlumbingPorts)
+	var connectOnly []int // a package proxy: the run may not listen in its place, whatever allows it
 	any := false
 	for _, r := range p.NetAllow {
 		if port, ok := r.Host.Loopback(); ok {
-			if port == 0 {
+			switch {
+			case port == 0:
 				any = true
-			} else {
+			case r.ConnectOnly():
+				connectOnly = append(connectOnly, port)
+			default:
 				explicit = append(explicit, port)
 			}
 		}
@@ -235,6 +239,13 @@ func (b *profile) network(p *policy.Policy, o Options) {
 		b.anyLoopback(o.BusyPorts)
 	}
 	b.loopbackPorts(explicit, o.PlumbingPorts)
+	slices.Sort(connectOnly)
+	for _, port := range slices.Compact(connectOnly) {
+		if !slices.Contains(explicit, port) {
+			b.allow("network-outbound", fmt.Sprintf(`(remote tcp "localhost:%d")`, port))
+		}
+		b.deny("network-bind network-inbound", fmt.Sprintf(`(local tcp "localhost:%d")`, port))
+	}
 
 	for _, r := range p.NetDeny {
 		if pat, ok := r.Host.Unix(); ok {

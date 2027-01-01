@@ -198,4 +198,26 @@ func (d *Document) mergeSettings(next *Document, file bool) {
 		d.EnvSet = slices.DeleteFunc(d.EnvSet, func(old Setting) bool { return old.Name.Value == s.Name.Value })
 		d.EnvSet = append(d.EnvSet, s)
 	}
+	// The package proxy, key by key. Nothing can unset it: an empty URL is
+	// refused when the file is read.
+	set(&d.PackageProxy, &d.proxyByFile, next.PackageProxy, "")
+	for _, s := range next.PackageRegistries {
+		i := slices.IndexFunc(d.PackageRegistries, func(old Setting) bool { return old.Name.Value == s.Name.Value })
+		if i < 0 {
+			d.PackageRegistries = append(d.PackageRegistries, s)
+			d.registryByFile = append(d.registryByFile, file)
+		} else if file || !d.registryByFile[i] {
+			d.PackageRegistries[i], d.registryByFile[i] = s, file
+		}
+	}
+}
+
+// SetPackageProxy sets packages.proxy, as an overlay would: it replaces what
+// the files said. The origin names where the URL came from, such as a flag.
+func (d *Document) SetPackageProxy(url string, from Origin) error {
+	if err := CheckPackageURL(url); err != nil {
+		return fmt.Errorf("%s %q: %w", from, url, err)
+	}
+	d.PackageProxy, d.proxyByFile = Text{Value: url, Origin: from}, true
+	return nil
 }

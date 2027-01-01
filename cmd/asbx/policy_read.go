@@ -53,7 +53,10 @@ func policyUsage(args []string) error {
 	}
 	matched := all.Matched()
 	own := func(i int) bool { return !strings.HasPrefix(rules[i].Origin.File, "preset:") }
-	spare := all.Spare(own)
+	// A package proxy's allow is not a rule to remove by itself: the option
+	// that makes it also closes the public registries.
+	removable := func(i int) bool { return own(i) && !rules[i].ConnectOnly() }
+	spare := all.Spare(removable)
 	section := func(title string, pick func(i int) (string, bool)) {
 		first := true
 		for i, r := range rules {
@@ -67,7 +70,7 @@ func policyUsage(args []string) error {
 		}
 	}
 	section("Not used by any trace (candidates for removal):", func(i int) (string, bool) {
-		return "", own(i) && !matched[i]
+		return "", removable(i) && !matched[i]
 	})
 	section("Can go, all of them together: other rules cover what they were used for:", func(i int) (string, bool) {
 		return "", spare[i]
@@ -205,6 +208,17 @@ func policyShow(args []string) error {
 	fmt.Printf("\nexec.default %s\nenv.pass %s\n", map[bool]string{true: "allow", false: "deny"}[p.ExecDefaultAllow], strings.Join(p.EnvPass, " "))
 	for _, v := range p.EnvSet {
 		fmt.Printf("env.set %s=%s\n", v.Name, v.Value)
+	}
+	if k := p.Packages; k != nil {
+		fmt.Println("\ndependencies only through the package proxy; the public registries under packages are denied on every port")
+		for _, eco := range policy.Ecosystems {
+			u := k.URLs[eco.Name]
+			if u.Value == "" {
+				fmt.Printf("  %-9s no URL, so nothing can be downloaded\n", eco.Name)
+				continue
+			}
+			fmt.Printf("  %-9s %-44s %s\n", eco.Name, u.Value, u.Origin)
+		}
 	}
 	fmt.Printf("\nplus the built-in sensitive list, %d patterns that no rule can override\n", len(p.Floor))
 	fmt.Printf("and the built-in guarded list, %d patterns that only a rule that names them opens\n", len(p.Guarded))

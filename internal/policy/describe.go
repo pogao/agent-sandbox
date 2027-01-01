@@ -26,6 +26,15 @@ func Describe(p *Policy) string {
 	}
 	line("Always blocked, whatever the task: SSH keys, cloud and git credentials, browser and password-manager data, shell history, and .env files; also changing shell startup files, launch agents, git hooks, and git config (so git init, git clone, and git config fail).")
 	line("Network hosts you may reach: %s. Everything else is blocked, including direct connections that ignore the HTTP proxy settings.", texts(p.NetAllow, "none"))
+	if k := p.Packages; k != nil {
+		var urls []string
+		for _, eco := range Ecosystems {
+			if u := k.URL(eco.Name); u != "" {
+				urls = append(urls, eco.Name+" "+u)
+			}
+		}
+		line("Dependencies come only through a package proxy, which holds back new and known-bad releases: %s. The public registries are blocked, and the package managers are set up for the proxy; leave their registry settings alone. If the proxy refuses a release, pick another version or say what you could not install.", strings.Join(urls, ", "))
+	}
 	if !p.ExecDefaultAllow {
 		line("Programs you may run: %s", texts(p.ExecAllow, "none"))
 	} else if deny := texts(p.ExecDeny, ""); deny != "" {

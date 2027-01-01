@@ -233,6 +233,102 @@ home:
   copy_in: [~/.gitconfig]
 ```
 
+### `packages.proxy`, `packages.registries`
+
+Dependencies come only through a package proxy, such as
+[pkgwarden](https://github.com/pogao/pkgwarden), which holds back new and known-bad releases.
+
+```yaml
+packages:
+  proxy: http://127.0.0.1:8080    # a proxy with pkgwarden's layout: /npm/, /pypi/simple/, /rubygems, /go, /cargo/index/
+  registries:                     # optional: one URL for an ecosystem, in place of what proxy gives it
+    go: https://goproxy.example.com
+```
+
+`registries` takes `npm`, `pypi`, `rubygems`, `go`, and `cargo`. Either key alone turns the option
+on. The guarantee is the network rule; the client settings below are a convenience.
+
+- **Allowed:** the host and port of each URL in use, and nothing wider. The run may connect there,
+  but not listen on that port, whatever else allows it: a run that took a stopped proxy's place
+  could serve packages to every program that uses it.
+- **Denied, on every port, whatever the policy and its presets allow:** the public registries of
+  all five ecosystems, also those without a URL. An ecosystem without a URL cannot download at all.
+
+| Ecosystem | Denied hosts |
+|-----------|--------------|
+| npm | `registry.npmjs.org`, `registry.yarnpkg.com` |
+| PyPI | `pypi.org`, `files.pythonhosted.org`, `pypi.python.org` |
+| RubyGems | `rubygems.org`, `*.rubygems.org` |
+| Go | `proxy.golang.org` |
+| Cargo | `crates.io`, `index.crates.io`, `static.crates.io` |
+
+`sum.golang.org` stays as the policy has it: it serves no packages, and `go` checks downloads there.
+`toolchain/go` allows it.
+
+A URL is `http` or `https`, with a host, and optionally a port and a path. One with a user name, a
+password, a query, or a fragment is refused when the file is read, because a credential would reach
+the agent through its environment. So is a URL whose host is one of the denied registries, and one
+that a `network.deny` of the policy covers. The last file that sets a key wins, key by key, and
+nothing unsets it; a preset fills in only what no file set.
+
+`asbx run --package-proxy URL` sets `packages.proxy` after every file and overlay, with a policy
+file or with the built-in default. The default's `default-policy.yaml` then holds the key. An entry
+of `registries` in a file still wins for its ecosystem. `policy generate --package-proxy URL`
+writes the key into the draft.
+
+For each ecosystem that has a URL, `asbx` sets these in the run's environment. What `env.pass`
+brings comes first, these replace it, and `env.set` has the last word. `B` is the URL of the
+ecosystem, `H` its host.
+
+| Client | Setting | Checked |
+|--------|---------|---------|
+| go | `GOPROXY=B`, with no `,direct` | Through pkgwarden, in the sandbox |
+| npm | `npm_config_registry=B` | Through pkgwarden, in the sandbox |
+| pnpm | `npm_config_registry=B` | Not run: pnpm's documents do not say whether it reads the variable |
+| Yarn 1 | `YARN_REGISTRY=B`; it ignores `npm_config_registry` | Through pkgwarden, in the sandbox |
+| Yarn 2 and later | `YARN_NPM_REGISTRY_SERVER=B`, and for `http` `YARN_UNSAFE_HTTP_WHITELIST=H` | Not run. Yarn's documents say a list cannot be set through the environment, so an `http` proxy may need `unsafeHttpWhitelist` in `.yarnrc.yml` |
+| bun | `BUN_CONFIG_REGISTRY=B` | Not run; from bun's documents |
+| pip | `PIP_INDEX_URL=B`, and `PIP_TRUSTED_HOST=H:PORT` for `http` to a host that is not loopback | Through pkgwarden, in the sandbox |
+| uv | `UV_DEFAULT_INDEX=B` | Through pkgwarden, outside the sandbox. uv does not run in the sandbox: its cache needs a file named `.git`, which the sensitive list refuses |
+| Poetry | none: its sources are part of the project | From Poetry's documents |
+| Bundler | `BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/=B` | Through pkgwarden, in the sandbox |
+| gem | `GEMRC`, naming a file that `asbx` writes afresh into `${tmp}` with `B/` as the only source | Through pkgwarden, in the sandbox |
+| cargo | source replacement in `$CARGO_HOME/config.toml`; no variable exists for it | Not run; from Cargo's documents |
+
+With a throwaway home, `asbx` writes `~/.cargo/config.toml` there, unless `CARGO_HOME` lies
+elsewhere or `home.copy_in` brought that file. With the real home it writes nothing, and the line at
+the start of the run says that cargo is not set up. These lines do it, with the URL of the proxy:
+
+```toml
+[source.crates-io]
+replace-with = "package-proxy"
+
+[source.package-proxy]
+registry = "sparse+http://127.0.0.1:8080/cargo/index/"
+```
+
+`asbx` writes either file only where the policy lets the run read it, and never through a link or
+into a file it did not create: a run may have written to `${tmp}` before, when `--tmp` is reused.
+When it cannot, the line at the start says that gem or cargo is not set up and why, and `GEMRC` is
+left out. The built-in default does not let the run read `~/.cargo`, so cargo is not set up there;
+`--overlay` with `filesystem: {read: ["~/.cargo/config.toml"]}` sets it up.
+
+A client with no setting fails closed: it asks the public registry and is refused. At the start of
+a run, `asbx` names the proxy and the ecosystems it serves, and connects to each proxy host once,
+outside the sandbox; if that fails, it says so and the run goes on. A proxy given as a name that
+resolves to this machine or the local network is refused by the run's proxy, so the start line
+asks for the address. At the end, each refused registry gets one line that names the setting of its
+clients. `generate` and `suggest` propose no rule for such a registry; they list it under "Public
+registries that the package proxy closes", with the proxy's URL for it.
+
+`policy lint` warns about a proxy reached over `http` on another machine; about an allow that
+reaches `github.com`, `codeload.github.com`, `raw.githubusercontent.com`,
+`objects.githubusercontent.com`, `gitlab.com`, or `bitbucket.org`, because the run can fetch any
+package hosted there straight from that host, past the proxy and its checks (`GOPROXY=direct`,
+`npm install github:owner/repo`, `pip install git+https://...`, a `git:` source in a Gemfile); and
+about an `env.set` that gives a variable of the table another value. A proxy on `localhost:2375` or `localhost:9222` is an error, as for
+`network.allow`. A preset that allows a registry the option closes gets no finding.
+
 ### `platform.macos.mach_lookup`, `platform.macos.not_needed`, `platform.macos.raw_sbpl`
 
 An escape hatch for needs the other keys cannot express. `mach_lookup` names system services, and
@@ -419,3 +515,10 @@ not open them without anybody deciding.
 | A directory that holds several projects, such as `~/repos`, is accepted as a workspace, and a run there may write all of them | Medium | Nothing tells a directory of projects from one project. Run from the project itself |
 | A process that starts its own session (`setsid`) keeps running after the run | Low | macOS offers no way to find it again. It stays in the sandbox and has lost the proxy. The same goes for background processes of an interactive run |
 | Data can leave through any host the policy allows | Accepted | See `../PLAN.md` §1.4 |
+| With `packages.proxy`, the run can fetch any package hosted on a code host the policy allows straight from that host, past the proxy and its checks: `GOPROXY=direct` or `GOPRIVATE` for every Go module there, `npm install github:owner/repo`, `pip install git+https://...`, a `git:` source in a Gemfile, or any git or tarball URL. Allowing `github.com` to push opens this for everything hosted on GitHub | Medium | The policy language knows hosts, not what is fetched from them. `policy lint` warns about the common code hosts. Allow one only if the task needs it |
+| With `packages.proxy`, the names of the packages a run asks for reach the public registries through the proxy, and a Go module path reaches the server it names. A run can send a little data that way | Low | The same limit as `proxy.golang.org` without the option (`../PLAN.md` §1.4) |
+| With `packages.proxy`, `sum.golang.org` is reached directly when the policy allows it | Low | It serves no packages, and `go` needs it |
+| A package proxy that needs a token is not supported | Not a hole | The token would have to be in the run's environment |
+| Whatever else a package proxy serves is reachable: for pkgwarden, `/metrics` and `/api/v1/check` | Low | The rule is for a host and a port |
+| Poetry, and cargo with the real home, are not set up for a package proxy | Not a hole | They fail closed |
+| `asbx policy check` and `suggest` read the policy file, not `--package-proxy` | Low | Put `packages.proxy` in the file to keep them in step with the run |

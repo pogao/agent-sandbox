@@ -17,13 +17,14 @@ import (
 	"github.com/pogao/agent-sandbox/presets"
 )
 
-const generateUsage = "policy generate [--extends PRESET]... [--out DIR] [--setting tight|default|loose] [--siblings N] [--subdomains N] [--state-dirs=BOOL] TRACE..."
+const generateUsage = "policy generate [--extends PRESET]... [--package-proxy URL] [--out DIR] [--setting tight|default|loose] [--siblings N] [--subdomains N] [--state-dirs=BOOL] TRACE..."
 
 func policyGenerate(args []string) error {
 	fs := newFlags()
 	var extends list
 	fs.Var(&extends, "extends", "")
 	out := fs.String("out", "", "")
+	packageProxy := fs.String("package-proxy", "", "")
 	thresholds := thresholdFlags(fs)
 	paths, err := parse(fs, generateUsage, args)
 	if err != nil {
@@ -59,10 +60,16 @@ func policyGenerate(args []string) error {
 	if err != nil {
 		return err
 	}
+	if *packageProxy != "" { // the registries it closes are denied, so no rule is proposed for them
+		if err := base.SetPackageProxy(*packageProxy, policy.Origin{File: "--package-proxy"}); err != nil {
+			return err
+		}
+	}
 	d, err := generate.Generate(base, extends, in, opts)
 	if err != nil {
 		return err
 	}
+	d.PackageProxy = *packageProxy
 	if len(fits) > 0 {
 		grants := map[string][]string{}
 		for _, f := range fits {

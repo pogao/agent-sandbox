@@ -106,6 +106,9 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 			fmt.Fprintf(&b, "  and %d more; %s lists all\n", more, all)
 		}
 	}
+	for _, l := range registryLines(p, t.Events()) {
+		say("%s", l)
+	}
 	if len(found[searched]) > 0 {
 		const most = 8
 		areas := generate.Areas(t, found[searched])

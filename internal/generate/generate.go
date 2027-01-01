@@ -22,6 +22,9 @@ type Draft struct {
 	Rules   []Proposal
 	EnvPass []string
 	Notes   []Note
+	// PackageProxy is written as packages.proxy. The caller set it in the
+	// document that Generate started from.
+	PackageProxy string
 
 	picked []Fit
 	study  *study

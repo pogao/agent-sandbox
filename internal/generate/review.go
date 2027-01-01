@@ -33,6 +33,8 @@ var topics = []struct {
 		"A wider rule does not open these; only one that names the place does. They hold credentials, personal files, or what runs later outside the sandbox, so nothing is proposed. If the task needs one, name it in an overlay for the run that needs it (--overlay), or in the policy if every run does."},
 	{paidHost, "Refused paid model hosts",
 		"The cost guard refuses these hosts whatever the policy says. Point the agent at a free or a scripted model."},
+	{closedRegistry, "Public registries that the package proxy closes",
+		"With a package proxy, dependencies come only through it, so no rule is proposed for these. The client asked the public registry because it was not pointed at the proxy; each line names the proxy's URL for it. See docs/policy-reference.md for the setting of each client."},
 	{ruled, "Denied by a rule",
 		"Somebody decided this already, so nothing is proposed. To change the decision, edit the rule that is named."},
 	{refusedButCovered, "Refused while recording, but allowed by a preset",

@@ -108,7 +108,10 @@ type Policy struct {
 	// one would move the denied path out from under its rule.
 	Pinned []Rule
 
+	// NetAllow and NetDeny end with the rules of the package proxy, if there
+	// is one: ConnectOnly allows, and denies in RegistrySection.
 	NetAllow, NetDeny []Rule
+	Packages          *Packages
 
 	ExecDefaultAllow    bool
 	ExecAllow, ExecDeny []Rule
@@ -161,6 +164,7 @@ func (rv Resolver) Resolve(d *Document) (*Policy, error) {
 		MachNotNeeded:    services("platform.macos.not_needed", d.MachNotNeeded),
 		RawSBPL:          d.RawSBPL,
 	}
+	r.packages(d, p)
 	for _, raw := range d.RawSBPL {
 		if m := rawForbidden.FindString(raw.Value); m != "" {
 			r.fail(raw.Origin, "raw_sbpl may not contain %q: files, network, and exec have their own sections, and no policy lets a run start or control programs outside the sandbox", m)

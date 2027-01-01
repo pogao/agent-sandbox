@@ -241,12 +241,27 @@ func (p *Policy) decideNet(e event.Event) Decision {
 	}
 	for _, r := range p.NetDeny {
 		if r.Host.Match(e.Target, e.Busy) {
-			return by(ByDeny, r)
+			d := by(ByDeny, r)
+			if r.Section == RegistrySection {
+				d.Note = p.Packages.closedNote(r.Text)
+			}
+			return d
+		}
+	}
+	for _, r := range p.NetAllow {
+		if r.ConnectOnly() && e.Kind == event.NetListen && r.Host.Match(e.Target, e.Busy) {
+			d := by(ByDeny, r)
+			d.Note = "the package proxy's port: the run may connect to it but not listen on it, whatever else allows that; a run in the proxy's place could serve packages to every program that uses it"
+			return d
 		}
 	}
 	for _, r := range p.NetAllow {
 		if r.Host.Match(e.Target, e.Busy) {
-			return by(ByAllow, r)
+			d := by(ByAllow, r)
+			if r.ConnectOnly() {
+				d.Note = "the package proxy: the run may connect to it, but not listen on its port"
+			}
+			return d
 		}
 	}
 	d := Decision{Reason: ByDefault}
@@ -288,6 +303,9 @@ func (r Rule) Grants(e event.Event, target glob.Path) bool {
 		return (e.Kind == event.NetConnect || e.Kind == event.NetListen) && r.Host.Match(e.Target, e.Busy)
 	case "platform.macos.mach_lookup":
 		return e.Kind == event.Platform && e.Target == "mach-lookup "+r.Text
+	}
+	if r.ConnectOnly() {
+		return e.Kind == event.NetConnect && r.Host.Match(e.Target, e.Busy)
 	}
 	return false
 }

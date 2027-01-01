@@ -260,6 +260,7 @@ const (
 	grantable
 	onFloor
 	onGuarded
+	closedRegistry
 	ruled
 	paidHost
 	localName
@@ -299,6 +300,8 @@ func (s *study) sort(a *access, p *policy.Policy) (t topic, detail string) {
 			return grantable, ""
 		}
 		return onGuarded, strings.TrimPrefix(d.Rule, "guarded ")
+	case d.Reason == policy.ByDeny && strings.HasPrefix(d.Rule, policy.RegistrySection+" "):
+		return closedRegistry, d.Note
 	case d.Reason == policy.ByDeny:
 		detail = d.Rule + " (" + d.Origin.String() + ")"
 		if d.Note != "" {
