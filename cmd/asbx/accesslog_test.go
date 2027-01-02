@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"strings"
 	"testing"
@@ -12,6 +15,7 @@ import (
 	"github.com/pogao/agent-sandbox/internal/accesslog"
 	"github.com/pogao/agent-sandbox/internal/backend"
 	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/netproxy"
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
 
@@ -199,6 +203,79 @@ func TestLogCountsUnparsedReports(t *testing.T) {
 	var f accesslog.Footer
 	json.Unmarshal([]byte(rows[len(rows)-1]), &f)
 	if f.Unparsed != 1 || f.Lines != 2 {
+		t.Errorf("footer: %+v", f)
+	}
+}
+
+// A tunnel still open when the run ends gets its closing line, with the bytes
+// that went through it, before the footer; what had not ended is counted.
+func TestLogGetsTheLastLinesOfOpenTunnels(t *testing.T) {
+	l, _, path := testLog(t, backend.Enforce, "", false)
+	host, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close()
+	hold := make(chan struct{})
+	defer close(hold)
+	go func() {
+		c, err := host.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		io.ReadFull(c, make([]byte, 5))
+		io.WriteString(c, "world!")
+		<-hold
+	}()
+	p, err := netproxy.Start(netproxy.Config{Log: l.proxy, AllowLiteral: func(string) bool { return true }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", p.Port()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	fmt.Fprintf(c, "CONNECT %s HTTP/1.1\r\nHost: %[1]s\r\n\r\n", host.Addr())
+	br := bufio.NewReader(c)
+	if line, _ := br.ReadString('\n'); !strings.Contains(line, "200") {
+		t.Fatalf("CONNECT answered %q", line)
+	}
+	br.ReadString('\n')
+	io.WriteString(c, "hello")
+	io.ReadFull(br, make([]byte, 6))
+
+	l.closeProxy(p)
+	line := l.close(&backend.Result{}, nil)
+	var closed *accesslog.Entry
+	for _, e := range entriesOf(t, path) {
+		if e.Kind == accesslog.KindClose {
+			closed = &e
+		}
+	}
+	if closed == nil || closed.Sent != 5 || closed.Received != 6 {
+		t.Errorf("closing line: %+v", closed)
+	}
+	if strings.Contains(line, "had not ended") {
+		t.Errorf("last line: %s", line)
+	}
+}
+
+// The footer and the run's last line count the requests of the proxy that had
+// not ended when the log was closed.
+func TestLogCountsOpenProxyRequests(t *testing.T) {
+	l, _, path := testLog(t, backend.Enforce, "", false)
+	l.proxyOpen = 2
+	line := l.close(&backend.Result{}, nil)
+	if !strings.Contains(line, "; 2 requests of the proxy had not ended when the log was closed") {
+		t.Errorf("last line: %s", line)
+	}
+	data, _ := os.ReadFile(path)
+	rows := strings.Split(strings.TrimSpace(string(data)), "\n")
+	var f accesslog.Footer
+	json.Unmarshal([]byte(rows[len(rows)-1]), &f)
+	if f.ProxyOpen != 2 || !strings.Contains(f.Text(), "2 requests of the proxy had not ended") {
 		t.Errorf("footer: %+v", f)
 	}
 }

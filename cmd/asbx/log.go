@@ -112,6 +112,8 @@ func printLog(out *bufio.Writer, r io.Reader, filter logFilter, follow, hosts bo
 				sum.print(out)
 			}
 			fmt.Fprintln(out, it.Footer.Text())
+		case it.Entry != nil && hosts && it.Entry.Kind == accesslog.KindClose:
+			sum.close(it.Entry) // counted when the filter keeps its net.connect
 		case it.Entry != nil && filter.keep(it.Entry):
 			if hosts {
 				sum.add(it.Entry)
@@ -146,6 +148,8 @@ type hostSums map[string]*hostSum
 type hostSum struct {
 	allowed, denied int
 	sent, received  int64
+	// open holds the tunnels of the proxy whose closing line has not come.
+	open map[int64]bool
 }
 
 func (s *hostSums) add(e *accesslog.Entry) {
@@ -157,7 +161,7 @@ func (s *hostSums) add(e *accesslog.Entry) {
 	}
 	h := (*s)[e.Target]
 	if h == nil {
-		h = &hostSum{}
+		h = &hostSum{open: map[int64]bool{}}
 		(*s)[e.Target] = h
 	}
 	switch e.Verdict {
@@ -166,8 +170,20 @@ func (s *hostSums) add(e *accesslog.Entry) {
 	case event.Deny:
 		h.denied++
 	}
+	if e.Src == accesslog.Proxy && e.Kind == string(event.NetConnect) && e.Verdict == event.Allow && e.Conn != 0 {
+		h.open[e.Conn] = true
+	}
 	h.sent += e.Sent
 	h.received += e.Received
+}
+
+// close adds the bytes of a tunnel to its host, if its net.connect was added.
+func (s hostSums) close(e *accesslog.Entry) {
+	if h := s[e.Target]; h != nil && h.open[e.Conn] {
+		delete(h.open, e.Conn)
+		h.sent += e.Sent
+		h.received += e.Received
+	}
 }
 
 func (s hostSums) print(out io.Writer) {
@@ -178,6 +194,14 @@ func (s hostSums) print(out io.Writer) {
 	slices.Sort(names)
 	for _, name := range names {
 		h := s[name]
-		fmt.Fprintf(out, "%s  allowed %d, denied %d, sent %d bytes, received %d bytes\n", accesslog.Show(name), h.allowed, h.denied, h.sent, h.received)
+		fmt.Fprintf(out, "%s  allowed %d, denied %d, sent %d bytes, received %d bytes", accesslog.Show(name), h.allowed, h.denied, h.sent, h.received)
+		switch n := len(h.open); n {
+		case 0:
+		case 1:
+			fmt.Fprint(out, "; 1 connection has no closing line, so its bytes are not counted")
+		default:
+			fmt.Fprintf(out, "; %d connections have no closing line, so their bytes are not counted", n)
+		}
+		fmt.Fprintln(out)
 	}
 }

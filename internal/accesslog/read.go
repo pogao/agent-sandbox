@@ -226,6 +226,9 @@ func (f Footer) Text() string {
 	if f.Unparsed > 0 {
 		b.WriteString("\nasbx: " + UnparsedText(f.Unparsed))
 	}
+	if f.ProxyOpen > 0 {
+		b.WriteString("\nasbx: " + ProxyOpenText(f.ProxyOpen))
+	}
 	if f.Incomplete != "" {
 		fmt.Fprintf(&b, "\nasbx: incomplete: %s", prose(f.Incomplete))
 	}
@@ -239,6 +242,12 @@ func UnparsedText(n int) string {
 		return "1 report could not be read and is shown as unparsed (kind platform, op unparsed, no program)"
 	}
 	return fmt.Sprintf("%d reports could not be read and are shown as unparsed (kind platform, op unparsed, no program)", n)
+}
+
+// ProxyOpenText tells of requests of the proxy that had not ended when the log
+// was closed.
+func ProxyOpenText(n int) string {
+	return fmt.Sprintf("%d requests of the proxy had not ended when the log was closed, so their last lines and their bytes are missing", n)
 }
 
 // BadText tells of a line that is not part of a log, without printing it.

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -220,4 +221,137 @@ func TestForwardWhenTheDialEndsLate(t *testing.T) {
 	}
 	<-dialed
 	time.Sleep(50 * time.Millisecond)
+}
+
+// Close ends every open tunnel and request and waits for their handlers, so
+// that each has logged the bytes that went through it before Close returns.
+func TestCloseLogsOpenConnections(t *testing.T) {
+	hold := make(chan struct{})
+	defer close(hold)
+	tunnelHost, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tunnelHost.Close()
+	go func() {
+		c, err := tunnelHost.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		io.ReadFull(c, make([]byte, 5))
+		io.WriteString(c, "world")
+		<-hold
+	}()
+	answered := make(chan struct{})
+	webHost := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "part")
+		w.(http.Flusher).Flush()
+		close(answered)
+		select {
+		case <-hold:
+		case <-r.Context().Done():
+		}
+	}))
+	defer webHost.Close()
+
+	var got entries
+	cfg := Config{Log: got.add}
+	cfg.resolve = func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("203.0.113.1")}, nil
+	}
+	cfg.dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if strings.HasSuffix(addr, ":443") {
+			return new(net.Dialer).DialContext(ctx, network, tunnelHost.Addr().String())
+		}
+		return new(net.Dialer).DialContext(ctx, network, webHost.Listener.Addr().String())
+	}
+	p, err := Start(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dial := func() (net.Conn, *bufio.Reader) {
+		c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", p.Port()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c, bufio.NewReader(c)
+	}
+	tunnel, tr := dial()
+	defer tunnel.Close()
+	io.WriteString(tunnel, "CONNECT site.example:443 HTTP/1.1\r\nHost: site.example:443\r\n\r\n")
+	tr.ReadString('\n')
+	tr.ReadString('\n')
+	io.WriteString(tunnel, "hello")
+	io.ReadFull(tr, make([]byte, 5))
+	got.wait(t, 1)
+	web, _ := dial()
+	defer web.Close()
+	io.WriteString(web, "GET http://site.example/x HTTP/1.1\r\nHost: site.example\r\n\r\n")
+	<-answered
+	time.Sleep(100 * time.Millisecond) // for the proxy to read the answer so far
+
+	p.Close()
+	got.mu.Lock()
+	list := append([]accesslog.Entry(nil), got.list...)
+	got.mu.Unlock()
+	var closed, request *accesslog.Entry
+	for i, e := range list {
+		switch e.Kind {
+		case accesslog.KindClose:
+			closed = &list[i]
+		case accesslog.KindHTTP:
+			request = &list[i]
+		}
+	}
+	if closed == nil || closed.Conn != 1 || closed.Sent != 5 || closed.Received != 5 {
+		t.Errorf("the open tunnel's closing line: %+v", closed)
+	}
+	if request == nil || request.Conn != 2 || request.Sent == 0 || request.Received == 0 || request.Status != http.StatusOK {
+		t.Errorf("the open request's line: %+v", request)
+	}
+	if n := p.Running(); n != 0 {
+		t.Errorf("%d requests still handled", n)
+	}
+}
+
+// Close waits only so long; what it did not see end is counted, since its last
+// line comes too late for the log.
+func TestCloseCountsWhatDidNotEnd(t *testing.T) {
+	release, dialing := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	var got entries
+	cfg := Config{Log: got.add, closeWait: 100 * time.Millisecond}
+	cfg.resolve = func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("203.0.113.1")}, nil
+	}
+	cfg.dial = func(context.Context, string, string) (net.Conn, error) {
+		close(dialing)
+		<-release // a dial that does not heed its context
+		return nil, errors.New("released")
+	}
+	p, err := Start(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", p.Port()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	io.WriteString(c, "CONNECT site.example:443 HTTP/1.1\r\nHost: site.example:443\r\n\r\n")
+	<-dialing
+	closed := make(chan struct{})
+	go func() {
+		p.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Close waits for a request that does not end")
+	}
+	if n := p.Running(); n != 1 {
+		t.Errorf("Running says %d, want 1", n)
+	}
 }

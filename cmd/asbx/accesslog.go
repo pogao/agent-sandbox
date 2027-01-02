@@ -12,6 +12,7 @@ import (
 	"github.com/pogao/agent-sandbox/internal/backend"
 	"github.com/pogao/agent-sandbox/internal/backend/seatbelt"
 	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/netproxy"
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
 
@@ -50,6 +51,7 @@ type accessLog struct {
 	checked    map[int]bool
 	listened   map[int]bool
 	delay      delays
+	proxyOpen  int // requests of the proxy that had not ended when it closed
 }
 
 // openAccessLog creates the log before anything runs. Without it, nothing
@@ -211,6 +213,7 @@ func (l *accessLog) close(res *backend.Result, runErr error) string {
 	}
 	l.mu.Lock()
 	f.KernelDelay = l.delay.summary()
+	f.ProxyOpen = l.proxyOpen
 	l.mu.Unlock()
 	err := l.w.Close(f)
 	c := l.w.Counts()
@@ -225,10 +228,23 @@ func (l *accessLog) close(res *backend.Result, runErr error) string {
 	if c.Unparsed > 0 {
 		line += "; " + accesslog.UnparsedText(c.Unparsed)
 	}
+	if f.ProxyOpen > 0 {
+		line += "; " + accesslog.ProxyOpenText(f.ProxyOpen)
+	}
 	if c.Dropped > 0 {
 		line += fmt.Sprintf("; %d more were not written, because the log reached its limit", c.Dropped)
 	}
 	return line + "\n"
+}
+
+// closeProxy closes the proxy, which waits a while for the last lines of the
+// tunnels and requests still open, and keeps the number of those that had not
+// ended for the footer.
+func (l *accessLog) closeProxy(p *netproxy.Proxy) {
+	p.Close()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.proxyOpen = p.Running()
 }
 
 // delays counts how long the kernel's reports took to arrive, by tenths of

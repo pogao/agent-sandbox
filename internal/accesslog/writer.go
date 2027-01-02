@@ -64,6 +64,10 @@ type Footer struct {
 	// Foreign counts reports of other runs that held this run's tag in a
 	// name; they are left out.
 	Foreign int `json:"foreign,omitempty"`
+	// ProxyOpen counts the requests of the proxy that had not ended when the
+	// log was closed, a while after the proxy: the last line of each is
+	// missing, a tunnel's net.close or a plain request's only line.
+	ProxyOpen int `json:"proxy_open,omitempty"`
 	// Unparsed counts the entries of reports that could not be read: they
 	// have the op "unparsed", the kind "platform", and no program.
 	Unparsed int `json:"unparsed,omitempty"`

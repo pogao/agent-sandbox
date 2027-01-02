@@ -270,3 +270,35 @@ func TestLogSaysWhatCouldNotBeRead(t *testing.T) {
 		}
 	}
 }
+
+// --hosts says when a tunnel has no closing line, rather than counting its
+// bytes as none, and counts a closing line with its net.connect whatever the
+// filter.
+func TestLogHostsSaysWhatHasNoClosingLine(t *testing.T) {
+	path := writeLog(t, true,
+		accesslog.Entry{Src: accesslog.Proxy, Kind: "net.connect", Target: "a.example:443", Verdict: event.Allow, Conn: 1},
+		accesslog.Entry{Src: accesslog.Proxy, Kind: "net.connect", Target: "a.example:443", Verdict: event.Allow, Conn: 2},
+		accesslog.Entry{Src: accesslog.Proxy, Kind: accesslog.KindClose, Target: "a.example:443", Conn: 1, Sent: 10, Received: 20},
+		accesslog.Entry{Src: accesslog.Proxy, Kind: "net.connect", Target: "b.example:443", Verdict: event.Allow, Conn: 3},
+		accesslog.Entry{Src: accesslog.Proxy, Kind: "net.connect", Target: "b.example:443", Verdict: event.Allow, Conn: 4},
+		accesslog.Entry{Src: accesslog.Proxy, Kind: "net.connect", Target: "c.example:443", Verdict: event.Deny, Conn: 5},
+	)
+	for _, f := range []logFilter{{}, {verdict: "allow"}, {kinds: []string{"net.connect"}}} {
+		out := readLogOutput(t, path, f, false, true)
+		for _, want := range []string{
+			"a.example:443  allowed 2, denied 0, sent 10 bytes, received 20 bytes; 1 connection has no closing line, so its bytes are not counted\n",
+			"b.example:443  allowed 2, denied 0, sent 0 bytes, received 0 bytes; 2 connections have no closing line, so their bytes are not counted\n",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%+v: no %q in\n%s", f, want, out)
+			}
+		}
+		if f.verdict == "" && !strings.Contains(out, "c.example:443  allowed 0, denied 1, sent 0 bytes, received 0 bytes\n") {
+			t.Errorf("a refused tunnel is not open:\n%s", out)
+		}
+	}
+	// A filter that leaves out the net.connect leaves out its bytes too.
+	if out := readLogOutput(t, path, logFilter{verdict: "deny"}, false, true); strings.Contains(out, "a.example") {
+		t.Errorf("--verdict deny:\n%s", out)
+	}
+}

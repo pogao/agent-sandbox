@@ -216,7 +216,7 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 	if err != nil {
 		return nil, err
 	}
-	defer proxy.Close()
+	defer alog.closeProxy(proxy) // before the log's footer
 	ports := append([]int{proxy.Port()}, s.ports...)
 	opensPorts := mode == backend.Observe || p.AnyLoopback()
 	if opensPorts {

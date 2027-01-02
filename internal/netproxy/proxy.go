@@ -34,10 +34,15 @@ type Config struct {
 	// then what came of what was let through. It must not block.
 	Log func(accesslog.Entry)
 
-	// resolve and dial are replaced in tests.
-	resolve func(ctx context.Context, host string) ([]netip.Addr, error)
-	dial    func(ctx context.Context, network, addr string) (net.Conn, error)
+	// resolve, dial, and closeWait are replaced in tests.
+	resolve   func(ctx context.Context, host string) ([]netip.Addr, error)
+	dial      func(ctx context.Context, network, addr string) (net.Conn, error)
+	closeWait time.Duration
 }
+
+// closeWait is how long Close waits for the requests it ended to finish, so
+// that each logs what went through it.
+const closeWait = 2 * time.Second
 
 // Proxy listens on loopback until closed.
 type Proxy struct {
@@ -51,6 +56,11 @@ type Proxy struct {
 	paid    []string
 	tunnels map[net.Conn]struct{}
 	conns   atomic.Int64 // requests received, to number them in the log
+	// handlers counts the requests being handled. Once closing is set, none
+	// is added.
+	handlers sync.WaitGroup
+	running  int
+	closing  bool
 }
 
 // Start listens on a random loopback port.
@@ -62,6 +72,9 @@ func Start(cfg Config) (*Proxy, error) {
 	}
 	if cfg.dial == nil {
 		cfg.dial = (&net.Dialer{Timeout: 20 * time.Second}).DialContext
+	}
+	if cfg.closeWait == 0 {
+		cfg.closeWait = closeWait
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -76,15 +89,53 @@ func Start(cfg Config) (*Proxy, error) {
 // Port is the loopback port clients connect to.
 func (p *Proxy) Port() int { return p.ln.Addr().(*net.TCPAddr).Port }
 
-// Close stops the proxy and every open tunnel.
+// Close stops the proxy and every open tunnel and request, and waits a while
+// for their handlers to log what went through them.
 func (p *Proxy) Close() error {
 	err := p.server.Close()
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.closing = true
 	for c := range p.tunnels {
 		c.Close()
 	}
+	p.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		p.handlers.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(p.cfg.closeWait):
+	}
 	return err
+}
+
+// Running counts the requests still being handled. After Close, their last
+// line comes too late for the log.
+func (p *Proxy) Running() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.running
+}
+
+// begin counts a request being handled, unless the proxy is closing.
+func (p *Proxy) begin() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closing {
+		return false
+	}
+	p.handlers.Add(1)
+	p.running++
+	return true
+}
+
+func (p *Proxy) end() {
+	p.mu.Lock()
+	p.running--
+	p.mu.Unlock()
+	p.handlers.Done()
 }
 
 // Records returns the distinct connections seen, in first-seen order.
@@ -127,6 +178,11 @@ func (p *Proxy) log(e accesslog.Entry) {
 }
 
 func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
+	if !p.begin() {
+		http.Error(w, "asbx proxy: closing", http.StatusServiceUnavailable)
+		return
+	}
+	defer p.end()
 	start := time.Now()
 	target, err := requestTarget(r)
 	if err != nil {
@@ -296,7 +352,9 @@ func (p *Proxy) tunnel(w http.ResponseWriter, r *http.Request, addr string) (sta
 		return http.StatusInternalServerError, 0, 0
 	}
 	defer client.Close()
-	p.track(client, up)
+	if !p.track(client, up) {
+		return http.StatusOK, 0, 0 // the proxy closed while it dialed
+	}
 	defer p.untrack(client, up)
 	if _, err := io.WriteString(client, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
 		return http.StatusOK, 0, 0
@@ -335,12 +393,17 @@ func (c *counted) Write(b []byte) (int, error) {
 	return n, err
 }
 
-func (p *Proxy) track(conns ...net.Conn) {
+// track keeps a tunnel's connections for Close, unless it has run.
+func (p *Proxy) track(conns ...net.Conn) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.closing {
+		return false
+	}
 	for _, c := range conns {
 		p.tunnels[c] = struct{}{}
 	}
+	return true
 }
 
 func (p *Proxy) untrack(conns ...net.Conn) {

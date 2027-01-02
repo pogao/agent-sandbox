@@ -3,6 +3,8 @@ package conformance
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"net"
 	"os"
 	"strings"
 	"testing"
@@ -162,4 +164,55 @@ func withoutLogLine(errOut string) string {
 		return s[:i+1]
 	}
 	return errOut
+}
+
+// A tunnel still open when the command has ended, held by a process that left
+// the command's group, gets its closing line with the bytes that went through
+// it before the footer. The process ends by itself a little later.
+func TestIntegrationLogTunnelOpenAtTheEnd(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	host, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close()
+	go func() {
+		c, err := host.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		io.ReadFull(c, make([]byte, 5))
+		io.WriteString(c, "world!")
+		io.Copy(io.Discard, c) // until the proxy closes the tunnel
+	}()
+	target := host.Addr().String()
+	pf := w.policyFile(group{Policy: strings.Replace(ordinary, "[example.com]", `[example.com, "`+target+`"]`, 1)})
+	// The child leaves the group, so that asbx does not stop it, opens the
+	// tunnel, tells the parent, and holds the tunnel for three seconds.
+	hold := `use IO::Socket::INET; use POSIX; my ($port) = $ENV{HTTPS_PROXY} =~ /:(\d+)/;
+		pipe(my $r, my $w) or die; my $pid = fork; die unless defined $pid;
+		if ($pid) { close $w; my $ok = <$r>; print $ok; exit 0 }
+		close $r; POSIX::setsid(); open STDIN, "</dev/null"; open STDOUT, ">/dev/null"; open STDERR, ">/dev/null";
+		my $s = IO::Socket::INET->new(PeerAddr => "127.0.0.1", PeerPort => $port) or exit 1;
+		print $s "CONNECT $ARGV[0] HTTP/1.1\r\nHost: $ARGV[0]\r\n\r\n"; my $l = <$s>; <$s>;
+		print $s "hello"; read($s, my $b, 6); print $w "tunnel $b\n"; close $w; sleep 3;`
+	out, errOut, _ := w.run(asbx, "run", []string{"--policy", pf}, "/usr/bin/perl", "-e", hold, target)
+	if !strings.Contains(out, "tunnel world!") {
+		t.Fatalf("the tunnel did not open: %q\n%s", out, errOut)
+	}
+	lf := readLog(t, w.root+"/trace/"+accesslog.FileName)
+	var closed *accesslog.Entry
+	for i, e := range lf.entries {
+		if e.Kind == accesslog.KindClose && e.Target == target {
+			closed = &lf.entries[i]
+		}
+	}
+	if closed == nil || closed.Sent != 5 || closed.Received != 6 {
+		t.Errorf("closing line: %+v\n%s", closed, errOut)
+	}
+	if lf.footer == nil || lf.footer.ProxyOpen != 0 {
+		t.Errorf("footer: %+v", lf.footer)
+	}
 }
