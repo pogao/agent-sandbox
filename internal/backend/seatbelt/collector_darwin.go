@@ -173,13 +173,14 @@ func cutRoots(dirs []string) []string {
 
 // cutReport reports whether a message without the tag is a report the kernel
 // cut, of a path under one of the roots. The kernel keeps about 1,000
-// characters and ends the message with "<…>".
+// characters and ends the message with "<…>". Whatever stands before the
+// path counts for nothing: some operations write "path:" there.
 func (c *collector) cutReport(msg string) bool {
 	if !strings.HasSuffix(msg, "<…>") || utf8.RuneCountInString(msg) < 900 || !reportStart.MatchString(msg) {
 		return false
 	}
 	folded := glob.Fold(msg)
-	return slices.ContainsFunc(c.roots, func(root string) bool { return strings.Contains(folded, " "+root+"/") })
+	return slices.ContainsFunc(c.roots, func(root string) bool { return strings.Contains(folded, root+"/") })
 }
 
 func (c *collector) read(out io.Reader) {

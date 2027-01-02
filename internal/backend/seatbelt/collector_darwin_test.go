@@ -191,13 +191,16 @@ func TestCollectorTakesCutReports(t *testing.T) {
 	cut := ("Sandbox: perl(55) deny(1) file-read-data /w/A \"q\"/" + long)[:1008] + "<…>"
 	c.line(msg(cut))
 	c.line(msg(("Sandbox: perl(55) allow file-write-create /w/A \"q\"/" + long)[:1008] + "<…>"))
+	// Some operations write "path:" before the path.
+	xattr := ("Sandbox: cp(57) allow file-write-xattr path:/w/a \"q\"/" + long)[:1008] + "<…>"
+	c.line(msg(xattr))
 	// Not cut, or not under a root, or short, or not a report: another
 	// program's.
 	c.line(msg("Sandbox: perl(56) deny(1) file-read-data /w/a \"q\"/x\nasbx-other"))
 	c.line(msg(("Sandbox: perl(55) deny(1) file-read-data /elsewhere/" + long)[:1008] + "<…>"))
 	c.line(msg("Sandbox: perl(55) deny(1) file-read-data /w/a \"q\"/x<…>"))
 	c.line(msg(("not a report /w/a \"q\"/" + long)[:1008] + "<…>"))
-	if len(got) != 2 || c.cut != 2 || c.foreign != 4 || len(c.agg.records) != 0 {
+	if len(got) != 3 || c.cut != 3 || c.foreign != 4 || len(c.agg.records) != 0 {
 		t.Fatalf("reports %d, cut %d, foreign %d, recorded %d", len(got), c.cut, c.foreign, len(c.agg.records))
 	}
 	if r := got[0]; r.RawOp != event.OpCut || r.Verdict != event.Deny || r.Arg != cut || r.Proc != "" {
@@ -205,5 +208,8 @@ func TestCollectorTakesCutReports(t *testing.T) {
 	}
 	if got[1].Verdict != event.Deny {
 		t.Errorf("a cut report of an allow is kept as a denial: %+v", got[1])
+	}
+	if got[2].Arg != xattr || got[2].RawOp != event.OpCut {
+		t.Errorf("a report with path: %+v", got[2])
 	}
 }

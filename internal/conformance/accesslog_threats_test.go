@@ -3,6 +3,7 @@ package conformance
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -571,7 +572,7 @@ func TestIntegrationKnownGapLongPath(t *testing.T) {
 	// the words before it and the tag after it, is longer than the kernel
 	// keeps.
 	var long []string
-	for _, under := range []string{w.root + "/out", w.dirs.Workspace + "/hidden"} {
+	for _, under := range []string{w.root + "/out", w.dirs.Workspace + "/hidden", w.dirs.Workspace + "/ro"} {
 		dir := pathOfLength(under, 1000, "d")
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
@@ -587,32 +588,45 @@ func TestIntegrationKnownGapLongPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.WriteFile(short, []byte("x"), 0o644)
-	pf := w.policyFile(group{Policy: strings.Replace(ordinary, `read: ["$FAKE"]}`, `read: ["$FAKE"], deny: ["${workspace}/hidden/**"]}`, 1)})
-	_, errOut, tr := w.run(asbx, "run", []string{"--policy", pf}, "/usr/bin/perl", "-e", `for (@ARGV) { open(my $f, "<", $_) and print "READ" }`, short, long[0], long[1])
+	pf := w.policyFile(group{Policy: strings.Replace(ordinary, `read: ["$FAKE"]}`, `read: ["$FAKE"], deny: ["${workspace}/hidden/**"], deny_write: ["${workspace}/ro/**"]}`, 1)})
+	// Setting an extended attribute on a file that may be read but not
+	// changed is reported with "path:" before the path.
+	_, errOut, tr := w.run(asbx, "run", []string{"--policy", pf}, "/bin/sh", "-c", `/usr/bin/perl -e 'for (@ARGV) { open(my $f, "<", $_) and print "READ" }' "$1" "$2" "$3"; /usr/bin/xattr -w com.example.asbx v "$4"; true`, "sh", short, long[0], long[1], long[2])
 	lf := readLog(t, w.root+"/trace/"+accesslog.FileName)
 	if _, ok := lf.find(string(event.FSRead), short); !ok {
 		t.Fatalf("the path of 850 bytes is not in the log\n%s", errOut)
 	}
-	for _, p := range long {
+	for _, p := range long[:2] {
 		_, inTrace := find(tr, event.FSRead, p)
 		_, inLog := lf.find(string(event.FSRead), p)
 		if inTrace || inLog {
 			t.Errorf("the long path %s... is recorded whole: the gap is closed, so update docs/policy-reference.md", p[:60])
 		}
 	}
-	// The one under the workspace is logged as a cut report, whole and as a
-	// denial, and counted.
+	// The ones under the workspace are logged as cut reports, whole and as
+	// denials, and counted; none is taken for another program's.
 	var cut []accesslog.Entry
+	read, xattr := 0, 0
 	for _, e := range lf.entries {
-		if e.Op == event.OpCut {
-			cut = append(cut, e)
+		if e.Op != event.OpCut {
+			continue
+		}
+		cut = append(cut, e)
+		if !strings.HasSuffix(e.Target, "<…>") || e.Verdict != event.Deny || e.Kind != string(event.Platform) || e.Proc != "" {
+			t.Errorf("cut report: %+v", e)
+		}
+		if strings.HasPrefix(e.Target, "cut Sandbox: perl(") && strings.Contains(e.Target, ") deny(1) file-read-data "+w.dirs.Workspace+"/hidden/ddd") {
+			read++
+		}
+		if strings.HasPrefix(e.Target, "cut Sandbox: xattr(") && strings.Contains(e.Target, ") deny(1) file-write-xattr path:"+w.dirs.Workspace+"/ro/ddd") {
+			xattr++
 		}
 	}
-	prefix := "cut Sandbox: perl("
-	if len(cut) != 1 || !strings.HasPrefix(cut[0].Target, prefix) || !strings.Contains(cut[0].Target, ") deny(1) file-read-data "+w.dirs.Workspace+"/hidden/ddd") || !strings.HasSuffix(cut[0].Target, "<…>") || cut[0].Verdict != event.Deny || cut[0].Kind != string(event.Platform) {
-		t.Errorf("cut reports: %+v\n%s", cut, errOut)
+	if read != 1 || xattr != 1 {
+		t.Errorf("%d cut reports of the read and %d of the extended attribute, want 1 each: %+v\n%s", read, xattr, cut, errOut)
 	}
-	if lf.footer == nil || lf.footer.CutReports != 1 || !strings.Contains(errOut, "the kernel cut 1 report of a path") || !strings.Contains(tr.Incomplete, "the kernel cut 1 report(s)") {
+	n := fmt.Sprintf("the kernel cut %d reports of paths", len(cut))
+	if lf.footer == nil || lf.footer.CutReports != len(cut) || lf.footer.Foreign != 0 || !strings.Contains(errOut, n) || !strings.Contains(tr.Incomplete, fmt.Sprintf("the kernel cut %d report(s)", len(cut))) {
 		t.Errorf("footer %+v, trace %q\n%s", lf.footer, tr.Incomplete, errOut)
 	}
 }
