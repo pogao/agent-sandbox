@@ -222,6 +222,9 @@ func (l *accessLog) close(res *backend.Result, runErr error) string {
 		line += fmt.Sprintf(", %d where the sandbox did not do what the policy says (please report this)", c.Differs)
 	}
 	line += ": " + l.w.Path()
+	if c.Unparsed > 0 {
+		line += "; " + accesslog.UnparsedText(c.Unparsed)
+	}
 	if c.Dropped > 0 {
 		line += fmt.Sprintf("; %d more were not written, because the log reached its limit", c.Dropped)
 	}

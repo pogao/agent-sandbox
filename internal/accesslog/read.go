@@ -223,10 +223,22 @@ func (f Footer) Text() string {
 	if f.Foreign > 0 {
 		fmt.Fprintf(&b, "\nasbx: %d reports of other programs held this run's tag inside a name, and were left out", f.Foreign)
 	}
+	if f.Unparsed > 0 {
+		b.WriteString("\nasbx: " + UnparsedText(f.Unparsed))
+	}
 	if f.Incomplete != "" {
 		fmt.Fprintf(&b, "\nasbx: incomplete: %s", prose(f.Incomplete))
 	}
 	return b.String()
+}
+
+// UnparsedText tells of reports that could not be read, which a filter on a
+// kind other than platform, or on a program, does not show.
+func UnparsedText(n int) string {
+	if n == 1 {
+		return "1 report could not be read and is shown as unparsed (kind platform, op unparsed, no program)"
+	}
+	return fmt.Sprintf("%d reports could not be read and are shown as unparsed (kind platform, op unparsed, no program)", n)
 }
 
 // BadText tells of a line that is not part of a log, without printing it.

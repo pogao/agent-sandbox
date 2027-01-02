@@ -54,6 +54,10 @@ const OpUnlink = "file-write-unlink"
 // when something else is renamed to that name.
 const OpCreate = "file-write-create"
 
+// OpUnparsed marks a report of the kernel that could not be read, kept whole
+// as a denial.
+const OpUnparsed = "unparsed"
+
 // Record is one distinct raw observation. It never holds file contents,
 // argument strings, or environment values.
 type Record struct {

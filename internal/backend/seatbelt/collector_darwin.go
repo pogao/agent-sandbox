@@ -145,7 +145,7 @@ func (c *collector) line(line []byte) {
 	if json.Unmarshal(line, &m) != nil && json.Unmarshal(caretEscapes(line), &m) != nil {
 		// What log stream wrote cannot be read, so nothing in it can be
 		// trusted: it is kept whole, as a denial.
-		r = event.Record{RawOp: "unparsed", Arg: "unreadable: " + string(line[:min(len(line), 4096)]), Verdict: event.Deny, Count: 1}
+		r = event.Record{RawOp: event.OpUnparsed, Arg: "unreadable: " + string(line[:min(len(line), 4096)]), Verdict: event.Deny, Count: 1}
 	} else {
 		// A gap that log stream reports carries no tag: it is counted
 		// before the tag is looked at.
@@ -162,7 +162,7 @@ func (c *collector) line(line []byte) {
 		}
 		var ok bool
 		if r, ok = parseReport(body); !ok {
-			r = event.Record{RawOp: "unparsed", Arg: body, Verdict: event.Deny, Count: 1}
+			r = event.Record{RawOp: event.OpUnparsed, Arg: body, Verdict: event.Deny, Count: 1}
 		}
 	}
 	if !c.keep(m.EventType, r) {

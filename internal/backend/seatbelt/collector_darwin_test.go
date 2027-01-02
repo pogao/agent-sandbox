@@ -143,3 +143,14 @@ func TestCollectorCountsLossEvents(t *testing.T) {
 		t.Errorf("lossEvents %d, foreign %d, reports %v", c.lossEvents, c.foreign, got)
 	}
 }
+
+// A program named so that its report reads in two ways is kept as an unparsed
+// denial, whole, with no program, so that no reading is chosen for it.
+func TestCollectorKeepsAmbiguousReportsAsUnparsed(t *testing.T) {
+	var got []event.Record
+	c := testCollector(&got)
+	c.line([]byte(`{"eventType":"logEvent","eventMessage":"Sandbox: a(1) allow x y(55) deny(1) file-read-data \/secret\nTAG"}`))
+	if len(got) != 1 || got[0].RawOp != event.OpUnparsed || got[0].Verdict != event.Deny || got[0].Proc != "" || got[0].Arg != "Sandbox: a(1) allow x y(55) deny(1) file-read-data /secret" {
+		t.Errorf("%+v", got)
+	}
+}

@@ -183,3 +183,22 @@ func TestDecisionCacheIsBounded(t *testing.T) {
 	}
 	l.close(&backend.Result{}, nil)
 }
+
+// A report that could not be read is counted in the footer and named in the
+// run's last line, since a filter on a kind or a program does not show it.
+func TestLogCountsUnparsedReports(t *testing.T) {
+	l, sb, path := testLog(t, backend.Enforce, "", false)
+	l.kernel(time.Now(), event.Record{RawOp: event.OpUnparsed, Arg: "Sandbox: a(1) allow x y(55) deny(1) file-read-data /secret", Verdict: event.Deny, Count: 1})
+	l.kernel(time.Now(), event.Record{RawOp: "file-read-data", Arg: sb.dirs.Workspace + "/a", Verdict: event.Allow, Proc: "cat", PID: 5})
+	line := l.close(&backend.Result{}, nil)
+	if !strings.Contains(line, "; 1 report could not be read and is shown as unparsed") {
+		t.Errorf("last line: %s", line)
+	}
+	data, _ := os.ReadFile(path)
+	rows := strings.Split(strings.TrimSpace(string(data)), "\n")
+	var f accesslog.Footer
+	json.Unmarshal([]byte(rows[len(rows)-1]), &f)
+	if f.Unparsed != 1 || f.Lines != 2 {
+		t.Errorf("footer: %+v", f)
+	}
+}

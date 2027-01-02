@@ -84,6 +84,7 @@ func printLog(out *bufio.Writer, r io.Reader, filter logFilter, follow, hosts bo
 	rd := accesslog.NewReader(r)
 	var sum hostSums
 	var footer bool
+	var unparsed int
 	var home string
 	for {
 		it, err := rd.Next()
@@ -97,6 +98,9 @@ func printLog(out *bufio.Writer, r io.Reader, filter logFilter, follow, hosts bo
 		}
 		if err != nil {
 			return err
+		}
+		if it.Entry != nil && it.Entry.Src == accesslog.Kernel && it.Entry.Op == event.OpUnparsed {
+			unparsed++ // whatever the filter; the footer counts them too
 		}
 		switch {
 		case it.Header != nil:
@@ -129,6 +133,9 @@ func printLog(out *bufio.Writer, r io.Reader, filter logFilter, follow, hosts bo
 			sum.print(out)
 		}
 		fmt.Fprintln(out, "asbx: the log has no footer: the run still goes, or asbx was stopped before it could finish the log, so the last entries may be missing")
+		if unparsed > 0 {
+			fmt.Fprintln(out, "asbx: so far "+accesslog.UnparsedText(unparsed))
+		}
 	}
 	return nil
 }

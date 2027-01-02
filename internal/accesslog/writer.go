@@ -64,6 +64,9 @@ type Footer struct {
 	// Foreign counts reports of other runs that held this run's tag in a
 	// name; they are left out.
 	Foreign int `json:"foreign,omitempty"`
+	// Unparsed counts the entries of reports that could not be read: they
+	// have the op "unparsed", the kind "platform", and no program.
+	Unparsed int `json:"unparsed,omitempty"`
 	// KernelDelay says how long the kernel's reports took to reach asbx.
 	KernelDelay *Delay `json:"kernel_delay_ms,omitempty"`
 	// Incomplete is the trace's text, or says why the run ended early.
@@ -217,6 +220,9 @@ func (w *Writer) Add(e Entry) {
 	if e.Differs {
 		w.count.Differs++
 	}
+	if e.Src == Kernel && e.Op == event.OpUnparsed {
+		w.count.Unparsed++
+	}
 	if len(w.pending) >= flushAt {
 		select {
 		case w.wake <- struct{}{}:
@@ -299,7 +305,7 @@ func (w *Writer) Close(f Footer) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.err == nil {
-		f.Type, f.Lines, f.Denied, f.Differs, f.Dropped = "footer", w.written, w.count.Denied, w.count.Differs, w.count.Dropped
+		f.Type, f.Lines, f.Denied, f.Differs, f.Dropped, f.Unparsed = "footer", w.written, w.count.Denied, w.count.Differs, w.count.Dropped, w.count.Unparsed
 		if f.Dropped > 0 {
 			f.Incomplete = strings.TrimPrefix(f.Incomplete+"; "+fmt.Sprintf("the log reached its limit of %d bytes, so %d entries were not written", MaxBytes, f.Dropped), "; ")
 		}
