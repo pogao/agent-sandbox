@@ -1,0 +1,13 @@
+version: 0
+description: Codex signed in with ChatGPT, with the sign-in that asbx keeps for sandboxed runs in ~/Library/Application Support/asbx/codex, for asbx run --allow-paid-models. Use it beside agent/codex, in a throwaway home. Without the flag the run cannot reach the sign-in, and the cost guard refuses the hosts.
+filesystem:
+  write:
+    # asbx links ${state}/codex/auth.json to the first. Codex replaces it when
+    # it renews the sign-in: through a temporary .auth-XXXXXX, under a lock.
+    - ${realhome}/Library/Application Support/asbx/codex/auth.json
+    - ${realhome}/Library/Application Support/asbx/codex/.auth-*
+    - ${realhome}/Library/Application Support/asbx/codex/auth.json.lock
+network:
+  allow:
+    - chatgpt.com # the model, through ChatGPT's backend
+    - auth.openai.com # renewing the sign-in

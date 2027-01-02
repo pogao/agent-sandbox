@@ -259,6 +259,25 @@ network: {allow: [api.anthropic.com, "*.claude.ai", github.com, "*.example.com",
 	}
 }
 
+// So does a rule that lets a run read the sign-in that asbx keeps for Codex.
+func TestCredentialInRunCodexLogin(t *testing.T) {
+	var got []Finding
+	for _, f := range Lint(load(t, "version: 0\nextends: [base, login/codex]\nnetwork: {allow: [github.com]}\n")) {
+		if f.Check == CredentialInRun {
+			got = append(got, f)
+		}
+	}
+	if len(got) != 1 || !strings.HasSuffix(got[0].Rule, "asbx/codex/auth.json") || got[0].Origin.File != "preset:login/codex" ||
+		!strings.Contains(got[0].Message, "sign-in of Codex") || !strings.Contains(got[0].Message, "beside the provider's own: github.com;") {
+		t.Errorf("findings %+v", got)
+	}
+	for _, f := range lintText(t, read("~/Library/Application Support/other/**")) {
+		if f.Check == CredentialInRun {
+			t.Errorf("unexpected %+v", f)
+		}
+	}
+}
+
 func TestBasePresetIsClean(t *testing.T) {
 	base, err := presets.FS.ReadFile("base.yaml")
 	if err != nil {

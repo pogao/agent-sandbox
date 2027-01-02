@@ -112,6 +112,14 @@ func run(args []string) error {
 	}
 
 	fmt.Fprint(os.Stderr, credentialEnv(p, env, s.paidOpen, os.LookupEnv))
+	codexNotes, err := setUpCodex(p, env, s.paidOpen)
+	if err != nil {
+		return err
+	}
+	for _, n := range codexNotes {
+		fmt.Fprintf(os.Stderr, "asbx: %s\n", n)
+	}
+	codexAfter := codexWatch(p, s.paidOpen)
 	s.withheld = withheld(env)
 
 	allow := func(target string) bool {
@@ -133,6 +141,7 @@ func run(args []string) error {
 		return err
 	}
 	defer fmt.Fprint(os.Stderr, s.logLine)
+	fmt.Fprint(os.Stderr, codexAfter())
 	hint := presetHint(p, t)
 	if builtin && hint != "" {
 		hint += fmt.Sprintf(" in %s, and pass that file with --policy", *file)

@@ -199,6 +199,14 @@ func (l linter) credentials(doc *policy.Document) []Finding {
 		out = append(out, Finding{Warning, CredentialInRun, "env.credentials " + e.Value, e.Origin, fmt.Sprintf(
 			"A run given --allow-paid-models holds %s, a model provider's credential, which the agent can read and send out, through the provider's own host where asbx cannot see, or to %s.", e.Value, where)})
 	}
+	if named := policy.CodexNamed(l.p); len(named) > 0 {
+		where := "no host beside the provider's own"
+		if others := l.receivers("OPENAI_"); len(others) > 0 {
+			where = "these hosts beside the provider's own: " + strings.Join(others, ", ")
+		}
+		out = append(out, finding(Warning, CredentialInRun, named[0], fmt.Sprintf(
+			"A run given --allow-paid-models reads the sign-in of Codex that asbx keeps, which the agent can send out, through the provider's own host where asbx cannot see, or to %s; it can also replace it with another account's.", where)))
+	}
 	return out
 }
 

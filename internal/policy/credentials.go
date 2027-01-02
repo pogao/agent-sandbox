@@ -3,6 +3,8 @@ package policy
 import (
 	"slices"
 	"strings"
+
+	"github.com/pogao/agent-sandbox/internal/policy/glob"
 )
 
 // ProviderVariables hold credentials or addresses of model providers, and
@@ -14,6 +16,33 @@ var ProviderVariables = []string{
 	"GOOGLE_APPLICATION_CREDENTIALS", "VERTEX_*", "AWS_*", "OPENROUTER_*", "GROQ_*", "MISTRAL_*",
 	"XAI_*", "DEEPSEEK_*", "COHERE_*", "TOGETHER_*", "FIREWORKS_*", "PERPLEXITY_*", "CEREBRAS_*",
 	"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_*", "GITHUB_TOKEN", "GH_TOKEN", "COPILOT_*", "OPENCODE_API_KEY",
+}
+
+// CodexLogin is where asbx keeps the sign-in of Codex for sandboxed runs,
+// below the account's home: the owner signs in there once, outside the
+// sandbox, and asbx links it into a run given --allow-paid-models whose policy
+// opens it (login/codex). Nothing else of Codex's lives there.
+const CodexLogin = "Library/Application Support/asbx/codex"
+
+// CodexLogin returns the directory of the sign-in that asbx keeps for Codex.
+func (d Dirs) CodexLogin() string { return d.RealHome + "/" + CodexLogin }
+
+// CodexNamed lists the rules that name the sign-in that asbx keeps for Codex,
+// or something else in its directory. Only these open it, as only a rule that
+// names a place on the guarded list opens that, and only in a run given
+// --allow-paid-models (cmd/asbx/codex.go).
+func CodexNamed(p *Policy) []Rule {
+	if p.Dirs.RealHome == "" {
+		return nil
+	}
+	dir := glob.Fold(p.Dirs.CodexLogin())
+	var out []Rule
+	for _, r := range slices.Concat(p.Read, p.Write) {
+		if d := glob.Fold(r.Path.Dir()); d == dir || strings.HasPrefix(d, dir+"/") {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // ProviderVariable reports whether asbx removes a variable from runs.
