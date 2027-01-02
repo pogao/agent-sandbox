@@ -137,6 +137,7 @@ var checks = []struct {
 	{HandleEnv, Warning, pass("SSH_AUTH_SOCK"), pass("SSH_ASKPASS")},
 	{HandleEnv, Warning, pass("VSCODE_*"), pass("VSCODE")},
 	{HandleEnv, Warning, pass("DISPLAY"), pass("DISPLAY_NAME")},
+	{CredentialInRun, Warning, "env: {credentials: [CLAUDE_CODE_OAUTH_TOKEN]}", pass("CLAUDE_CONFIG_DIR")},
 
 	{MovableDeny, Warning, deny("${workspace}/*/secret"), deny("${workspace}/config/secret")},
 	{MovableDeny, Warning, deny("${workspace}/**/*.pem"), deny("/**/*.pem")},
@@ -223,9 +224,56 @@ func TestChecks(t *testing.T) {
 		})
 	}
 	for _, c := range []string{AnyHost, WildcardHost, Address, ControlSocket, BroadPath, RunsLater, Credentials, PersonalData, SecretEnv, HandleEnv,
-		MovableDeny, Platform, RealHome, NeverApplies, PartlyBlocked, Redundant, PlainHTTP, CodeHost, ClientEnv} {
+		MovableDeny, Platform, RealHome, NeverApplies, PartlyBlocked, Redundant, PlainHTTP, CodeHost, ClientEnv, CredentialInRun} {
 		if !seen[c] {
 			t.Errorf("check %s has no test", c)
+		}
+	}
+}
+
+// credential-in-run names every host that could receive the credential
+// beside its provider's own, and leaves out what the run opens itself.
+func TestCredentialInRunNamesOtherHosts(t *testing.T) {
+	message := func(text string) string {
+		for _, f := range lintText(t, text) {
+			if f.Check == CredentialInRun {
+				return f.Message
+			}
+		}
+		t.Fatalf("no %s finding", CredentialInRun)
+		return ""
+	}
+	got := message(`env: {credentials: [CLAUDE_CODE_OAUTH_TOKEN]}
+network: {allow: [api.anthropic.com, "*.claude.ai", github.com, "*.example.com", api.openai.com, "localhost:*", "localhost:8080", "unix:${tmp}/s.sock"]}
+`)
+	if !strings.Contains(got, "These hosts of the policy, beside the provider's own, could receive it too: github.com, *.example.com, api.openai.com, localhost:8080.") {
+		t.Errorf("message does not list the other hosts: %s", got)
+	}
+	for _, own := range []string{"api.anthropic.com", "claude.ai", "localhost:*", "s.sock"} {
+		if strings.Contains(got, own) {
+			t.Errorf("message names %s, which is the provider's own or the run's: %s", own, got)
+		}
+	}
+	if got := message("env: {credentials: [OPENAI_API_KEY]}\nnetwork: {allow: [api.openai.com, chatgpt.com]}\n"); !strings.HasSuffix(got, "The policy allows no other host that could receive it.") {
+		t.Errorf("a policy with only the provider's hosts: %s", got)
+	}
+}
+
+// So does a rule that lets a run read the sign-in that asbx keeps for Codex.
+func TestCredentialInRunCodexLogin(t *testing.T) {
+	var got []Finding
+	for _, f := range Lint(load(t, "version: 0\nextends: [base, login/codex]\nnetwork: {allow: [github.com]}\n")) {
+		if f.Check == CredentialInRun {
+			got = append(got, f)
+		}
+	}
+	if len(got) != 1 || !strings.HasSuffix(got[0].Rule, "asbx/codex/auth.json") || got[0].Origin.File != "preset:login/codex" ||
+		!strings.Contains(got[0].Message, "sign-in of Codex") || !strings.Contains(got[0].Message, "beside the provider's own, could receive it too: github.com.") {
+		t.Errorf("findings %+v", got)
+	}
+	for _, f := range lintText(t, read("~/Library/Application Support/other/**")) {
+		if f.Check == CredentialInRun {
+			t.Errorf("unexpected %+v", f)
 		}
 	}
 }

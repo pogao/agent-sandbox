@@ -32,6 +32,9 @@ type Config struct {
 	// Log, if set, receives an entry for every request with its decision, and
 	// then what came of what was let through. It must not block.
 	Log func(accesslog.Entry)
+	// AllowPaid lifts the cost guard: a paid model host is then decided by
+	// Allow like any other. Only asbx run --allow-paid-models sets it.
+	AllowPaid bool
 
 	// resolve, dial, and closeWait are replaced in tests.
 	resolve   func(ctx context.Context, host string) ([]netip.Addr, error)
@@ -298,7 +301,7 @@ func (p *Proxy) admit(ctx context.Context, target string) (addr, op string, verd
 	refused := func(op string, status int, format string, args ...any) (string, string, event.Verdict, error) {
 		return "", op, event.Deny, &refusalError{status, fmt.Sprintf(format, args...)}
 	}
-	if IsPaidHost(host) {
+	if IsPaidHost(host) && !p.cfg.AllowPaid {
 		return refused(event.OpProxyPaid, http.StatusForbidden, "%s belongs to a paid model provider, and this build never allows those", host)
 	}
 	if p.cfg.Allow != nil && !p.cfg.Allow(target) {

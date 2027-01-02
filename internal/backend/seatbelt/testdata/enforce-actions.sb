@@ -318,6 +318,7 @@
 (deny file-write* (regex "^/[^/]*\\.git$") (regex "^/.*/[^/]*\\.git$") (with message "TAG-rule"))
 (deny file-write* (regex "^/\\.git/modules$") (regex "^/.*/\\.git/modules$") (with message "TAG-rule"))
 (deny file-write* (regex "^/\\.git/modules/[^/][^/]*$") (regex "^/.*/\\.git/modules/[^/][^/]*$") (with message "TAG-rule"))
+(deny file-read-data file-read-xattr file-map-executable file-write* (subpath "/Users/dev/Library/Application Support/asbx") (with message "TAG-rule"))
 (deny network-outbound network-bind network-inbound (regex "^/docker[^/]*\\.sock$") (regex "^/.*/docker[^/]*\\.sock$") (with message "TAG-rule"))
 (deny network-outbound network-bind network-inbound (subpath "/Users/dev/.docker/run") (with message "TAG-rule"))
 (deny network-outbound network-bind network-inbound (subpath "/Users/dev/Library/Containers/com.docker.docker") (with message "TAG-rule"))

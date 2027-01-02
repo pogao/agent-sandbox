@@ -336,19 +336,23 @@ func floor(d Dirs, canon func(string) (string, []string)) (out []FloorRule, link
 		canon = func(p string) (string, []string) { return p, nil }
 	}
 	homes := homesOf(d)
-	add := func(list []string, writeOnly bool) {
+	add := func(list []string, writeOnly bool, what string) {
 		for _, text := range list {
 			for _, pat := range Places(homes, text) {
 				rule := Rule{Section: "floor", Text: text, Origin: Origin{File: "built-in sensitive list"}}
 				real, chain := canonPattern(pat, canon)
 				rule.Path = real
-				out = append(out, FloorRule{Rule: rule, WriteOnly: writeOnly})
+				out = append(out, FloorRule{Rule: rule, WriteOnly: writeOnly, What: what})
 				links = append(links, rule.at(chain...)...)
 			}
 		}
 	}
-	add(sensitive, false)
-	add(planted, true)
+	add(sensitive, false, "")
+	add(planted, true, "")
+	// The sign-in that asbx keeps for Codex is on the list too, so that
+	// observe, suggest and generate leave it alone. Only a run given
+	// --allow-paid-models moves it to the guarded list (OpenCodexLogin).
+	add([]string{CodexLoginPattern}, false, CodexLoginWhat)
 	return out, links
 }
 
@@ -369,8 +373,13 @@ func guarded(d Dirs, canon func(string) (string, []string)) (out []FloorRule, li
 			}
 		}
 	}
-	// Seatbelt lets the last rule win, so a place that lies inside another one
-	// must be closed after it. Entries either hold each other or do not meet.
+	return sortGuarded(out), links
+}
+
+// sortGuarded puts each place after every place that holds it: Seatbelt lets
+// the last rule win, so a place that lies inside another one must be closed
+// after it. Entries either hold each other or do not meet.
+func sortGuarded(out []FloorRule) []FloorRule {
 	depth := func(f FloorRule) int {
 		n := 0
 		for _, o := range out {
@@ -381,7 +390,7 @@ func guarded(d Dirs, canon func(string) (string, []string)) (out []FloorRule, li
 		return n
 	}
 	slices.SortStableFunc(out, func(a, b FloorRule) int { return cmp.Compare(depth(a), depth(b)) })
-	return out, links
+	return out
 }
 
 // holdsHome reports whether a place holds one of the run's home directories.

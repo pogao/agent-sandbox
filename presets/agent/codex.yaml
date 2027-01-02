@@ -1,0 +1,25 @@
+version: 0
+description: OpenAI Codex CLI, without a sign-in; login/codex adds one. Read from the source of version 0.180 and measured with a stand-in model. Its home is ${state}/codex; in a throwaway home, as the built-in default has, asbx writes Codex's settings there at each start.
+filesystem:
+  write:
+    - ${state}/codex/**
+  # Codex acts on these in later runs, also outside the sandbox. Its .env,
+  # which it loads into its environment, is on the built-in sensitive list.
+  deny_write:
+    - ${state}/codex/config.toml # asbx writes it
+    - ${state}/codex/*.config.toml
+    - ${state}/codex/hooks.json
+    - ${state}/codex/environments.toml
+    - ${state}/codex/AGENTS.md
+    - ${state}/codex/AGENTS.override.md
+    - ${state}/codex/rules/**
+    - ${state}/codex/skills/**
+    - ${state}/codex/agents/**
+    - ${state}/codex/plugins/**
+    - ${state}/codex/themes/**
+    - ~/.agents/skills/**
+    - ${workspace}/.agents/skills/**
+    - ${workspace}/.codex/**
+env:
+  set:
+    CODEX_HOME: ${state}/codex

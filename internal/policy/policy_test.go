@@ -448,6 +448,9 @@ func TestErrorsPointAtTheProblem(t *testing.T) {
 		{"loopback port", "version: 0\nextends: [base]\nnetwork: {allow: [localhost]}\n", 3, "needs a port"},
 		{"inner wildcard host", "version: 0\nextends: [base]\nnetwork: {allow: ['api.*.com']}\n", 3, "first label"},
 		{"env name", "version: 0\nextends: [base]\nenv: {pass: ['A B']}\n", 3, "variable name"},
+		{"credential pattern", "version: 0\nextends: [base]\nenv: {credentials: ['ANTHROPIC_*']}\n", 3, "whole names, without *"},
+		{"credential not removed", "version: 0\nextends: [base]\nenv: {credentials: [GOFLAGS]}\n", 3, "list it under env.pass"},
+		{"credential set", "version: 0\nextends: [base]\nenv:\n  credentials: [OPENAI_API_KEY]\n  set: {OPENAI_API_KEY: x}\n", 4, "only from asbx's own environment"},
 		{"tab", "version: 0\nfilesystem:\n\tread: []\n", 3, "tabs"},
 	}
 	for _, tt := range tests {
@@ -472,6 +475,20 @@ func TestExtendsLoop(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "b.yaml"), []byte("version: 0\nextends: [./a.yaml]\n"), 0o644)
 	if _, err := (Loader{}).Load(filepath.Join(dir, "a.yaml")); err == nil || !strings.Contains(err.Error(), "loop") {
 		t.Fatalf("error = %v, want a loop error", err)
+	}
+}
+
+// env.credentials gathers whole names from presets, files, and overlays.
+func TestEnvCredentials(t *testing.T) {
+	p := load(t, "version: 0\nextends: [base]\nenv: {credentials: [CLAUDE_CODE_OAUTH_TOKEN, CLAUDE_CODE_OAUTH_TOKEN]}\n",
+		"version: 0\nenv: {credentials: [OPENAI_API_KEY]}\n")
+	if want := []string{"CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY"}; !slices.Equal(p.EnvCredentials, want) {
+		t.Errorf("got %v, want %v", p.EnvCredentials, want)
+	}
+	for name, want := range map[string]bool{"ANTHROPIC_API_KEY": true, "CLAUDE_CODE_OAUTH_TOKEN": true, "GH_TOKEN": true, "CLAUDE_CONFIG_DIR": false, "HOME": false} {
+		if ProviderVariable(name) != want {
+			t.Errorf("ProviderVariable(%s) = %v", name, !want)
+		}
 	}
 }
 

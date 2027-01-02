@@ -65,6 +65,10 @@ type Document struct {
 	MachNotNeeded       []Text
 	RawSBPL             []Text
 
+	// EnvCredentials name variables of model providers that pass on purpose,
+	// and only to a run given --allow-paid-models (credentials.go).
+	EnvCredentials []Text
+
 	// PackageProxy is the base URL of a package proxy with pkgwarden's
 	// layout, and PackageRegistries the URL of one ecosystem each, by name.
 	// Either closes the public registries (packages.go).
@@ -94,7 +98,7 @@ func (d *Document) Lists() []List {
 		{"filesystem.deny", &d.Deny}, {"filesystem.deny_write", &d.DenyWrite}, {"filesystem.not_needed", &d.NotNeeded},
 		{"network.allow", &d.NetAllow}, {"network.deny", &d.NetDeny},
 		{"exec.allow", &d.ExecAllow}, {"exec.deny", &d.ExecDeny},
-		{"env.pass", &d.EnvPass}, {"home.copy_in", &d.CopyIn},
+		{"env.pass", &d.EnvPass}, {"env.credentials", &d.EnvCredentials}, {"home.copy_in", &d.CopyIn},
 		{"platform.macos.mach_lookup", &d.MachLookup}, {"platform.macos.not_needed", &d.MachNotNeeded},
 		{"platform.macos.raw_sbpl", &d.RawSBPL},
 	}
@@ -231,7 +235,7 @@ func (p *docParser) top(body ast.Node) error {
 			"allow":   p.list(&d.ExecAllow),
 			"deny":    p.list(&d.ExecDeny),
 		}),
-		"env": p.section("env", map[string]field{"pass": p.list(&d.EnvPass), "set": p.settings}),
+		"env": p.section("env", map[string]field{"pass": p.list(&d.EnvPass), "set": p.settings, "credentials": p.list(&d.EnvCredentials)}),
 		"home": p.section("home", map[string]field{
 			"mode":    p.choice(&d.HomeMode, "real", "throwaway"),
 			"copy_in": p.list(&d.CopyIn),

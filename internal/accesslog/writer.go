@@ -44,6 +44,9 @@ type Header struct {
 	Workspace  string    `json:"workspace"`
 	Tmp        string    `json:"tmp"`
 	PolicyHash string    `json:"policy_hash,omitempty"`
+	// AllowPaidModels says that asbx run was given --allow-paid-models: the
+	// refusal of paid model hosts was lifted, and env.credentials passed.
+	AllowPaidModels bool `json:"allow_paid_models,omitempty"`
 }
 
 // Footer is the last line. A log without one belongs to a run that is still

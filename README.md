@@ -12,10 +12,13 @@ short enough for a person to read.
 
 **Status: an experiment, macOS only.** This is an MVP, built to find out whether a usable policy
 can be created for a real agent; what it measured is in [docs/FINDINGS.md](docs/FINDINGS.md).
-There are no releases, and the policy language is at version 0. This build refuses the API hosts
-of paid model providers and keeps their keys out of every run, so an agent can work under it only
-with a free hosted model or a local one. Claude Code has been run under it only against a local
-scripted stand-in for a model.
+There are no releases, and the policy language is at version 0. `asbx` refuses the API hosts of
+paid model providers and keeps their keys out of every run, unless you give `asbx run
+--allow-paid-models`: then Claude Code can use your subscription through a token of its own, and
+Codex through a sign-in that `asbx` keeps for sandboxed runs ([Running
+agents](docs/running-agents.md#paid-models-with-your-subscription)). The project's own tests and
+evaluation never give that flag and never call a paid provider: Claude Code has been run under
+`asbx` only against a local scripted stand-in for a model.
 
 ## What it protects, and what it does not
 
@@ -256,8 +259,10 @@ Put the agent's command after `--`. Without `--policy`, `asbx run` adds the pres
 command names (`agent/claude` or `agent/opencode`), and `toolchain/homebrew` if the program lies
 under `/opt/homebrew`. The agent presets come from recorded runs of Claude Code 2.1 and opencode
 2.6, and leave out the model provider's host: add it in a policy or an overlay (for opencode's free
-hosted models, `opencode.ai`). Under the default an agent cannot sign in yet, because its login
-stays in your real home. Other agents run too, without a preset of their own.
+hosted models, `opencode.ai`). Under the default an agent cannot use the login in your real home;
+for Claude Code and Codex, the `login/` presets and `--allow-paid-models` give a run a login of
+its own. `agent/codex` comes from Codex 0.180's source and runs with a stand-in model. Other agents
+run too, without a preset of their own.
 
 ### The access log
 

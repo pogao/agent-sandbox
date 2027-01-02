@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/netproxy"
 	"github.com/pogao/agent-sandbox/internal/policy"
 	"github.com/pogao/agent-sandbox/internal/policy/glob"
 )
@@ -60,6 +61,9 @@ const (
 	PlainHTTP     = "plain-http"     // a package proxy on another machine over http
 	CodeHost      = "code-host"      // with a package proxy, a host that serves code past it
 	ClientEnv     = "client-env"     // with a package proxy, env.set of a variable that points a client
+	// CredentialInRun: env.credentials hands a run a model provider's
+	// credential (with --allow-paid-models).
+	CredentialInRun = "credential-in-run"
 )
 
 // Finding is one thing to act on or to count.
@@ -117,6 +121,7 @@ func Lint(p *policy.Policy, doc *policy.Document) []Finding {
 		out = append(out, rawFinding(raw))
 	}
 	out = append(out, l.packages(doc)...)
+	out = append(out, l.credentials(doc)...)
 	slices.SortStableFunc(out, func(a, b Finding) int { return cmp.Compare(b.Severity, a.Severity) })
 	return out
 }
@@ -166,6 +171,75 @@ func (l linter) packages(doc *policy.Document) []Finding {
 		}
 		out = append(out, Finding{Warning, ClientEnv, "env.set " + name, v.Name.Origin, fmt.Sprintf(
 			"replaces what asbx sets so that the client goes through the package proxy. The client then asks somewhere else, which the sandbox refuses if it is a public registry. Remove %s from env.set.", name)})
+	}
+	return out
+}
+
+// providerDomains are where a provider's credentials belong, by the start of
+// the variable's name. For another variable, every paid model host counts.
+var providerDomains = []struct {
+	prefix  string
+	domains []string
+}{
+	{"ANTHROPIC_", []string{"anthropic.com", "claude.ai", "claude.com"}},
+	{"CLAUDE_CODE_", []string{"anthropic.com", "claude.ai", "claude.com"}},
+	{"OPENAI_", []string{"openai.com", "chatgpt.com"}},
+}
+
+// credentials says, for each variable that env.credentials names, what a run
+// given --allow-paid-models then holds, and every host beside the provider's
+// own that the credential could be sent to.
+func (l linter) credentials(doc *policy.Document) []Finding {
+	var out []Finding
+	for _, e := range doc.EnvCredentials {
+		out = append(out, Finding{Warning, CredentialInRun, "env.credentials " + e.Value, e.Origin, fmt.Sprintf(
+			"A run given --allow-paid-models holds %s, a model provider's credential, which the agent can read and send out through the provider's own host, where asbx cannot see. %s", e.Value, l.otherReceivers(e.Value))})
+	}
+	if named := policy.CodexNamed(l.p); len(named) > 0 {
+		out = append(out, finding(Warning, CredentialInRun, named[0], fmt.Sprintf(
+			"A run given --allow-paid-models reads the sign-in of Codex that asbx keeps, which the agent can send out through the provider's own host, where asbx cannot see, and can replace it with another account's. %s", l.otherReceivers("OPENAI_"))))
+	}
+	return out
+}
+
+// otherReceivers says which hosts beside the provider's own could receive a
+// credential.
+func (l linter) otherReceivers(variable string) string {
+	if others := l.receivers(variable); len(others) > 0 {
+		return "These hosts of the policy, beside the provider's own, could receive it too: " + strings.Join(others, ", ") + "."
+	}
+	return "The policy allows no other host that could receive it."
+}
+
+// receivers lists the network.allow rules that reach somebody other than the
+// provider of a credential variable, leaving out the loopback ports and
+// sockets that the run opens itself.
+func (l linter) receivers(variable string) []string {
+	own := func(host string) bool {
+		for _, p := range providerDomains {
+			if strings.HasPrefix(variable, p.prefix) {
+				return slices.ContainsFunc(p.domains, func(d string) bool { return host == d || strings.HasSuffix(host, "."+d) })
+			}
+		}
+		return netproxy.IsPaidHost(host)
+	}
+	var out []string
+	for _, r := range l.p.NetAllow {
+		if host, _, ok := r.Host.Name(); ok && own(host) {
+			continue
+		}
+		if suffix, ok := r.Host.Wildcard(); ok && own(suffix) {
+			continue
+		}
+		if port, ok := r.Host.Loopback(); ok && port == 0 {
+			continue
+		}
+		if sock, ok := r.Host.Unix(); ok && l.ownGround(sock) {
+			continue
+		}
+		if !slices.Contains(out, r.Text) {
+			out = append(out, r.Text)
+		}
 	}
 	return out
 }

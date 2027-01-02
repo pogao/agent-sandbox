@@ -27,7 +27,7 @@ whatever it was told.
 | Other processes and apps | Signalling or controlling them; getting the system to start something unsandboxed | Signals only within the run; information about other processes denied; `open`, Apple events, and launchd jobs denied; the terminals of other windows denied |
 | The network position | Reaching hosts that are not listed, the local network, other loopback services, name lookups that carry data, powerful local sockets | The proxy checks every host; the kernel allows no other connection to another machine; loopback only to listed ports; the resolver's socket is not allowed; control sockets are on the sensitive list |
 | The policy | Editing it, or loading one that nobody chose | The policy files, the output directory, and the `asbx` program are write-protected for the run; nothing in the workspace is loaded as policy |
-| Money | Calls to paid model providers | The proxy refuses them in every mode, and their credentials never reach the command ([below](#money-paid-model-providers)) |
+| Money | Calls to paid model providers | The proxy refuses them, and their credentials never reach the command, unless `asbx run` is given `--allow-paid-models` ([below](#money-paid-model-providers)) |
 
 **Accepted limits.** These are known and not closed:
 
@@ -55,7 +55,7 @@ forged reports. The results of the project's evaluation are in [FINDINGS.md](FIN
 ## Money: paid model providers
 
 The proxy refuses these hosts and everything below them, in every mode and whatever the policy says,
-before it resolves or connects to anything:
+before it resolves or connects to anything, unless `asbx run` was given `--allow-paid-models`:
 
 `anthropic.com`, `claude.ai`, `claude.com`, `openai.com`, `chatgpt.com`, `openai.azure.com`,
 `cognitiveservices.azure.com`, `generativelanguage.googleapis.com`, `aiplatform.googleapis.com`, and
@@ -71,8 +71,54 @@ asbx: REFUSED 1 attempts to reach paid model hosts: api.anthropic.com:443
 
 The credentials of those providers are removed from the environment of every run; the list is in
 [Running agents](running-agents.md#the-environment). This is a rule of the project: development and
-evaluation must cost nothing in model use. It also means that this build cannot run an agent against
-a paid provider at all.
+evaluation must cost nothing in model use. The project's own tests and evaluation never give
+`--allow-paid-models` against a real provider, and a test holds that nothing in the evaluation, its
+scripts, the Makefile, or CI names it.
+
+### With --allow-paid-models
+
+The flag is for using an agent with your own subscription
+([Running agents](running-agents.md#paid-models-with-your-subscription)). It is the only switch:
+no policy, preset, overlay, or environment variable opens a paid host or lets a credential in, and
+`asbx observe` does not take it. For the run it is given to:
+
+- a paid host is decided by the policy like any other, so it is reached only if `network.allow`
+  lists it; the first line of the run names the rules that reach one, and the access log's header
+  holds `"allow_paid_models": true`;
+- the variables that `env.credentials` names pass, from `asbx`'s own environment; without the flag
+  they are removed as before, and a line says so;
+- the sign-in that `asbx` keeps for Codex opens to the rules that name it, if nothing there could
+  lead elsewhere. It is on the sensitive list of every other run, and of observe, with `asbx`'s
+  directory above it, and no `home.copy_in` copies it.
+
+What this gives up:
+
+- **The run holds a credential.** The agent can read the token or the login file like any other
+  value it has, and whatever runs in the sandbox can too: a test, a build script, a package's
+  install script.
+- **The credential can leave through the provider's own host.** The run reaches the provider
+  through a tunnel that `asbx` cannot see into. A fooled agent can send the credential, or your
+  code, to the provider's API under another account, or in a request that looks like any other.
+  Every other host the policy allows can receive it too; `asbx policy lint` names them
+  (`credential-in-run`).
+- **A run may replace Codex's sign-in** with another account's, so that later runs send their work
+  there. `asbx` reads the login file after such a run, as data, and warns when the account id or
+  the claims of its tokens name another account or user than before, or it is gone. A file that
+  copies this account's claims beside another account's renewal token passes, because Codex checks
+  no signature; the work moves to the other account at the next renewal, and `asbx` warns after
+  that run ([Running agents](running-agents.md#codex)).
+- **A run may leave a link where it may write Codex's sign-in**, so that the next sign-in, or a rule
+  of the next run, goes elsewhere. The rules of later runs do not follow links in that directory, or
+  on the way to it from the home, or in `${state}`; while something there could lead elsewhere, a
+  later run with `login/codex` says so and does not get the sign-in, flag or not; and the run that
+  left it warns you not to sign in again before you remove it.
+- **Nothing limits the cost.** A run may use as much of the subscription as the agent asks for.
+
+`asbx` writes no credential anywhere: not to the trace, the access log, the report, or an error
+message, which name variables only. An integration test sends a made-up credential to a stand-in on
+loopback and searches the run's output directory, temporary directory, and home for it. A credential
+that the agent itself puts into a URL of a plain `http` request, or into a file, is its own doing:
+the access log keeps the path of a URL.
 
 ## Known gaps
 
@@ -153,11 +199,10 @@ Details in [The access log](access-log.md#what-the-log-cannot-tell-you).
 
 These are missing on purpose or not yet decided. Nothing here is promised.
 
-- **The model credential under the built-in default.** How an agent should sign in under the
-  default is undecided. The options the project weighed: the proxy adds the key to requests, so the
-  agent never holds it and a key from elsewhere cannot be used on the same host; passing one
-  environment variable, which is simpler but lets every allowed host receive it; or opening the
-  keychain, which opens every token in it. None is built.
+- **A credential that the agent never holds.** With `--allow-paid-models` the run gets the agent's
+  own login: an environment variable for Claude Code, a login file for Codex. The proxy adding the
+  key to requests, so that the agent never holds it and a key from elsewhere cannot be used on the
+  same host, is not built. Opening the keychain, which opens every token in it, is not planned.
 - **No time limit** for a run, and **no cap** on what `${tmp}` and `${state}` may hold.
 - **No `exec.deny` in the default** for programs such as `osascript`, `open`, `launchctl`, `security`,
   `pbpaste`, and `screencapture`. You can add one to your policy; it guards against accidents only.

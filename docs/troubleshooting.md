@@ -185,9 +185,72 @@ the policy lists it.
 asbx: REFUSED 1 attempts to reach paid model hosts: api.anthropic.com:443
 ```
 
-This build never lets a run reach a paid model provider, and removes their credentials from the
-environment. There is no setting to change that. See
-[Security model](security-model.md#money-paid-model-providers).
+`asbx` refuses paid model providers, and removes their credentials from the environment, unless
+`asbx run` is given `--allow-paid-models`. No policy setting changes that. To use Claude Code or
+Codex with your subscription, see
+[Running agents](running-agents.md#paid-models-with-your-subscription); the project's own tests and
+evaluation never do. See also [Security model](security-model.md#money-paid-model-providers).
+
+## The agent cannot sign in with --allow-paid-models
+
+```
+asbx: env.credentials names CLAUDE_CODE_OAUTH_TOKEN, which asbx's environment does not set, so the run does not get it
+```
+
+Set the variable in the shell that starts `asbx`; `asbx` takes it from its own environment only.
+
+```
+asbx: no sign-in of Codex in ${realhome}/Library/Application Support/asbx/codex, so the run has none; ...
+```
+
+Sign in once, outside the sandbox, with the command the line gives. If Codex then still says it is
+not signed in, `codex login` may have put the login in the keychain: run it again with
+`-c cli_auth_credentials_store=file`.
+
+```
+asbx: the sign-in of Codex in ${realhome}/Library/Application Support/asbx/codex is kept from this run: it passes only with --allow-paid-models
+```
+
+Give the flag. If no such line appears and Codex is not signed in, no rule of the policy names the
+sign-in: add `login/codex`. A wider rule, such as `${realhome}/Library/**`, does not open it.
+
+```
+asbx: the sign-in of Codex in ${realhome}/Library/Application Support/asbx/codex is kept from this run, because ... is a link, which an earlier run may have left there; ...
+asbx: WARNING: after the run, ... is a link; look at it and remove it, outside the sandbox, before you sign in again: ...
+```
+
+Something that a run may write there is a link, a directory, a special file, or a second name for
+the sign-in, or a directory on the way there is a link. A run with `login/codex` says so with or
+without the flag. Look at what it is and where it leads, remove
+it outside the sandbox, and only then sign in again if the sign-in itself is gone: `codex login`
+writes through a link.
+
+```
+asbx: ${state}/go is a link, which an earlier run may have left in a directory of asbx's own; ...
+```
+
+An earlier run replaced a directory in `${state}` with a link. The rules for it do not follow the
+link, so the run cannot use that directory. Delete the link outside the sandbox.
+
+```
+asbx: CODEX_HOME is ${state}/codex, outside a throwaway home, so asbx writes no settings for Codex there, ...
+```
+
+`asbx` writes Codex's settings only into a throwaway home. With the real home, Codex's own sandbox
+stays on and fails inside `asbx`'s: give Codex `-s danger-full-access` yourself, or use the built-in
+default.
+
+Claude Code interactively, in a throwaway home, starts as if for the first time at every run, and
+checks its connection to `api.anthropic.com` first; if it reports that it cannot connect, look for
+other refused hosts in the report, such as `platform.claude.com`, and add the ones you accept in an
+overlay. `claude -p` does without them.
+
+```
+asbx: WARNING: the sign-in of Codex in ... names another account than before the run; ...
+```
+
+The run replaced the sign-in that `asbx` keeps with one of another account, or removed it. Sign in
+again with the command the line gives, and look at what the run did.
 
 ## `asbx policy explain` allows what a run denied, or the reverse
 
