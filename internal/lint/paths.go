@@ -46,7 +46,7 @@ var guardAdvice = map[string]struct{ check, instead string }{
 	"the login of an agent": {Credentials, "An agent needs its own login, which its preset names; it does not need anybody else's."},
 	"personal files":        {PersonalData, "If the task works there, make that directory the workspace instead; otherwise grant it for one run with --overlay."},
 	"programs on your PATH": {RunsLater, "Leave out the directory that holds programs, or install into the workspace."},
-	"packages and build results that your other projects use": {RunsLater, "Extend toolchain/go or toolchain/node, which give the run a store of its own, or point the tool to ${state} with env.set."},
+	"packages and build results that your other projects use": {RunsLater, "Extend toolchain/go, toolchain/node, or toolchain/uv, which give the run a store of its own, or point the tool to ${state} with env.set."},
 	"apps you start": {RunsLater, "Do this step outside the sandbox."},
 	"git settings, which can name commands to run":                        {RunsLater, "Set what the run needs with GIT_CONFIG_GLOBAL under env.set."},
 	"agent settings, which can define hooks, tools, and servers to start": {RunsLater, "Grant only the agent's data directories, or give the run a throwaway home."},

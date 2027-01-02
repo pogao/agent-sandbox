@@ -207,18 +207,25 @@ if have pip3; then
 		"urllib3==1.24.1 $(blocked : 'No matching distribution found for [^ ]+' pip3 download --only-binary=:all: --no-deps -d dl urllib3==1.24.1)" \
 		"$(direct : pip3 download --only-binary=:all: --no-deps -d dl six==1.16.0 --index-url https://pypi.org/simple/)"
 fi
-# uv 0.8 opens a file named .git in its cache for writing, which the built-in
-# sensitive list refuses wherever it lies, so uv does not run in the sandbox
-# at all. What is measured instead, outside the sandbox: UV_DEFAULT_INDEX, the
-# variable asbx sets, alone sends uv through pkgwarden.
+# uv runs with toolchain/uv in an overlay, which gives it a cache in ${state}
+# where asbx puts the link that uv opens as .git. It gets the index only from
+# UV_DEFAULT_INDEX, which asbx sets. uv 0.8 panics before its first request
+# without com.apple.SystemConfiguration.configd, which the preset does not
+# grant, so the overlay grants it to uv 0.8 alone. The helpers start asbx
+# through $asbx, which here adds the overlay.
 if have uv; then
-	py=$(command -v python3)
-	uvdir=$(mktemp -d "$root/uv.XXXXXX")
-	uvpip() { env -u UV_INDEX_URL -u UV_INDEX -u UV_EXTRA_INDEX_URL UV_CACHE_DIR="$uvdir/cache" UV_DEFAULT_INDEX="$proxy/pypi/simple/" uv pip install --python "$py" --target "$uvdir/$1" --only-binary :all: --no-deps "$1" >"$uvdir/$1.log" 2>&1; }
-	if uvpip six==1.16.0 && [ -f "$uvdir/six==1.16.0/six.py" ]; then a="arrived, outside the sandbox"; else a="FAILED: $(tail -1 "$uvdir/six==1.16.0.log")"; fi
-	if uvpip urllib3==1.24.1; then b="NOT REFUSED"; elif b=$(grep -Eo -m1 'there is no version of urllib3==1.24.1' "$uvdir/urllib3==1.24.1.log"); then b="refused, outside the sandbox: $b"; else b="FAILED otherwise: $(tail -1 "$uvdir/urllib3==1.24.1.log")"; fi
-	row "uv $(uv --version | cut -d' ' -f2): uv pip install --target --only-binary :all: --no-deps, with UV_DEFAULT_INDEX only" \
-		"six==1.16.0 $a" "urllib3==1.24.1 $b" "not run: uv cannot run in the sandbox (its cache needs a file named .git, which the sensitive list refuses)"
+	uvver=$(uv --version | cut -d' ' -f2)
+	printf 'version: 0\nextends: [toolchain/uv]\n' >"$root/uv.yaml"
+	case $uvver in 0.[0-8].*) printf 'platform: {macos: {mach_lookup: [com.apple.SystemConfiguration.configd]}}\n' >>"$root/uv.yaml" ;; esac
+	printf '#!/bin/sh\nshift\nexec "%s" run --overlay "%s" "$@"\n' "$asbx" "$root/uv.yaml" >"$root/asbx-uv"
+	chmod +x "$root/asbx-uv"
+	main_asbx=$asbx asbx=$root/asbx-uv
+	uvpip='uv pip install --target t --only-binary :all: --no-deps'
+	row "uv $uvver: uv pip install --target --only-binary :all: --no-deps, with UV_DEFAULT_INDEX only" \
+		"six==1.16.0 $(allowed : 't/six.py' $uvpip six==1.16.0)" \
+		"urllib3==1.24.1 $(blocked : 'there is no version of urllib3==1.24.1' $uvpip urllib3==1.24.1)" \
+		"$(direct : env -u UV_DEFAULT_INDEX $uvpip six==1.16.0)"
+	asbx=$main_asbx
 fi
 client=gem
 if have gem; then
