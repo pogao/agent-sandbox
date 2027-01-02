@@ -1,0 +1,16 @@
+version: 0
+description: Claude Code signed in with a token from claude setup-token, for asbx run --allow-paid-models. Use it beside agent/claude. Without the flag the run gets no token, and the cost guard refuses the host.
+network:
+  allow:
+    - api.anthropic.com # the model; with the switches below, print mode used no other host
+env:
+  # From asbx's own environment, and only with --allow-paid-models.
+  credentials: [CLAUDE_CODE_OAUTH_TOKEN]
+  set:
+    # Updates, telemetry, error reporting, and the other traffic that the work
+    # does not need. The host above would carry some of it.
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+    DISABLE_AUTOUPDATER: "1"
+    DISABLE_UPDATES: "1"
+    DISABLE_TELEMETRY: "1"
+    DISABLE_ERROR_REPORTING: "1"

@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-//go:embed *.yaml agent toolchain
+//go:embed *.yaml agent login toolchain
 var FS embed.FS
 
 // Default names the presets of the built-in policy for a command: default,

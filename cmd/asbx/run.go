@@ -291,6 +291,9 @@ func judged(p *policy.Policy, t *event.Trace) generate.Judged {
 		if agent, ok := strings.CutPrefix(name, "agent/"); ok && agent != program || name == "default" {
 			continue // another agent's preset may cover the same path by chance; the default is not one to add
 		}
+		if strings.HasPrefix(name, "login/") {
+			continue // a login hands the run a credential; only a person adds one
+		}
 		names := []string{"base"} // no other preset is complete without it
 		if name != "base" {
 			names = append(names, name)

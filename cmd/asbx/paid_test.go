@@ -38,6 +38,10 @@ func TestPaidStart(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", text, got, want)
 		}
 	}
+	s.write(s.dirs.Tmp+"/login.yaml", "version: 0\nextends: [base, agent/claude, login/claude]\n")
+	if got := paidStart(s.load(s.dirs.Tmp + "/login.yaml")); !strings.HasSuffix(got, "allows them: api.anthropic.com\n") {
+		t.Errorf("login/claude: %q", got)
+	}
 }
 
 // env.credentials passes a variable from asbx's own environment only with the
