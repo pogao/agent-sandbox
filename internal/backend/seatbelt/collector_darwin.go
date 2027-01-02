@@ -54,14 +54,16 @@ type collector struct {
 const beatPath = "/private/tmp/asbx-beat-"
 
 // heartScript beats until its standard input closes, prints how often, and goes
-// on until it is killed, for at most half a minute.
+// on until it is killed, for at most half a minute. If asbx is gone, so that
+// it cannot print, it beats a few more times and ends: log stream, writing
+// those beats to asbx, then ends too.
 const heartScript = `my ($prefix, $i, $in, $r) = (@ARGV, 0, "", "");
-$| = 1;
+$| = 1; $SIG{PIPE} = "IGNORE";
 sub beat { $i++; open(my $f, ">", "$prefix$i") and close($f); }
 vec($in, 0, 1) = 1;
 while (1) { beat(); last if select($r = $in, undef, undef, 0.005); }
-print "$i\n";
-for (1..6000) { select(undef, undef, undef, 0.005); beat(); }`
+my $more = (print "$i\n") ? 6000 : 20;
+for (1..$more) { select(undef, undef, undef, 0.005); beat(); }`
 
 // ownGroup keeps Ctrl-C in the terminal away from the collector, which must
 // outlive the command to record its last operations.

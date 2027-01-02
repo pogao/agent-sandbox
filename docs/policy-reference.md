@@ -593,7 +593,12 @@ says so. The file stops at 1 GiB, and at most 64 MiB wait in memory; what comes 
 the footer as `dropped`. A signal to `asbx` (Ctrl-C, SIGTERM, SIGHUP, SIGQUIT) before the command
 starts stops the run with a footer that says why; one while it runs goes to the command, and `asbx`
 still writes everything that arrives and the footer. After SIGKILL the file holds whole lines and no
-footer, and `asbx log` says so.
+footer, and `asbx log` says so. `asbx`'s helpers end by themselves then: the heartbeat, finding
+`asbx` gone, beats a few more times and ends, and `log stream`, which cannot write those beats to
+`asbx`, ends with them, within a fraction of a second. The command does not: it goes on until it
+ends, still sandboxed, but without the proxy, so its connections through the proxy fail, and
+unlogged. The profile file, `asbx-*.sb` in `asbx`'s temporary directory, stays until it is removed
+by hand.
 
 **What the log never holds:** file contents, program arguments, environment values, request or
 response headers and bodies, the user name and password of a URL, and its query, of which only the

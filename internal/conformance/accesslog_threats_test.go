@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -434,7 +435,9 @@ func TestIntegrationLogHoldsNoSecretOfAURL(t *testing.T) {
 
 // Row 6. asbx stopped with SIGINT or SIGTERM, not its command, still writes
 // everything and the footer; stopped with SIGKILL, it leaves whole lines and
-// no footer, and asbx log says so.
+// no footer, and asbx log says so. Its helpers, log stream and the heartbeat,
+// end by themselves then; the command goes on until it ends, and the profile
+// file stays. The test leaves none of these behind.
 func TestIntegrationLogWhenAsbxIsStopped(t *testing.T) {
 	asbx, fake := binaries(t)
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGKILL} {
@@ -442,8 +445,9 @@ func TestIntegrationLogWhenAsbxIsStopped(t *testing.T) {
 			w := newWorld(t, fake)
 			w.setup(group{Setup: []string{"write $OUT/before x", "write $OUT/after x"}})
 			ready := w.dirs.Workspace + "/ready"
+			// The command ends by itself after about five seconds.
 			cmd := exec.Command(asbx, "run", "--workspace", w.dirs.Workspace, "--tmp", w.dirs.Tmp, "--out", w.root+"/trace", "--policy", w.policyFile(group{Policy: ordinary}),
-				"--", "/bin/sh", "-c", "trap 'cat "+w.root+"/out/after; exit 9' INT TERM; cat "+w.root+"/out/before; : > "+ready+"; while :; do sleep 0.1; done")
+				"--", "/bin/sh", "-c", "trap 'cat "+w.root+"/out/after; exit 9' INT TERM; cat "+w.root+"/out/before; : > "+ready+"; n=0; while [ $n -lt 50 ]; do sleep 0.1; n=$((n+1)); done")
 			cmd.Env = []string{"HOME=" + w.dirs.Home, "PATH=/usr/bin:/bin"}
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 			if err := cmd.Start(); err != nil {
@@ -459,10 +463,19 @@ func TestIntegrationLogWhenAsbxIsStopped(t *testing.T) {
 				}
 			}
 			time.Sleep(500 * time.Millisecond) // the log is written at least every 250 ms
-			cmd.Process.Signal(sig)            // asbx alone, not its group
+			var tag string
+			var helpers, command []int
+			if sig == syscall.SIGKILL {
+				tag, helpers, command = runOf(t, cmd.Process.Pid)
+			}
+			cmd.Process.Signal(sig) // asbx alone, not its group
 			if sig == syscall.SIGKILL {
 				cmd.Wait()
 				syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				// The helpers end at once, well before the command.
+				endsByItself(t, helpers, 2*time.Second)
+				endsByItself(t, command, 10*time.Second)
+				removeProfile(t, tag)
 			} else {
 				done := make(chan error, 1)
 				go func() { done <- cmd.Wait() }()
@@ -626,4 +639,71 @@ func pathOfLength(base string, n int, c string) string {
 		base += "/" + strings.Repeat(c, min(100, n-len(base)-1))
 	}
 	return base
+}
+
+// runOf returns the tag of the run of an asbx, from the arguments of its log
+// stream, its helpers (log stream and the heartbeat), and its command.
+func runOf(t *testing.T, asbx int) (tag string, helpers, command []int) {
+	t.Helper()
+	out, err := exec.Command("/bin/ps", "-A", "-o", "pid=,ppid=,command=").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range strings.Split(string(out), "\n") {
+		f := strings.Fields(row)
+		if len(f) < 3 || f[1] != strconv.Itoa(asbx) {
+			continue
+		}
+		pid, _ := strconv.Atoi(f[0])
+		switch m := regexp.MustCompile(`CONTAINS "(asbx-[0-9a-f]+)"`).FindStringSubmatch(row); {
+		case m != nil:
+			tag = m[1]
+			helpers = append(helpers, pid)
+		case strings.Contains(row, "asbx-beat-"):
+			helpers = append(helpers, pid)
+		default:
+			command = append(command, pid)
+		}
+	}
+	if tag == "" || len(helpers) != 2 || len(command) != 1 {
+		t.Fatalf("not the processes of a run among those of asbx %d: helpers %v, command %v\n%s", asbx, helpers, command, out)
+	}
+	return tag, helpers, command
+}
+
+// endsByItself checks that processes of an asbx killed with SIGKILL end in the
+// time given. One still there after that is stopped, if its parent is still
+// the one an orphan gets.
+func endsByItself(t *testing.T, pids []int, wait time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(wait)
+	for _, pid := range pids {
+		for syscall.Kill(pid, 0) == nil && time.Now().Before(deadline) {
+			time.Sleep(50 * time.Millisecond)
+		}
+		if syscall.Kill(pid, 0) == nil {
+			out, _ := exec.Command("/bin/ps", "-o", "ppid=,command=", "-p", strconv.Itoa(pid)).Output()
+			t.Errorf("process %d of the killed asbx is still there after %v: %s", pid, wait, out)
+			if f := strings.Fields(string(out)); len(f) > 0 && f[0] == "1" {
+				syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+	}
+}
+
+// removeProfile removes the profile file a killed asbx left, found by its
+// run's tag.
+func removeProfile(t *testing.T, tag string) {
+	t.Helper()
+	profiles, _ := filepath.Glob(filepath.Join(os.TempDir(), "asbx-*.sb"))
+	more, _ := filepath.Glob("/private/tmp/asbx-*.sb")
+	removed := 0
+	for _, p := range append(profiles, more...) {
+		if data, err := os.ReadFile(p); err == nil && bytes.Contains(data, []byte(`"`+tag+`"`)) && os.Remove(p) == nil {
+			removed++
+		}
+	}
+	if removed != 1 {
+		t.Errorf("%d profile files of run %s, want the one left by the killed asbx", removed, tag)
+	}
 }
