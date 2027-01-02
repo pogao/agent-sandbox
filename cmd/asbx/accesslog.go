@@ -93,7 +93,14 @@ func (l *accessLog) kernel(at time.Time, r event.Record) {
 	}
 	event.Listened(r, l.listened)
 	e := l.trace.EventOf(r, l.listened)
-	d := l.decide(e)
+	var d decision
+	switch r.RawOp {
+	case event.OpUnparsed, event.OpCut:
+		// A report that was not read says nothing known about what decided
+		// it.
+	default:
+		d = l.decide(e)
+	}
 	l.mu.Unlock()
 	entry := accesslog.Entry{T: at, Src: accesslog.Kernel, Kind: string(e.Kind), Target: e.Target, Verdict: r.Verdict, Proc: r.Proc, PID: r.PID, Op: r.RawOp}
 	if r.Count > 1 {

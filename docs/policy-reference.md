@@ -587,6 +587,8 @@ the trace, and the kernel refuses a hard link to a file the run may not write. L
   `net.http` line. `kind` and `target` are the trace's, so a line can be given to
   `asbx policy explain` as it is. A report that could not be read, because it reads in two ways,
   has the op `unparsed`, the kind `platform`, no program, and the whole report as its target.
+  Such an entry, and one with the op `cut`, has no `by`, `rule`, or `origin`: nothing is known to
+  have decided it.
 - An entry keeps at most 259 bytes of a network target (a host name has at most 253, then a colon
   and the port), 4,096 bytes of any other target, 2,048 of a URL, 32 of a method, 256 of a
   program's name, and 128 of an operation. What is longer is cut at the start of a character, and

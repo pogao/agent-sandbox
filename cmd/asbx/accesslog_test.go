@@ -294,3 +294,28 @@ func TestLogKeepsBothReasonsForIncomplete(t *testing.T) {
 		t.Errorf("incomplete: %q", f.Incomplete)
 	}
 }
+
+// Nothing is known to have decided a report that was not read, or that the
+// kernel cut: its entry names nothing, in the file and in asbx log.
+func TestLogNamesNothingForReportsNotRead(t *testing.T) {
+	l, sb, path := testLog(t, backend.Enforce, "", false)
+	l.kernel(time.Now(), event.Record{RawOp: event.OpUnparsed, Arg: "Sandbox: a(1) allow x y(55) deny(1) file-read-data /secret", Verdict: event.Deny, Count: 1})
+	l.kernel(time.Now(), event.Record{RawOp: event.OpCut, Arg: "Sandbox: cp(55) allow file-write-data " + sb.dirs.Workspace + "/ddd<…>", Verdict: event.Deny, Count: 1})
+	l.kernel(time.Now(), event.Record{RawOp: "file-read-data", Arg: "/secret", Verdict: event.Deny, Proc: "cat", PID: 5})
+	l.close(&backend.Result{}, nil)
+	got := entriesOf(t, path)
+	if len(got) != 3 {
+		t.Fatalf("%d entries", len(got))
+	}
+	for _, e := range got[:2] {
+		if e.By != "" || e.Rule != "" || e.Origin != "" || e.Differs {
+			t.Errorf("%s: %+v", e.Op, e)
+		}
+		if text := e.Text(""); strings.Contains(text, " by ") {
+			t.Errorf("asbx log: %s", text)
+		}
+	}
+	if got[2].By == "" {
+		t.Errorf("a report that was read names what decided it: %+v", got[2])
+	}
+}
