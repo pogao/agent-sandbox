@@ -1,6 +1,6 @@
 #!/bin/bash
 # Real package managers through a real pkgwarden, in the sandbox, with
-# packages.proxy set (docs/package-proxy-plan.md, unit 6). It needs Docker, a
+# packages.proxy set (docs/policy-reference.md). It needs Docker, a
 # checkout of pkgwarden, and the public registries, so it is not a gate.
 #
 # The clients only download: nothing is built and no install script runs. For

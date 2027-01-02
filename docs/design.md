@@ -40,7 +40,7 @@ means the same place wherever it appears. §1–3, 8, 9, and 11–13 are in `../
 
 | Mode | What the sandbox does | Output |
 |------|-----------------------|--------|
-| **observe** | Allows and reports everything, with three exceptions. Network is forced through the proxy, which allows and records every host. The sensitive list (§7.4) stays denied. Writes are allowed only inside the workspace, `${tmp}`, and the run's throwaway state directory; any other write is denied and recorded. Observe is permissive, not unguarded: it runs a real agent on the owner's real machine. | Trace of what the agent used, and of what it tried to write elsewhere |
+| **observe** | Allows and reports everything, with three exceptions. Network is forced through the proxy, which allows and records every host. The sensitive list (§7.4) stays denied. Writes are allowed only inside the workspace, `${tmp}`, and the directories given with `--allow-write`; any other write is denied and recorded. Observe is permissive, not unguarded: it runs a real agent on the owner's real machine. | Trace of what the agent used, and of what it tried to write elsewhere |
 | **enforce** | Deny by default. Allows what the policy allows, except the sensitive list, which stays denied whatever the policy says (§5.1, rule 11). | Trace of denials (and optionally allows) |
 | **offline** | Nothing runs. `Decide` is applied to recorded traces. | Would-deny lists, metrics |
 
@@ -274,12 +274,12 @@ internal/lint/              breadth warnings, invariants
 internal/eval/              scenarios, runner, metrics
 presets/                    embedded preset policies
 eval/                       scenario definitions, fixture projects, success checks
-testdata/fakeagent/         scripted stand-in for an agent (§7.5)
+cmd/fakeagent/              scripted stand-in for an agent (§7.5)
 PLAN.md                     this plan: purpose, milestones, delivery, risks, rules
 docs/                       design.md, evaluation.md, policy-reference.md, FINDINGS.md,
                             exception-ledger.jsonl
 runs/                       local traces (gitignored)
-spike/                      M0 throwaway code, deleted once enforce lands
+spike/                      M0 throwaway code, deleted once enforce lands (it has been)
 Makefile                    `check` and `integration` gates (§9.3)
 ```
 
@@ -302,6 +302,8 @@ Makefile                    `check` and `integration` gates (§9.3)
   use one that is trivial to rename.
 
 ### 7.3 Command line
+
+The current commands and flags are in [cli.md](cli.md).
 
 ```
 asbx observe [--workspace DIR] [--allow-write PATH...] [--out DIR] [--anonymous] -- <command...>
@@ -361,8 +363,9 @@ keys and config, cloud provider credentials (`~/.aws`, `~/.config/gcloud`, `~/.a
 password-manager and browser profile directories, shell history, shell startup files (write),
 `~/Library/LaunchAgents` (write), `.env` and `.env.local` files, and in any git repository the `hooks` directory
 and the `config` file (write), because what is planted there runs later outside the sandbox.
-Keychain files are flagged for review but are not part of the floor, because agents may
-legitimately store their own credentials there (§11.4).
+Keychain files were first meant to be flagged for review only, because agents may legitimately
+store their own credentials there (§11.4). The list now holds `~/Library/Keychains/**`, so they are
+part of the floor.
 
 Keep the list short and defensible. A floor that blocks ordinary work will be the first thing
 people ask to remove, and §10.4 measures exactly that cost.

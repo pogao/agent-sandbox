@@ -556,7 +556,7 @@ filesystem:
 }
 
 // A guarded place opens only to a rule that names it: one that covers nothing
-// but the place and what lies below it (docs/default-policy-plan.md).
+// but the place and what lies below it (docs/policy-reference.md, "The guarded list").
 func TestGuardedOpensOnlyToRulesThatNameIt(t *testing.T) {
 	gh := "/Users/dev/.config/gh/hosts.yml"
 	for _, c := range []struct {

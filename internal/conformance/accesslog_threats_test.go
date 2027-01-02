@@ -21,7 +21,22 @@ import (
 	"github.com/pogao/agent-sandbox/internal/event"
 )
 
-// The threats of docs/access-log-plan.md, each in the real sandbox.
+// The threats to the access log, each in the real sandbox: every test below
+// names the row it answers, and rows 5 and 7 name their tests here.
+// docs/policy-reference.md, "The access log", says how each is answered.
+//
+//  1. The run changes the log: appends to, truncates, deletes, renames, or
+//     replaces access.jsonl or its directory.
+//  2. The run forges or hides entries with crafted names: a path, program, or
+//     host holding a newline, an escape sequence, quotes, a JSON fragment, or
+//     text shaped like a kernel report.
+//  3. The run injects reports into the system log.
+//  4. A secret leaks into the log through a URL.
+//  5. Logging weakens the sandbox: TestCompileLevels in
+//     internal/backend/seatbelt, and TestIntegrationSandboxAgreesWithDecideAtEveryLevel.
+//  6. A killed or interrupted asbx loses the record.
+//  7. A flood of operations fills the disk or stalls the run:
+//     TestWriterIsBoundedAndNeverWaits in internal/accesslog.
 
 // showLog runs asbx log and checks that its output holds no byte a terminal
 // acts on.

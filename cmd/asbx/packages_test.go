@@ -14,7 +14,7 @@ import (
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
 
-// docs/package-proxy-plan.md, unit 1, offline: explain denies every public
+// Offline, explain denies every public
 // registry and names the option, allows the proxy's host and port, and leaves
 // sum.golang.org as toolchain/go has it.
 func TestExplainPackageProxy(t *testing.T) {
@@ -56,8 +56,7 @@ func TestExplainPackageProxy(t *testing.T) {
 	}
 }
 
-// docs/package-proxy-plan.md, unit 3: the variables for each ecosystem and
-// form of URL.
+// The variables for each ecosystem and form of URL.
 func TestPackageClientEnv(t *testing.T) {
 	s := newSandbox(t)
 	gemrc := gemrcFile(s.dirs)
@@ -188,7 +187,7 @@ func TestPackageFiles(t *testing.T) {
 	}
 }
 
-// docs/package-proxy-plan.md, unit 4: the line at the start, a proxy that
+// The line at the start, a proxy that
 // cannot be reached, a name that the run's proxy would refuse, and the line at
 // the end after a refused registry.
 func TestPackageStartLine(t *testing.T) {
@@ -260,7 +259,7 @@ func TestPackageEndLine(t *testing.T) {
 	}
 }
 
-// docs/package-proxy-plan.md, unit 5: generate and suggest propose no rule for
+// Generate and suggest propose no rule for
 // a registry that the option closes, and name the proxy instead.
 func TestPackageProxyGenerateAndSuggest(t *testing.T) {
 	s := newSandbox(t)

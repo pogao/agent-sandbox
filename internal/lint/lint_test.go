@@ -176,7 +176,7 @@ var checks = []struct {
 	// The narrow rule is the one to keep.
 	{Redundant, Info, "filesystem: {read: [~/a/b/**, ~/a/**]}", "filesystem: {read: [~/a/b/**, ~/**]}"},
 
-	// docs/package-proxy-plan.md
+	// A package proxy (docs/policy-reference.md, packages.proxy).
 	{ControlSocket, Error, proxy("http://127.0.0.1:2375"), proxy("http://127.0.0.1:2376")},
 	{ControlSocket, Error, "packages: {registries: {npm: 'http://localhost:9222/'}}", proxy("http://localhost:9223")},
 	{PlainHTTP, Warning, proxy("http://10.0.0.5:8080"), proxy("http://127.0.0.1:8080")},

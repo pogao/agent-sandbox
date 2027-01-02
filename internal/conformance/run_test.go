@@ -1032,7 +1032,8 @@ func outside(t *testing.T, cmd string) string {
 }
 
 // What the system offers a process beyond files and the network. Each probe
-// was measured open or refused under base on 2027-01-01 (docs/default-policy-plan.md).
+// was measured open or refused under base on 2027-01-01; what the baseline
+// denies now is in docs/policy-reference.md, "What the backend always allows".
 func TestIntegrationSystemServices(t *testing.T) {
 	asbx, fake := binaries(t)
 	w := newWorld(t, fake)

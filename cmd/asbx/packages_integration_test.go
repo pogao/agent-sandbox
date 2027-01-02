@@ -64,7 +64,7 @@ func fakeGoProxy(t *testing.T) (addr string, asked func() []string) {
 	}
 }
 
-// docs/package-proxy-plan.md, unit 3: go get works in the sandbox through a
+// go get works in the sandbox through a
 // proxy with pkgwarden's layout, with no GOPROXY in the policy, and with
 // --package-proxy in place of a policy file.
 func TestIntegrationPackageProxyGo(t *testing.T) {
