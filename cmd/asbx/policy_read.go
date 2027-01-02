@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/lint"
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
 
@@ -263,5 +264,26 @@ func policyDescribe(args []string) error {
 		return err
 	}
 	fmt.Print(policy.Describe(p))
+	fmt.Fprint(os.Stderr, exposureText(lint.Exposes(p, doc)))
 	return nil
+}
+
+// exposureText is the part of describe for the owner, on standard error, so
+// that what goes into an agent's instructions leaves it out.
+func exposureText(x lint.Exposure) string {
+	list := func(items []string, none string) string {
+		if len(items) == 0 {
+			return none
+		}
+		return strings.Join(items, "; ")
+	}
+	var b strings.Builder
+	b.WriteString("\nasbx: for you, not for the agent (on standard error):\n")
+	fmt.Fprintf(&b, "  What of value the run can read: %s\n", list(x.Values, "nothing that lint knows to be of value"))
+	fmt.Fprintf(&b, "  Where data can go: %s\n", list(x.Hosts, "no host"))
+	fmt.Fprintf(&b, "  Files that run later that the run can change, beyond the workspace's own code: %s\n", list(x.Later, "none"))
+	if len(x.Values) > 0 && len(x.Sinks) > 0 {
+		b.WriteString("  Both the first and a host where anyone can receive data: see the exposure finding of asbx policy lint.\n")
+	}
+	return b.String()
 }

@@ -207,10 +207,21 @@ warning  ../broad.yaml:10:10  env.pass GITHUB_TOKEN  [secret-env]
     looks like a secret. The agent can send it to every host the policy allows. Name only variables that the task fails without.
 warning  ../broad.yaml:10:24  env.pass SSH_AUTH_SOCK  [handle-env]
     SSH_AUTH_SOCK points at the ssh agent, which signs in to other machines as you. ...
+warning  ../broad.yaml:8:11  network.allow *  [exposure]
+    lets what the run can read leave, if something it reads tells it to: it can read ~/.config/gh/** (credentials), ~/**, in the account's real home, and 1 more, and send it to * (any host) and *.github.io (any site under .github.io, which anybody can get). ...
 info     ../broad.yaml:4:11  filesystem.write ~/**  [partly-blocked]
     does not open what the built-in sensitive list holds inside it: ~/.ssh/**, ~/.aws/**, ~/.config/gcloud/** and 77 more. ...
-../broad.yaml: 4 errors, 4 warnings, 1 notes; 46 rules, 9 of them outside presets
+../broad.yaml: 4 errors, 5 warnings, 1 notes; 46 rules, 9 of them outside presets
 ```
+
+An agent reads text that others wrote: issues, web pages, files in a dependency. Any of it can tell
+the agent to send what it can read somewhere. `lint` knows the common hosts where anyone with an
+account can receive data (code hosts, paste sites, request catchers, file sharing, object storage,
+chat webhooks, tunnels, package registries that take uploads, model hubs, and model providers) and
+warns about each by kind (`receiver`). When the policy also lets the run read something worth
+taking (the account's real home, a guarded place that a rule opens, or a secret-looking variable in
+`env.pass`), it says which and where in one more warning (`exposure`). The Go module proxy and the
+npm registry get a note only: data leaves through them in roundabout ways.
 
 Each finding names the file, line, and column of the rule, the check in brackets, and what to do.
 `lint` exits with 1 when there are errors, and 0 when there are only warnings and notes. The checks

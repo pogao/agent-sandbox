@@ -209,8 +209,10 @@ The checks:
 
 | Check | What it finds |
 |-------|---------------|
-| `any-host` | A bare `*`, or `*.` in front of a suffix under which anybody can get a name, such as `*.github.io` or `*.co.uk` |
-| `wildcard-host` | Other `*.suffix` entries |
+| `any-host` | A bare `*`, or `*.` in front of a suffix under which anybody can get a name, such as `*.github.io`, `*.trycloudflare.com`, or `*.co.uk` |
+| `wildcard-host` | Other `*.suffix` entries; the message names the hosts of `receiver` that the entry covers |
+| `receiver` | A host where anyone with an account can receive what the run sends, by kind: a code host, a paste site, a request catcher, file sharing, object storage, a chat webhook, a tunnel, a package registry that takes uploads, a model hub, or a model provider. A warning; the Go module proxy and the npm registry get a note |
+| `exposure` | The policy lets the run read something worth taking (the account's real home, a guarded place that a rule opens, or a secret-looking variable in `env.pass`) and reach a host where anyone can receive it: a `receiver`, a bare `*`, or a wildcard of `any-host`. One warning for the policy, naming both |
 | `address` | An IP address |
 | `control-socket` | A socket or loopback port that acts for whoever connects: the Docker API, a browser's debugging port, key agents, and the like |
 | `broad-path` | A place that many programs or projects share, such as the whole home |
@@ -325,6 +327,10 @@ asbx policy describe --policy FILE
 States the policy in plain words for an agent to read: what it may change and read, what is always
 blocked, the hosts it may reach, and where temporary files go. Rules of `base` and of `${state}` are
 not listed one by one.
+
+On standard error, so that it stays out of an agent's instructions, it then tells you three things:
+what of value the run can read, where data can go (each host, with its kind if lint knows it as a
+`receiver`), and which files that run later the run can change.
 
 ## asbx policy compile
 

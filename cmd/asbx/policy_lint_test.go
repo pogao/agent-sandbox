@@ -48,7 +48,7 @@ func TestLintCommand(t *testing.T) {
 	if code != 1 {
 		t.Errorf("broad policy: exit %d", code)
 	}
-	for _, want := range []string{"error    " + broad + ":5:7  filesystem.write ~/**  [broad-path]", ":8:7  network.allow *  [any-host]", ":9:7  network.allow *.example.com  [wildcard-host]", "2 errors, 1 warnings"} {
+	for _, want := range []string{"error    " + broad + ":5:7  filesystem.write ~/**  [broad-path]", ":8:7  network.allow *  [any-host]", ":9:7  network.allow *.example.com  [wildcard-host]", ":8:7  network.allow *  [exposure]", "2 errors, 2 warnings"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
@@ -71,7 +71,7 @@ func TestLintCommand(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatalf("%v in:\n%s", err, out)
 	}
-	if code != 1 || got.Errors != 2 || got.Warnings != 1 || got.RulesOutsidePresets != 3 || got.Rules <= 3 {
+	if code != 1 || got.Errors != 2 || got.Warnings != 2 || got.RulesOutsidePresets != 3 || got.Rules <= 3 {
 		t.Errorf("exit %d, %+v", code, got)
 	}
 	if f := got.Findings[0]; f.Severity != "error" || f.Check != "broad-path" || f.Rule != "filesystem.write ~/**" || f.Origin != broad+":5:7" || f.Message == "" {

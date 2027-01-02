@@ -71,7 +71,21 @@ var checks = []struct {
 	{AnyHost, Error, connect("*.github.io"), connect("*.pages.example.com")},
 	{AnyHost, Error, connect("*.amazonaws.com"), connect("bucket.s3.amazonaws.com")},
 	{AnyHost, Error, connect("*.co.uk"), connect("*.example.co.uk")},
+	{AnyHost, Error, connect("*.trycloudflare.com"), connect("*.cloudflare.com")},
+	{AnyHost, Error, connect("*.oast.fun"), connect("*.fun.example.com")},
 	{WildcardHost, Warning, connect("*.example.com"), connect("www.example.com")},
+	{Receiver, Warning, connect("pastebin.com"), connect("pastebin.example.com")},
+	{Receiver, Warning, connect("webhook.site"), connect("webhook.site.example.com")},
+	{Receiver, Warning, connect("gist.github.com"), connect("docs.github.com")},
+	{Receiver, Warning, connect("abc.trycloudflare.com"), connect("trycloudflare.com.example.com")},
+	{Receiver, Warning, connect("my-bucket.s3.amazonaws.com"), connect("s3.example.com")},
+	{Receiver, Warning, connect("api.openai.com"), connect("platform.openai.com")},
+	{Receiver, Info, connect("registry.npmjs.org"), connect("pypi.org")},
+	{Receiver, Info, connect("proxy.golang.org"), connect("sum.golang.org")},
+	{ExposureCheck, Warning, read("~/notes/**") + "\n" + connect("github.com"), read("~/notes/**") + "\n" + connect("registry.npmjs.org")},
+	{ExposureCheck, Warning, pass("NPM_TOKEN") + "\n" + connect("webhook.site"), pass("EDITOR") + "\n" + connect("webhook.site")},
+	{ExposureCheck, Warning, throwaway + read("${realhome}/notes/**") + "\n" + connect("*.github.com"), throwaway + read("~/notes/**") + "\n" + connect("github.com")},
+	{ExposureCheck, Warning, read("~/.config/gh/**") + "\n" + connect("*"), read("~/.config/gh/**") + "\n" + connect("example.com")},
 	{Address, Warning, connect("192.0.2.7"), connect("localhost:8080")},
 	{Address, Warning, connect("10.0.0.5:8443"), connect("localhost:*")},
 
@@ -223,7 +237,7 @@ func TestChecks(t *testing.T) {
 		})
 	}
 	for _, c := range []string{AnyHost, WildcardHost, Address, ControlSocket, BroadPath, RunsLater, Credentials, PersonalData, SecretEnv, HandleEnv,
-		MovableDeny, Platform, RealHome, NeverApplies, PartlyBlocked, Redundant, PlainHTTP, CodeHost, ClientEnv} {
+		MovableDeny, Platform, RealHome, NeverApplies, PartlyBlocked, Redundant, PlainHTTP, CodeHost, ClientEnv, Receiver, ExposureCheck} {
 		if !seen[c] {
 			t.Errorf("check %s has no test", c)
 		}
@@ -429,5 +443,41 @@ func TestRuleThatOpensAGuardedFile(t *testing.T) {
 	}
 	if fs := lintText(t, guard+"]\n"); slices.ContainsFunc(fs, func(f Finding) bool { return f.Check == RunsLater }) {
 		t.Errorf("a warning without a rule that opens the file: %+v", fs)
+	}
+}
+
+// What describe tells the owner: what of value can be read, where data can go,
+// and which files that run later can be changed.
+func TestExposes(t *testing.T) {
+	x := Exposes(load(t, withBase+`filesystem:
+  read: ['~/.config/gh/**', '~/notes/**']
+  write: ['${workspace}/**', '~/.local/bin/**']
+  watch_write: ['${workspace}/**/Makefile']
+network: {allow: [github.com, example.com, registry.npmjs.org, '*', 'localhost:*']}
+env: {pass: [NPM_TOKEN, EDITOR]}
+`))
+	want := Exposure{
+		Values: []string{"~/.config/gh/** (credentials)", "~/notes/**, in the account's real home", "~/.local/bin/**, in the account's real home", "the variable NPM_TOKEN"},
+		Hosts:  []string{"github.com (a code host)", "example.com", "registry.npmjs.org (a package registry)", "* (any host)"},
+		Sinks:  []string{"github.com (a code host)", "* (any host)"},
+		Later:  []string{"~/.local/bin/**", "${workspace}/**/Makefile (watched)"},
+	}
+	x.sink = nil
+	if !slices.Equal(x.Values, want.Values) || !slices.Equal(x.Hosts, want.Hosts) || !slices.Equal(x.Sinks, want.Sinks) || !slices.Equal(x.Later, want.Later) {
+		t.Errorf("got  %+v\nwant %+v", x, want)
+	}
+	if x := Exposes(load(t, withBase+throwaway+read("~/notes/**")+"\n"+connect("github.com"))); len(x.Values) != 0 || len(x.Sinks) != 1 {
+		t.Errorf("throwaway home: %+v", x)
+	}
+}
+
+func TestReceiverKind(t *testing.T) {
+	for host, want := range map[string]string{
+		"pastebin.com": "a paste site", "PasteBin.com.": "a paste site", "x.y.trycloudflare.com": "a tunnel", "trycloudflare.com": "",
+		"example.com": "", "github.com.example.com": "", "b.s3.amazonaws.com": "object storage", "registry.npmjs.org": "a package registry",
+	} {
+		if got := ReceiverKind(host); got != want {
+			t.Errorf("%s: %q, want %q", host, got, want)
+		}
 	}
 }

@@ -32,7 +32,9 @@ whatever it was told.
 **Accepted limits.** These are known and not closed:
 
 - **Data can leave through any host the policy allows.** A model provider, a code host, or a package
-  registry is also a way out. A list of hosts narrows exfiltration; it does not prevent it.
+  registry is also a way out. A list of hosts narrows exfiltration; it does not prevent it. `asbx
+  policy lint` names the hosts where anyone with an account can receive data, and warns when the
+  policy also lets the run read something worth taking.
 - **The agent may do anything inside the workspace,** including writing build files, scripts, CI
   workflows, and instruction files that a person or another tool will use later. Its output needs
   review like any other code, and version control is the remedy for damage. The built-in default
