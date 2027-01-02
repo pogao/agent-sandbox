@@ -130,7 +130,7 @@ The terminals of other windows are denied when a run starts, whatever the policy
 | `agent/claude`, `agent/opencode` | What the agent itself needs. Add the host of your model provider |
 | `toolchain/homebrew` | Programs that Homebrew installed. Add it if the agent, git, Go, or Node lives below `/opt/homebrew`. The presets for these tools do not include it |
 | `toolchain/git` | Git with your settings |
-| `toolchain/go`, `toolchain/node` | These tools and their public registries. Packages and build results go to `${state}`, not to the stores that your own builds use |
+| `toolchain/go`, `toolchain/node`, `toolchain/uv` | These tools and their public registries. Packages and build results go to `${state}`, not to the stores that your own builds use. uv also needs the preset for where its Python lives ([Packages and build caches](#packages-and-build-caches)) |
 | `toolchain/apple` | `/usr/bin/git`, `make`, `cc`, and `python3` |
 
 `asbx policy generate` and the report of a run name the presets that fit.
@@ -284,16 +284,16 @@ ecosystem, `H` its host.
 |--------|---------|---------|
 | go | `GOPROXY=B`, with no `,direct` | Through pkgwarden, in the sandbox |
 | npm | `npm_config_registry=B` | Through pkgwarden, in the sandbox |
-| pnpm | `npm_config_registry=B` | Not run: pnpm's documents do not say whether it reads the variable |
+| pnpm | `pnpm_config_registry=B`, and `npm_config_registry=B` as for npm. pnpm 12 ignores `npm_config_registry` | pnpm 12.31, through pkgwarden, in the sandbox. Older pnpm not run |
 | Yarn 1 | `YARN_REGISTRY=B`; it ignores `npm_config_registry` | Through pkgwarden, in the sandbox |
-| Yarn 2 and later | `YARN_NPM_REGISTRY_SERVER=B`, and for `http` `YARN_UNSAFE_HTTP_WHITELIST=H` | Not run. Yarn's documents say a list cannot be set through the environment, so an `http` proxy may need `unsafeHttpWhitelist` in `.yarnrc.yml` |
-| bun | `BUN_CONFIG_REGISTRY=B` | Not run; from bun's documents |
+| Yarn 2 and later | `YARN_NPM_REGISTRY_SERVER=B`, and for `http` `YARN_UNSAFE_HTTP_WHITELIST=H`. For a proxy that is not on loopback, also `YARN_HTTP_PROXY` and `YARN_HTTPS_PROXY`, set to the run's own proxy, because Yarn ignores `HTTPS_PROXY` | Yarn 4.19, a release of the project's own, through pkgwarden on loopback, in the sandbox. Yarn reads the list from the environment, and without it refuses the proxy over `http`. With the run's proxy in `YARN_HTTPS_PROXY`, Yarn went through it to the same pkgwarden. Yarn 2 and 3 not run |
+| bun | `BUN_CONFIG_REGISTRY=B` | bun 1.4.5, through pkgwarden, in the sandbox |
 | pip | `PIP_INDEX_URL=B`, and `PIP_TRUSTED_HOST=H:PORT` for `http` to a host that is not loopback | Through pkgwarden, in the sandbox |
-| uv | `UV_DEFAULT_INDEX=B` | Through pkgwarden, outside the sandbox. uv does not run in the sandbox: its cache needs a file named `.git`, which the sensitive list refuses |
+| uv | `UV_DEFAULT_INDEX=B` | Through pkgwarden, in the sandbox, with `toolchain/uv`: uv 0.14.0 as it is, uv 0.8.15 with one more grant ([Packages and build caches](#packages-and-build-caches)) |
 | Poetry | none: its sources are part of the project | From Poetry's documents |
 | Bundler | `BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/=B` | Through pkgwarden, in the sandbox |
 | gem | `GEMRC`, naming a file that `asbx` writes afresh into `${tmp}` with `B/` as the only source | Through pkgwarden, in the sandbox |
-| cargo | source replacement in `$CARGO_HOME/config.toml`; no variable exists for it | Not run; from Cargo's documents |
+| cargo | source replacement in `$CARGO_HOME/config.toml`, with `sparse+B`; no variable exists for it | cargo 1.101, through pkgwarden, in the sandbox, with a throwaway home |
 
 With a throwaway home, `asbx` writes `~/.cargo/config.toml` there, unless `CARGO_HOME` lies
 elsewhere or `home.copy_in` brought that file. With the real home it writes nothing, and the line at
@@ -312,6 +312,22 @@ into a file it did not create: a run may have written to `${tmp}` before, when `
 When it cannot, the line at the start says that gem or cargo is not set up and why, and `GEMRC` is
 left out. The built-in default does not let the run read `~/.cargo`, so cargo is not set up there;
 `--overlay` with `filesystem: {read: ["~/.cargo/config.toml"]}` sets it up.
+
+The settings point the clients at the proxy. What a client keeps on disk is the policy's business,
+and `eval/package-proxy.sh` needed these, with a throwaway home:
+
+- cargo keeps what it downloads, and its locks, in `CARGO_HOME`, which has to lie in the throwaway
+  home for `asbx` to write its file there. The policy reads `~/.cargo/config.toml` and writes
+  `~/.cargo/registry/**`, which is on the guarded list and has to be named, `~/.cargo/.package-cache*`,
+  and `~/.cargo/.global-cache*`.
+- pnpm 12 takes a lock in `/tmp/pnpm-store-operation-locks-UID`, outside `${tmp}`, unless
+  `XDG_RUNTIME_DIR` names another place: `env: {set: {XDG_RUNTIME_DIR: ${tmp}}}`. Its store then
+  goes into `node_modules/.pnpm-store`.
+- Yarn 2 and later keep a global folder, with the cache in it, in `~/.local/share/yarn`:
+  `YARN_GLOBAL_FOLDER: ${tmp}/yarn-global`. They refuse to start with a `YARN_` variable they do
+  not know, such as Yarn 1's `YARN_DISABLE_SELF_UPDATE_CHECK` in `env.set`. `YARN_REGISTRY`, which
+  `asbx` sets for Yarn 1, is one they ignore.
+- bun needs nothing more: it keeps its cache in `node_modules/.cache` when the home cannot be written.
 
 A client with no setting fails closed: it asks the public registry and is refused. At the start of
 a run, `asbx` names the proxy and the ecosystems it serves, and connects to each proxy host once,
@@ -387,6 +403,34 @@ env:
     GOPROXY: file://${realhome}/go/pkg/mod/cache/download,https://proxy.golang.org
 ```
 
+`toolchain/uv` moves uv's cache to `${state}/uv`. uv opens a file named `.git` in its cache for
+writing every time it starts, and the sensitive list refuses every entry of that name, even one that
+is there already. So before the run, when `UV_CACHE_DIR` lies in `${state}` or `${tmp}` and the run
+may write it, `asbx` puts a link to `/dev/null` at `sdists-v9/.git`, `sdists-v10/.git`, and
+`sdists-v11/.git` in it: the places of uv 0.8.15 and 0.14.0, and the one assumed between them. uv's
+write goes nowhere, and git stops at the link as it stops at uv's own empty file. The run cannot change the link, nor rename or delete a
+directory above it, so the link stays where `asbx` made it. `asbx` creates what is missing on the
+way, follows no link there, and leaves alone an entry that is there already; the line at the start
+then says that uv is not set up. A newer uv that moves the file needs a new entry in `cmd/asbx/uv.go`.
+For the same reason, `uv cache clean` and `uv cache prune` fail in the sandbox. Delete `${state}/uv`
+outside instead.
+
+uv asks the first Python on `PATH` and stops if it cannot read it. Add `toolchain/homebrew` for
+Homebrew's, `toolchain/apple` for `/usr/bin/python3`, or a read of
+`/Library/Frameworks/Python.framework/**` for python.org's. The preset sets
+`UV_PYTHON_DOWNLOADS=never`, so uv never downloads one, and `SSL_CERT_FILE`, without which uv 0.14
+asks a system service to check certificates. uv 0.8.15 stops with a panic before its first request
+when it cannot reach `com.apple.SystemConfiguration.configd`; uv 0.14.0 does without it. That service
+also tells the run the DNS servers, the search domains, and the names of the networks, so the preset
+does not grant it. For uv 0.8, grant it in an overlay, or use a newer uv:
+
+```yaml
+version: 0
+platform:
+  macos:
+    mach_lookup: [com.apple.SystemConfiguration.configd] # uv 0.8 panics without it
+```
+
 ## Overlays
 
 `--overlay FILE` adds a policy file for one run and never writes it back. Use it for a grant that one
@@ -452,6 +496,7 @@ workspace, the run does not start.
 
 The last one means that `git init`, `git clone`, `git config`, and `git remote add` fail inside the
 sandbox. Do those steps outside. For the same reason, nothing whose name ends in `.git` can be created, renamed, or deleted.
+Where uv needs such a file, `asbx` puts a link to `/dev/null` before the run ([Packages and build caches](#packages-and-build-caches)).
 
 ## The guarded list
 
@@ -626,5 +671,7 @@ lost heartbeats. To measure it again: `make build && BASELINE=/path/to/main/asbx
 | With `packages.proxy`, `sum.golang.org` is reached directly when the policy allows it | Low | It serves no packages, and `go` needs it |
 | A package proxy that needs a token is not supported | Not a hole | The token would have to be in the run's environment |
 | Whatever else a package proxy serves is reachable: for pkgwarden, `/metrics` and `/api/v1/check` | Low | The rule is for a host and a port |
-| Poetry, and cargo with the real home, are not set up for a package proxy | Not a hole | They fail closed |
+| Poetry, cargo with the real home, and cargo when the policy does not let the run read `~/.cargo/config.toml` (as under the built-in default) are not set up for a package proxy | Not a hole | They fail closed |
 | `asbx policy check` and `suggest` read the policy file, not `--package-proxy` | Low | Put `packages.proxy` in the file to keep them in step with the run |
+| `uv cache clean` and `uv cache prune` fail in the sandbox, and so does uv with a cache outside `${state}` and `${tmp}`, or with `UV_NO_CACHE`, which makes a new cache in `${tmp}` each time | Not a hole | The link that `asbx` puts in uv's cache cannot be removed, nor the directories above it moved, and `asbx` prepares no cache of the owner's. Delete `${state}/uv` outside |
+| A rule such as `~/.local/**` lets a run change the Pythons that uv installed in `~/.local/share/uv/python`, also through the links to them in `~/.local/bin`. They run later, outside the sandbox | Low | The guarded list has `~/.local/bin`, but a link there is judged by where it leads, and that directory is not on the list. No preset allows it, and lint warns about `~/.local/**` |

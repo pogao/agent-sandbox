@@ -260,7 +260,8 @@ func (k *Packages) ClientEnv(gemrc string) map[string]string {
 		env["GOPROXY"] = u // with no ",direct": what the proxy refuses stays refused
 	}
 	if u := k.URL("npm"); u != "" {
-		env["npm_config_registry"] = u      // npm, and pnpm
+		env["npm_config_registry"] = u      // npm
+		env["pnpm_config_registry"] = u     // pnpm 12, which ignores npm_config_registry
 		env["YARN_REGISTRY"] = u            // Yarn 1, which ignores npm_config_registry
 		env["YARN_NPM_REGISTRY_SERVER"] = u // Yarn 2 and later
 		env["BUN_CONFIG_REGISTRY"] = u
@@ -282,9 +283,32 @@ func (k *Packages) ClientEnv(gemrc string) map[string]string {
 	return env
 }
 
+// RunProxyVars names the variables that carry the run's own proxy, for a
+// package proxy that is not on loopback. Yarn 2 and later ignore HTTPS_PROXY
+// and connect on their own, which the sandbox refuses for every host but
+// loopback; through the run's proxy they reach the package proxy, and the
+// policy decides as for any other client. On loopback they connect directly,
+// as the profile allows, and the run's proxy would refuse a name such as
+// localhost.
+func (k *Packages) RunProxyVars() []string {
+	if k == nil {
+		return nil
+	}
+	u := k.URL("npm")
+	if u == "" {
+		return nil
+	}
+	if h, err := ParseHost(urlTarget(u)); err == nil {
+		if _, loopback := h.Loopback(); loopback {
+			return nil
+		}
+	}
+	return []string{"YARN_HTTP_PROXY", "YARN_HTTPS_PROXY"}
+}
+
 // ClientVars names every variable that ClientEnv may set.
 var ClientVars = []string{
-	"GOPROXY", "npm_config_registry", "YARN_REGISTRY", "YARN_NPM_REGISTRY_SERVER", "BUN_CONFIG_REGISTRY",
+	"GOPROXY", "npm_config_registry", "pnpm_config_registry", "YARN_REGISTRY", "YARN_NPM_REGISTRY_SERVER", "BUN_CONFIG_REGISTRY",
 	"YARN_UNSAFE_HTTP_WHITELIST", "PIP_INDEX_URL", "UV_DEFAULT_INDEX", "PIP_TRUSTED_HOST",
 	"BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/", "GEMRC",
 }

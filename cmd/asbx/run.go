@@ -101,6 +101,9 @@ func run(args []string) error {
 		return err
 	}
 	fmt.Fprint(os.Stderr, packageStart(p.Packages, notSetUp, dialCheck, lookupHost))
+	for _, n := range setUpUV(p, env, s.dirs) {
+		fmt.Fprintf(os.Stderr, "asbx: %s\n", n)
+	}
 
 	s.withheld = withheld(env)
 

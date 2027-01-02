@@ -68,6 +68,7 @@ func TestPackageClientEnv(t *testing.T) {
 		{"a loopback proxy over http", "proxy: http://127.0.0.1:8080", map[string]string{
 			"GOPROXY":                               "http://127.0.0.1:8080/go",
 			"npm_config_registry":                   "http://127.0.0.1:8080/npm/",
+			"pnpm_config_registry":                  "http://127.0.0.1:8080/npm/",
 			"YARN_REGISTRY":                         "http://127.0.0.1:8080/npm/",
 			"YARN_NPM_REGISTRY_SERVER":              "http://127.0.0.1:8080/npm/",
 			"YARN_UNSAFE_HTTP_WHITELIST":            "127.0.0.1",
@@ -80,6 +81,7 @@ func TestPackageClientEnv(t *testing.T) {
 		{"https with a path", "proxy: https://pkgs.example.com/team/", map[string]string{
 			"GOPROXY":                               "https://pkgs.example.com/team/go",
 			"npm_config_registry":                   "https://pkgs.example.com/team/npm/",
+			"pnpm_config_registry":                  "https://pkgs.example.com/team/npm/",
 			"YARN_REGISTRY":                         "https://pkgs.example.com/team/npm/",
 			"YARN_NPM_REGISTRY_SERVER":              "https://pkgs.example.com/team/npm/",
 			"BUN_CONFIG_REGISTRY":                   "https://pkgs.example.com/team/npm/",
@@ -91,6 +93,7 @@ func TestPackageClientEnv(t *testing.T) {
 		{"http to another machine, one ecosystem each", "registries: {pypi: 'http://10.0.0.5:3141/root/pypi/+simple/', npm: 'http://[::1]:4873', go: 'https://goproxy.example.com'}", map[string]string{
 			"GOPROXY":                    "https://goproxy.example.com",
 			"npm_config_registry":        "http://[::1]:4873",
+			"pnpm_config_registry":       "http://[::1]:4873",
 			"YARN_REGISTRY":              "http://[::1]:4873",
 			"YARN_NPM_REGISTRY_SERVER":   "http://[::1]:4873",
 			"YARN_UNSAFE_HTTP_WHITELIST": "::1",
@@ -240,7 +243,7 @@ func TestPackageEndLine(t *testing.T) {
 	}
 	got := denialReport(p, trace, "trace.jsonl", "policy.yaml", nil, "")
 	for _, want := range []string{
-		"asbx: registry.npmjs.org and registry.yarnpkg.com, the public npm registry, was refused: a client was not pointed at the package proxy. asbx points npm_config_registry (npm, pnpm), YARN_REGISTRY (Yarn 1), YARN_NPM_REGISTRY_SERVER (Yarn 2 and later), or BUN_CONFIG_REGISTRY at http://127.0.0.1:4873/;",
+		"asbx: registry.npmjs.org and registry.yarnpkg.com, the public npm registry, was refused: a client was not pointed at the package proxy. asbx points npm_config_registry (npm), pnpm_config_registry (pnpm), YARN_REGISTRY (Yarn 1), YARN_NPM_REGISTRY_SERVER (Yarn 2 and later), or BUN_CONFIG_REGISTRY at http://127.0.0.1:4873/;",
 		"asbx: index.crates.io, the public crates.io registry, was refused: the package proxy has no URL for cargo; add one under packages.registries\n",
 		"net.connect registry.npmjs.org:443  by packages registry.npmjs.org at ",
 	} {
@@ -378,5 +381,47 @@ func TestPackageFilesTheRunCannotRead(t *testing.T) {
 		if _, err := os.Lstat(f); err == nil {
 			t.Errorf("%s was written", f)
 		}
+	}
+}
+
+// Yarn 2 and later ignore HTTPS_PROXY, so for a package proxy on another
+// machine they get the run's proxy in variables of their own. On loopback
+// they connect directly, and nothing is added.
+func TestPackageRunProxyVars(t *testing.T) {
+	s := newSandbox(t)
+	yarn := []string{"YARN_HTTP_PROXY", "YARN_HTTPS_PROXY"}
+	for _, c := range []struct {
+		packages string
+		want     []string
+	}{
+		{"proxy: http://127.0.0.1:8080", nil},
+		{"proxy: http://localhost:8080", nil},
+		{"proxy: 'http://[::1]:8080'", nil},
+		{"proxy: https://pkgs.example.com/team/", yarn},
+		{"proxy: http://10.0.0.5:4873", yarn},
+		{"registries: {npm: 'https://npm.example.com/'}", yarn},
+		{"{proxy: http://127.0.0.1:8080, registries: {npm: 'https://npm.example.com/'}}", yarn},
+		{"{proxy: https://pkgs.example.com, registries: {npm: 'http://127.0.0.1:4873/'}}", nil},
+		{"registries: {go: 'https://goproxy.example.com'}", nil},
+	} {
+		text := "version: 0\nextends: [base]\npackages:\n  " + c.packages + "\n"
+		if strings.HasPrefix(c.packages, "{") {
+			text = "version: 0\nextends: [base]\npackages: " + c.packages + "\n"
+		}
+		p := s.load(s.write(s.dirs.Tmp+"/policy.yaml", text))
+		got := p.Packages.RunProxyVars()
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.packages, got, c.want)
+		}
+		env := runtimeEnv(map[string]string{"YARN_HTTPS_PROXY": "http://elsewhere.example:3128"}, s.dirs, 4321, got...)
+		for _, name := range got {
+			if env[name] != "http://127.0.0.1:4321" {
+				t.Errorf("%s: %s=%q, want the run's proxy", c.packages, name, env[name])
+			}
+		}
+	}
+	var none *policy.Packages
+	if got := none.RunProxyVars(); got != nil {
+		t.Errorf("without packages: %q", got)
 	}
 }
