@@ -1,0 +1,166 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pogao/agent-sandbox/internal/accesslog"
+	"github.com/pogao/agent-sandbox/internal/backend"
+	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/policy"
+)
+
+func TestLogLevel(t *testing.T) {
+	for _, c := range []struct {
+		flag  string
+		allow bool
+		want  string
+	}{
+		{"", false, accesslog.Denied}, {"", true, accesslog.All}, {"all", true, accesslog.All}, {"denied", false, accesslog.Denied}, {"all", false, accesslog.All},
+	} {
+		if got, err := logLevel(c.flag, c.allow); err != nil || got != c.want {
+			t.Errorf("--log %q --report-allows=%v: %q, %v; want %q", c.flag, c.allow, got, err, c.want)
+		}
+	}
+	for _, c := range []struct {
+		flag  string
+		allow bool
+	}{{"denied", true}, {"everything", false}} {
+		if _, err := logLevel(c.flag, c.allow); err == nil {
+			t.Errorf("--log %q --report-allows=%v is accepted", c.flag, c.allow)
+		}
+	}
+}
+
+// testLog opens the log of a session with a policy, as execute does.
+func testLog(t *testing.T, mode backend.Mode, text string, anonymous bool) (*accessLog, sandbox, string) {
+	t.Helper()
+	sb := newSandbox(t)
+	p, err := resolve(&policy.Document{}, sb.dirs) // what observe uses
+	sb.must(err)
+	if text != "" {
+		p = sb.load(sb.write(sb.dirs.Workspace+"/policy.yaml", text))
+	}
+	s := &session{dirs: sb.dirs, out: canon(t.TempDir()), anonymous: anonymous}
+	l, err := s.openAccessLog(mode, p, accesslog.All, "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.ports([]int{50000}, nil, true)
+	return l, sb, s.out + "/" + accesslog.FileName
+}
+
+func entriesOf(t *testing.T, path string) []accesslog.Entry {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []accesslog.Entry
+	rows := bytes.Split(bytes.TrimSuffix(data, []byte("\n")), []byte("\n"))
+	for _, row := range rows[1 : len(rows)-1] {
+		var e accesslog.Entry
+		if err := json.Unmarshal(row, &e); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// Each line names what Decide names for its event, and says when Decide
+// disagrees with what happened. Decide is asked once for each distinct event.
+func TestLogSaysWhatDecided(t *testing.T) {
+	l, sb, path := testLog(t, backend.Enforce, "version: 0\nextends: [base]\nfilesystem: {write: ['${workspace}/**'], deny: ['${workspace}/secret/**']}\nnetwork: {allow: [example.com]}\n", false)
+	ws, home := sb.dirs.Workspace, sb.dirs.Home
+	now := time.Now()
+	for _, r := range []event.Record{
+		{RawOp: "file-read-data", Arg: home + "/.ssh/id_ed25519", Verdict: event.Deny, Proc: "git", PID: 1},
+		{RawOp: "file-read-data", Arg: ws + "/secret/k", Verdict: event.Deny, Proc: "cat", PID: 2},
+		{RawOp: "file-write-data", Arg: ws + "/a.go", Verdict: event.Allow, Proc: "go", PID: 3},
+		{RawOp: "file-write-data", Arg: ws + "/a.go", Verdict: event.Allow, Proc: "go", PID: 3, Count: 4},
+		{RawOp: "file-read-data", Arg: ws + "/b.go", Verdict: event.Deny, Proc: "go", PID: 3},
+		{RawOp: "file-read-data", Arg: "/srv/x", Verdict: event.Deny, Proc: "go", PID: 3},
+		{RawOp: "mach-lookup", Arg: "com.apple.x", Verdict: event.Deny, Proc: "go", PID: 3},
+	} {
+		l.kernel(now, r)
+	}
+	l.proxy(accesslog.Entry{Src: accesslog.Proxy, Kind: "net.connect", Target: "example.com:443", Verdict: event.Allow, Op: event.OpProxyConnect, Conn: 1})
+	l.proxy(accesslog.Entry{Src: accesslog.Proxy, Kind: accesslog.KindClose, Target: "example.com:443", Conn: 1, Sent: 10})
+	l.proxy(accesslog.Entry{Src: accesslog.Proxy, Kind: accesslog.KindHTTP, Target: "other.example:80", Verdict: event.Deny, Op: event.OpProxyConnect, Conn: 2})
+	l.proxy(accesslog.Entry{Src: accesslog.Proxy, Kind: "net.connect", Target: "api.openai.com:443", Verdict: event.Deny, Op: event.OpProxyPaid, Conn: 3})
+	l.proxy(accesslog.Entry{Src: accesslog.Proxy, Kind: "net.connect", Target: "rebind.example:443", Verdict: event.Deny, Op: event.OpProxyLocal, Conn: 4})
+	if n := len(l.decided); n != 10 {
+		t.Errorf("Decide was asked %d times for 10 distinct events", n)
+	}
+	if line := l.close(&backend.Result{}, nil); !strings.Contains(line, "12 entries in the access log, 8 of them denied, 1 where the sandbox did not do what the policy says (please report this): "+path) {
+		t.Errorf("the last line: %q", line)
+	}
+	got := entriesOf(t, path)
+	want := []struct{ by, rule, origin string }{
+		{"sensitive list", "floor ~/.ssh/**", "built-in sensitive list"},
+		{"rule", "filesystem.deny ${workspace}/secret/**", ws + "/policy.yaml:3:49"},
+		{"rule", "filesystem.write ${workspace}/**", ws + "/policy.yaml:3:22"},
+		{"rule", "filesystem.write ${workspace}/**", ws + "/policy.yaml:3:22"},
+		{"rule", "filesystem.write ${workspace}/**", ws + "/policy.yaml:3:22"},
+		{"no rule", "", ""},
+		{"baseline", "", ""},
+		{"rule", "network.allow example.com", ws + "/policy.yaml:4:19"},
+		{"", "", ""},
+		{"no rule", "", ""},
+		{"sensitive list", "floor paid model providers", "built-in cost guard"},
+		{"local address", "", ""},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("%d entries, want %d", len(got), len(want))
+	}
+	for i, w := range want {
+		e := got[i]
+		if e.By != w.by || e.Rule != w.rule || e.Origin != w.origin {
+			t.Errorf("entry %d (%s %s): by %q rule %q origin %q; want %q %q %q", i, e.Kind, e.Target, e.By, e.Rule, e.Origin, w.by, w.rule, w.origin)
+		}
+		// Only the refused read the policy allows differs.
+		if e.Differs != (i == 4) {
+			t.Errorf("entry %d (%s %s %s): differs %v", i, e.Kind, e.Target, e.Verdict, e.Differs)
+		}
+	}
+	if got[3].Count != 4 || got[2].Count != 0 || got[0].Proc != "git" || got[0].PID != 1 || got[0].Op != "file-read-data" || !got[0].T.Equal(now) {
+		t.Errorf("kernel fields: %+v %+v", got[0], got[3])
+	}
+	if c := l.w.Counts(); c.Differs != 1 {
+		t.Errorf("the footer counts %d lines that differ", c.Differs)
+	}
+}
+
+// In observe mode the policy holds only what every mode denies; the rest of
+// what observe refuses is its own, and what it allows names nothing.
+func TestLogInObserveMode(t *testing.T) {
+	l, sb, path := testLog(t, backend.Observe, "", false)
+	now := time.Now()
+	for _, r := range []event.Record{
+		{RawOp: "file-read-data", Arg: "/srv/x", Verdict: event.Allow},
+		{RawOp: "file-write-create", Arg: "/srv/x", Verdict: event.Deny},
+		{RawOp: "file-read-data", Arg: sb.dirs.Home + "/.aws/credentials", Verdict: event.Deny},
+	} {
+		l.kernel(now, r)
+	}
+	l.close(&backend.Result{}, nil)
+	got := entriesOf(t, path)
+	if got[0].By != "" || got[0].Differs || got[1].By != "observe" || got[1].Differs || got[2].By != "sensitive list" {
+		t.Errorf("observe: %+v", got)
+	}
+}
+
+// What --anonymous hides is its refusal, not the policy's.
+func TestLogAnonymous(t *testing.T) {
+	l, _, path := testLog(t, backend.Enforce, "version: 0\nextends: [base]\nfilesystem: {read: ['/Users/**']}\n", true)
+	l.kernel(time.Now(), event.Record{RawOp: "file-read-data", Arg: "/Users", Verdict: event.Deny})
+	l.close(&backend.Result{}, nil)
+	if got := entriesOf(t, path); got[0].By != "--anonymous" || got[0].Differs {
+		t.Errorf("anonymous: %+v", got[0])
+	}
+}

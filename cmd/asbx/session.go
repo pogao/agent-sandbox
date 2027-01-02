@@ -192,7 +192,7 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 	if err := guard(p, s.out); err != nil {
 		return nil, err
 	}
-	alog, err := s.openAccessLog(mode, level, policyHash)
+	alog, err := s.openAccessLog(mode, p, level, policyHash)
 	if err != nil {
 		return nil, err
 	}

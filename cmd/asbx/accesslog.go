@@ -12,6 +12,7 @@ import (
 	"github.com/pogao/agent-sandbox/internal/backend"
 	"github.com/pogao/agent-sandbox/internal/backend/seatbelt"
 	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/policy"
 )
 
 // logLevel reads --log and --report-allows, which means --log all.
@@ -32,9 +33,14 @@ func logLevel(flag string, reportAllows bool) (string, error) {
 // accessLog feeds the access log of one run: the kernel's reports and the
 // proxy's requests, as they arrive.
 type accessLog struct {
-	w *accesslog.Writer
+	w         *accesslog.Writer
+	p         *policy.Policy
+	observe   bool
+	anonymous bool
 
 	mu sync.Mutex
+	// decided holds what Decide said, once for each distinct event.
+	decided map[decisionKey]decision
 	// trace holds the ports that tell how a connection reads.
 	trace event.Trace
 	// opensPorts says that the busy ports were found before the run.
@@ -48,7 +54,7 @@ type accessLog struct {
 
 // openAccessLog creates the log before anything runs. Without it, nothing
 // runs.
-func (s *session) openAccessLog(mode backend.Mode, level, policyHash string) (*accessLog, error) {
+func (s *session) openAccessLog(mode backend.Mode, p *policy.Policy, level, policyHash string) (*accessLog, error) {
 	w, err := accesslog.Create(filepath.Join(s.out, accesslog.FileName), accesslog.Header{
 		Mode: string(mode), Level: level, Start: time.Now(),
 		Home: s.dirs.Home, RealHome: s.dirs.RealHome, Workspace: s.dirs.Workspace, Tmp: s.dirs.Tmp, PolicyHash: policyHash,
@@ -56,7 +62,8 @@ func (s *session) openAccessLog(mode backend.Mode, level, policyHash string) (*a
 	if err != nil {
 		return nil, fmt.Errorf("the access log cannot be created, so the run does not start: %w", err)
 	}
-	return &accessLog{w: w, checked: map[int]bool{}, listened: map[int]bool{}}, nil
+	return &accessLog{w: w, p: p, observe: mode == backend.Observe, anonymous: s.anonymous,
+		decided: map[decisionKey]decision{}, checked: map[int]bool{}, listened: map[int]bool{}}, nil
 }
 
 // ports says which loopback ports are the run's own and which belong to
@@ -83,17 +90,101 @@ func (l *accessLog) kernel(at time.Time, r event.Record) {
 	}
 	event.Listened(r, l.listened)
 	e := l.trace.EventOf(r, l.listened)
+	d := l.decide(e)
 	l.mu.Unlock()
 	entry := accesslog.Entry{T: at, Src: accesslog.Kernel, Kind: string(e.Kind), Target: e.Target, Verdict: r.Verdict, Proc: r.Proc, PID: r.PID, Op: r.RawOp}
 	if r.Count > 1 {
 		entry.Count = r.Count
 	}
+	d.fill(&entry)
 	l.w.Add(entry)
 }
 
-// proxy logs one line of the proxy.
-func (l *accessLog) proxy(e accesslog.Entry) {
-	l.w.Add(e)
+// proxy logs one line of the proxy, with what decided when it is a decision.
+func (l *accessLog) proxy(entry accesslog.Entry) {
+	if entry.Verdict != "" {
+		l.mu.Lock()
+		e := l.trace.EventOf(event.Record{RawOp: entry.Op, Arg: entry.Target, Verdict: entry.Verdict}, nil)
+		d := l.decide(e)
+		l.mu.Unlock()
+		d.fill(&entry)
+	}
+	l.w.Add(entry)
+}
+
+// decision is what the log says decided an event.
+type decision struct {
+	by, rule, origin string
+	differs          bool
+}
+
+func (d decision) fill(e *accesslog.Entry) {
+	e.By, e.Rule, e.Origin, e.Differs = d.by, d.rule, d.origin, d.differs
+}
+
+// decisionKey holds everything of an event that Decide looks at, and the
+// verdict.
+type decisionKey struct {
+	kind    event.Kind
+	target  string
+	busy    bool
+	op      string
+	verdict event.Verdict
+}
+
+// by names the kinds of thing that decide, in the log's words.
+var by = map[policy.Reason]string{
+	policy.ByAllow: "rule", policy.ByDeny: "rule", policy.ByFloor: "sensitive list", policy.ByGuard: "guarded list",
+	policy.NotNeeded: "not needed", policy.ByDefault: "no rule", policy.Uncontrolled: "not controlled", policy.NoVocabulary: "baseline",
+}
+
+// decide asks Decide once for each distinct event. The caller holds l.mu.
+func (l *accessLog) decide(e event.Event) decision {
+	key := decisionKey{e.Kind, e.Target, e.Busy, "", e.Verdict}
+	switch e.RawOp { // the operations Decide tells apart
+	case event.OpUnlink, event.OpCreate, event.OpProxyPaid, event.OpProxyLocal:
+		key.op = e.RawOp
+	}
+	if d, ok := l.decided[key]; ok {
+		return d
+	}
+	d := l.judge(e)
+	l.decided[key] = d
+	return d
+}
+
+// judge says what decided an event and whether Decide agrees with what
+// happened. Some refusals are not the policy's: those of --anonymous, and
+// those of the proxy's check of names that lead to this machine. In observe
+// mode the policy holds only what is denied in every mode, so it names only
+// those; the rest of what observe mode refuses is its own.
+func (l *accessLog) judge(e event.Event) decision {
+	denied := e.Verdict == event.Deny
+	switch {
+	case denied && l.anonymous && e.Kind == event.FSRead && seatbelt.Telltale(e.Target):
+		return decision{by: "--anonymous"}
+	case e.RawOp == event.OpProxyLocal:
+		return decision{by: "local address"}
+	}
+	d := policy.Decide(l.p, e)
+	out := decision{by: by[d.Reason], rule: d.Rule}
+	if d.Origin != (policy.Origin{}) {
+		out.origin = d.Origin.String()
+	}
+	if l.observe {
+		switch {
+		case !denied:
+			return decision{}
+		case d.Reason != policy.ByFloor && d.Reason != policy.ByDeny:
+			return decision{by: "observe"}
+		}
+		return out
+	}
+	switch e.Kind {
+	case event.FSRead, event.FSWrite, event.FSMeta, event.NetConnect, event.NetListen, event.ProcExec:
+		out.differs = d.Allow == denied
+	}
+	return out
 }
 
 // close writes the footer and returns the line that ends the run's output.
@@ -116,7 +207,11 @@ func (l *accessLog) close(res *backend.Result, runErr error) string {
 	if err != nil {
 		return fmt.Sprintf("asbx: the access log stopped after %d entries, because a write failed (%v); the run went on. %s has what was written\n", l.w.Written(), err, l.w.Path())
 	}
-	line := fmt.Sprintf("asbx: %d entries in the access log, %d of them denied: %s", c.Lines, c.Denied, l.w.Path())
+	line := fmt.Sprintf("asbx: %d entries in the access log, %d of them denied", c.Lines, c.Denied)
+	if c.Differs > 0 {
+		line += fmt.Sprintf(", %d where the sandbox did not do what the policy says (please report this)", c.Differs)
+	}
+	line += ": " + l.w.Path()
 	if c.Dropped > 0 {
 		line += fmt.Sprintf("; %d more were not written, because the log reached its limit", c.Dropped)
 	}
