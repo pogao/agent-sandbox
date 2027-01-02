@@ -554,21 +554,30 @@ func TestIntegrationLogSignalBeforeTheCommand(t *testing.T) {
 	}
 }
 
-// Known gap: the kernel cuts a report at about 1,000 bytes, with the tag, so
-// an operation on a longer path reaches neither the trace nor the log.
+// The kernel cuts a report at about 1,000 characters, and the run's tag with
+// it. Under the run's directories, here a workspace whose name holds a quote
+// and a backslash, the cut report is still seen, and logged as one; elsewhere
+// the operation is in neither the log nor the trace.
 func TestIntegrationKnownGapLongPath(t *testing.T) {
 	asbx, fake := binaries(t)
 	w := newWorld(t, fake)
-	// The path stays below the 1,024 bytes a path may have; the report, with
-	// the words before it and the tag after it, is longer than the kernel
-	// keeps.
-	dir := pathOfLength(w.root+"/out", 1000, "d")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	w.dirs.Workspace = w.root + `/w "q" \b`
+	if err := os.Mkdir(w.dirs.Workspace, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	long := dir + "/secret"
-	if err := os.WriteFile(long, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
+	// The paths stay below the 1,024 bytes a path may have; the report, with
+	// the words before it and the tag after it, is longer than the kernel
+	// keeps.
+	var long []string
+	for _, under := range []string{w.root + "/out", w.dirs.Workspace + "/hidden"} {
+		dir := pathOfLength(under, 1000, "d")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		long = append(long, dir+"/secret")
+		if err := os.WriteFile(long[len(long)-1], []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	// A path of 850 bytes is recorded, so the run itself works.
 	short := pathOfLength(w.root+"/out/short", 850, "s")
@@ -576,15 +585,76 @@ func TestIntegrationKnownGapLongPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.WriteFile(short, []byte("x"), 0o644)
-	_, _, tr := w.run(asbx, "run", []string{"--policy", w.policyFile(group{Policy: ordinary})}, "/usr/bin/perl", "-e", `for (@ARGV) { open(my $f, "<", $_) and print "READ" }`, short, long)
+	pf := w.policyFile(group{Policy: strings.Replace(ordinary, `read: ["$FAKE"]}`, `read: ["$FAKE"], deny: ["${workspace}/hidden/**"]}`, 1)})
+	_, errOut, tr := w.run(asbx, "run", []string{"--policy", pf}, "/usr/bin/perl", "-e", `for (@ARGV) { open(my $f, "<", $_) and print "READ" }`, short, long[0], long[1])
 	lf := readLog(t, w.root+"/trace/"+accesslog.FileName)
 	if _, ok := lf.find(string(event.FSRead), short); !ok {
-		t.Fatal("the path of 850 bytes is not in the log")
+		t.Fatalf("the path of 850 bytes is not in the log\n%s", errOut)
 	}
-	_, inTrace := find(tr, event.FSRead, long)
-	_, inLog := lf.find(string(event.FSRead), long)
-	if inTrace || inLog {
-		t.Error("the long path is recorded: the gap is closed, so update docs/policy-reference.md")
+	for _, p := range long {
+		_, inTrace := find(tr, event.FSRead, p)
+		_, inLog := lf.find(string(event.FSRead), p)
+		if inTrace || inLog {
+			t.Errorf("the long path %s... is recorded whole: the gap is closed, so update docs/policy-reference.md", p[:60])
+		}
+	}
+	// The one under the workspace is logged as a cut report, whole and as a
+	// denial, and counted.
+	var cut []accesslog.Entry
+	for _, e := range lf.entries {
+		if e.Op == event.OpCut {
+			cut = append(cut, e)
+		}
+	}
+	prefix := "cut Sandbox: perl("
+	if len(cut) != 1 || !strings.HasPrefix(cut[0].Target, prefix) || !strings.Contains(cut[0].Target, ") deny(1) file-read-data "+w.dirs.Workspace+"/hidden/ddd") || !strings.HasSuffix(cut[0].Target, "<…>") || cut[0].Verdict != event.Deny || cut[0].Kind != string(event.Platform) {
+		t.Errorf("cut reports: %+v\n%s", cut, errOut)
+	}
+	if lf.footer == nil || lf.footer.CutReports != 1 || !strings.Contains(errOut, "the kernel cut 1 report of a path") || !strings.Contains(tr.Incomplete, "the kernel cut 1 report(s)") {
+		t.Errorf("footer %+v, trace %q\n%s", lf.footer, tr.Incomplete, errOut)
+	}
+}
+
+// Another run on the same workspace names the same directories. Its reports
+// are counted as another program's, and are not this run's entries.
+func TestIntegrationLogOtherRunOnTheSameWorkspace(t *testing.T) {
+	asbx, fake := binaries(t)
+	w := newWorld(t, fake)
+	pf := w.policyFile(group{Policy: strings.Replace(ordinary, `read: ["$FAKE"]}`, `read: ["$FAKE"], deny: ["${workspace}/hidden/**"]}`, 1)})
+	os.MkdirAll(w.dirs.Workspace+"/hidden", 0o755)
+	os.WriteFile(w.dirs.Workspace+"/hidden/secret", []byte("x"), 0o644)
+	ready, done := w.dirs.Workspace+"/ready", w.dirs.Workspace+"/done"
+	first := exec.Command(asbx, "run", "--workspace", w.dirs.Workspace, "--tmp", w.dirs.Tmp, "--out", w.root+"/first", "--policy", pf,
+		"--", "/bin/sh", "-c", "true > "+ready+"; n=0; while [ ! -e "+done+" ] && [ $n -lt 200 ]; do sleep 0.05; n=$((n+1)); done")
+	first.Env = []string{"HOME=" + w.dirs.Home, "PATH=/usr/bin:/bin"}
+	var firstErr bytes.Buffer
+	first.Stderr = &firstErr
+	if err := first.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			first.Process.Kill()
+			t.Fatal("the first run never started")
+		}
+	}
+	_, errOut, _ := w.run(asbx, "run", []string{"--policy", pf}, "/bin/sh", "-c", "cat "+w.dirs.Workspace+"/hidden/secret; cat "+w.dirs.Workspace+"/hidden/secret2; true > "+done)
+	first.Wait()
+	second := readLog(t, w.root+"/trace/"+accesslog.FileName)
+	if _, ok := second.find(string(event.FSRead), w.dirs.Workspace+"/hidden/secret"); !ok {
+		t.Fatalf("the second run's denial is not in its log\n%s", errOut)
+	}
+	lf := readLog(t, w.root+"/first/"+accesslog.FileName)
+	for _, e := range lf.entries {
+		if strings.Contains(e.Target, "/hidden/") {
+			t.Errorf("the first run logged the second's report: %+v", e)
+		}
+	}
+	if lf.footer == nil || lf.footer.Foreign == 0 || lf.footer.CutReports != 0 {
+		t.Errorf("first run's footer: %+v\n%s", lf.footer, firstErr.String())
 	}
 }
 

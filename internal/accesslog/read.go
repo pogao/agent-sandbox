@@ -221,7 +221,10 @@ func (f Footer) Text() string {
 		fmt.Fprintf(&b, "\nasbx: %d entries were not written, because the log reached its limit", f.Dropped)
 	}
 	if f.Foreign > 0 {
-		fmt.Fprintf(&b, "\nasbx: %d reports of other programs held this run's tag inside a name, and were left out", f.Foreign)
+		fmt.Fprintf(&b, "\nasbx: %d reports of other programs held this run's tag inside a name, or named a path in one of its directories, and were left out", f.Foreign)
+	}
+	if f.CutReports > 0 {
+		b.WriteString("\nasbx: " + CutText(f.CutReports))
 	}
 	if f.Unparsed > 0 {
 		b.WriteString("\nasbx: " + UnparsedText(f.Unparsed))
@@ -244,9 +247,20 @@ func UnparsedText(n int) string {
 	return fmt.Sprintf("%d reports could not be read and are shown as unparsed (kind platform, op unparsed, no program)", n)
 }
 
+// CutText tells of reports the kernel cut.
+func CutText(n int) string {
+	if n == 1 {
+		return "the kernel cut 1 report of a path in this run's directories, with its tag and the end of its path; it is shown whole as op cut (kind platform, no program), and may be another program's"
+	}
+	return fmt.Sprintf("the kernel cut %d reports of paths in this run's directories, with their tag and the end of their path; they are shown whole as op cut (kind platform, no program), and may be another program's", n)
+}
+
 // ProxyOpenText tells of requests of the proxy that had not ended when the log
 // was closed.
 func ProxyOpenText(n int) string {
+	if n == 1 {
+		return "1 request of the proxy had not ended when the log was closed, so its last line and its bytes are missing"
+	}
 	return fmt.Sprintf("%d requests of the proxy had not ended when the log was closed, so their last lines and their bytes are missing", n)
 }
 

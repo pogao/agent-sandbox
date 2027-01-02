@@ -9,13 +9,17 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/policy/glob"
 )
 
 // collector follows the system log for one run's tag.
@@ -46,9 +50,14 @@ type collector struct {
 	// heartPID is the heartbeat's process: a beat from any other is a
 	// denial of the run.
 	heartPID int
-	// foreign counts messages that hold the tag inside a name of another
-	// run.
+	// foreign counts messages of other programs: those that hold the tag
+	// inside a name, and those that name a path under one of roots.
 	foreign int
+	// roots are the directories the run can write to, folded: the reports
+	// that name a path under one of them come too, so that one the kernel
+	// cut, and that lost the tag, is seen. cut counts those.
+	roots []string
+	cut   int
 }
 
 const beatPath = "/private/tmp/asbx-beat-"
@@ -71,10 +80,13 @@ var ownGroup = &syscall.SysProcAttr{Setpgid: true}
 
 // startCollector returns once the stream is live. A signal on signals stops
 // it before that.
-func startCollector(tag string, report func(time.Time, event.Record), signals <-chan os.Signal) (_ *collector, err error) {
+func startCollector(tag string, roots []string, report func(time.Time, event.Record), signals <-chan os.Signal) (_ *collector, err error) {
 	c := &collector{tag: tag, report: report, closed: make(chan struct{}), firstBeat: make(chan struct{}), beats: map[int]bool{}, sent: make(chan int, 1)}
-	c.log = exec.Command("/usr/bin/log", "stream", "--style", "ndjson", "--predicate",
-		fmt.Sprintf(`processID == 0 AND sender == "Sandbox" AND eventMessage CONTAINS "%s"`, tag))
+	roots = cutRoots(roots)
+	for _, root := range roots {
+		c.roots = append(c.roots, glob.Fold(root))
+	}
+	c.log = exec.Command("/usr/bin/log", "stream", "--style", "ndjson", "--predicate", predicate(tag, roots))
 	c.log.SysProcAttr = ownGroup
 	out, err := c.log.StdoutPipe()
 	if err != nil {
@@ -125,6 +137,51 @@ func startCollector(tag string, report func(time.Time, event.Record), signals <-
 	return nil, err
 }
 
+// predicate selects the kernel's reports that hold the tag, and those that
+// name a path under one of roots, whatever the case.
+func predicate(tag string, roots []string) string {
+	if len(roots) == 0 {
+		return fmt.Sprintf(`processID == 0 AND sender == "Sandbox" AND eventMessage CONTAINS "%s"`, tag)
+	}
+	clauses := []string{fmt.Sprintf(`eventMessage CONTAINS "%s"`, tag)}
+	for _, root := range roots {
+		// In a quoted string of a predicate, only a backslash and a quote
+		// need an escape; %@ and $name stand for themselves.
+		quoted := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(root + "/")
+		clauses = append(clauses, fmt.Sprintf(`eventMessage CONTAINS[c] "%s"`, quoted))
+	}
+	return fmt.Sprintf(`processID == 0 AND sender == "Sandbox" AND (%s)`, strings.Join(clauses, " OR "))
+}
+
+// cutRoots keeps the directories under which a cut report is looked for:
+// absolute, at least two levels deep, printable, and not inside another.
+func cutRoots(dirs []string) []string {
+	var roots []string
+	for _, d := range dirs {
+		d = strings.TrimSuffix(d, "/")
+		if !strings.HasPrefix(d, "/") || strings.Count(d, "/") < 2 || !utf8.ValidString(d) || strings.ContainsFunc(d, func(r rune) bool { return !unicode.IsPrint(r) }) {
+			continue
+		}
+		roots = append(roots, d)
+	}
+	slices.Sort(roots)
+	roots = slices.Compact(roots)
+	return slices.DeleteFunc(roots, func(d string) bool {
+		return slices.ContainsFunc(roots, func(o string) bool { return strings.HasPrefix(d, o+"/") })
+	})
+}
+
+// cutReport reports whether a message without the tag is a report the kernel
+// cut, of a path under one of the roots. The kernel keeps about 1,000
+// characters and ends the message with "<…>".
+func (c *collector) cutReport(msg string) bool {
+	if !strings.HasSuffix(msg, "<…>") || utf8.RuneCountInString(msg) < 900 || !reportStart.MatchString(msg) {
+		return false
+	}
+	folded := glob.Fold(msg)
+	return slices.ContainsFunc(c.roots, func(root string) bool { return strings.Contains(folded, " "+root+"/") })
+}
+
 func (c *collector) read(out io.Reader) {
 	defer close(c.closed)
 	sc := bufio.NewScanner(out)
@@ -157,9 +214,18 @@ func (c *collector) line(line []byte) {
 		}
 		body, ours := stripTag(m.EventMessage, c.tag)
 		if !ours {
+			cut := c.cutReport(m.EventMessage)
 			c.mu.Lock()
-			c.foreign++
+			if cut {
+				c.cut++
+			} else {
+				c.foreign++
+			}
 			c.mu.Unlock()
+			// It goes to the access log, not into the record of the run.
+			if cut && c.report != nil {
+				c.report(reportTime(m.Timestamp), event.Record{RawOp: event.OpCut, Arg: m.EventMessage, Verdict: event.Deny, Count: 1})
+			}
 			return
 		}
 		var ok bool
@@ -231,7 +297,7 @@ type collected struct {
 	records          []event.Record
 	beats, beatsLost int
 	incomplete       string // why records may be missing something
-	foreign          int
+	foreign, cut     int
 }
 
 // finish waits for the last reports, stops the stream, and returns everything.
@@ -252,7 +318,7 @@ func (c *collector) finish() collected {
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := collected{records: c.agg.records, beats: sent, foreign: c.foreign}
+	out := collected{records: c.agg.records, beats: sent, foreign: c.foreign, cut: c.cut}
 	// Beats before the stream went live were never going to arrive.
 	first := sent + 1
 	for i := range c.beats {
@@ -272,6 +338,10 @@ func (c *collector) finish() collected {
 		out.incomplete = fmt.Sprintf("the system log reported %d gaps", c.lossEvents)
 	case out.beatsLost > 0:
 		out.incomplete = fmt.Sprintf("the kernel dropped log messages: %d of %d heartbeats lost", out.beatsLost, sent-first+1)
+	}
+	if c.cut > 0 {
+		cut := fmt.Sprintf("the kernel cut %d report(s) of paths in the run's directories, which are only in the access log", c.cut)
+		out.incomplete = strings.TrimPrefix(out.incomplete+"; "+cut, "; ")
 	}
 	return out
 }

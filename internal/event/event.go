@@ -58,6 +58,11 @@ const OpCreate = "file-write-create"
 // as a denial.
 const OpUnparsed = "unparsed"
 
+// OpCut marks a report the kernel cut, which lost the run's tag and the end of
+// its path with it. It is kept whole, as a denial, in the access log only: it
+// may be another program's.
+const OpCut = "cut"
+
 // Record is one distinct raw observation. It never holds file contents,
 // argument strings, or environment values.
 type Record struct {

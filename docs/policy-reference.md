@@ -586,7 +586,9 @@ the trace, and the kernel refuses a hard link to a file the run may not write. L
   `asbx policy explain` as it is.
 - The last line is the footer: `end`, `exit_code`, `lines`, `denied`, `differs`, the heartbeats sent
   and lost, how late the kernel's reports arrived (`kernel_delay_ms`, median and longest), `dropped`,
-  `foreign`, and `incomplete`, which is the trace's.
+  `foreign` (reports of other programs that held the run's tag inside a name, or named a path in
+  one of the run's directories: they are left out), `cut_reports`, and `incomplete`, which is the
+  trace's.
 
 If a write fails, as on a full disk, the log stops, the run goes on, and the last line of the run
 says so. The file stops at 1 GiB, and at most 64 MiB wait in memory; what comes after is counted in
@@ -636,6 +638,15 @@ refused reads took as long with the log as without (5.1 to 6.4 s either way), ma
 the default level, and lost about 3% of the reports to the kernel, which the footer reported as
 lost heartbeats. To measure it again: `make build && BASELINE=/path/to/main/asbx eval/access-log-cost.sh`.
 
+Asking the system log for the reports that name the run's directories, for the cut reports below,
+cost nothing that could be measured: on the same script, seven rounds each, taking turns with a
+build without it, at a load average between 55 and 120, the medians were 2.25 s before and 2.12 s
+after at the default level, 2.40 s and 2.42 s with `--log all`, with the same entries, the same
+delays of the kernel's reports, and no heartbeat lost after (one in one run before). In a fresh
+workspace no other program's report came. Over a quiet minute, the kernel of that machine wrote
+19 sandbox reports in all, 2 of them naming a path under the home, so a workspace in the home
+adds at most a few reports of other programs a minute, which are counted as `foreign`.
+
 **Known gaps of the log:**
 
 | Gap | Severity | Why it stays |
@@ -643,7 +654,7 @@ lost heartbeats. To measure it again: `make build && BASELINE=/path/to/main/asbx
 | For `https`, the log has the host, the time, and the bytes, not the URL | Limit | Looking inside TLS would need a certificate authority in the sandbox |
 | At the default level, allowed file operations and allowed loopback connections are not logged | Limit | Use `--log actions` or `all` |
 | The kernel can drop reports in bursts. The footer says how many heartbeats were lost, and that does not catch every loss; the proxy's lines are exact | Low | See the trace's completeness above |
-| The kernel cuts a report at about 1,000 bytes, with the run's tag, so an operation on a path of more than about 940 bytes (less with a long program name) is in neither the log nor the trace | Low | The kernel does it. Paths that long are rare; `TestIntegrationKnownGapLongPath` notices when it changes |
+| The kernel cuts a report at 1,011 characters and ends it with `<…>`; the run's tag, which comes last, goes with the cut. So an operation on a path of more than about 940 bytes (fewer with a long program name), allowed or denied, is in neither the trace nor the log as itself. A run can make paths that long wherever it may write, and so hide what it does there, including an attempt on a denied or guarded place under the workspace. Under the workspace, `${tmp}`, `${state}`, and the directories observe may write to, such a report is still seen: `asbx` also asks the system log for the kernel's reports that name a path there, in any case (a directory whose name holds a control character is left out), and one without the tag that is as long as the kernel's limit, ends in `<…>`, and begins like a report is logged whole, as a denial with the op `cut`, and counted in the footer (`cut_reports`), in the run's last line, and in the trace's `incomplete`. It is not read further, so it never passes for an allow, and it is not added to the trace, since another program working in the same directories could have caused it. Elsewhere, as under another directory a policy lets the run write to, the operation is lost | Medium | The kernel does it. Under the other places a run may write, asking for their reports too would work the same way; `TestIntegrationKnownGapLongPath` notices when the kernel changes |
 | A report that can be read in two ways, because a program's name or a path near its start reads like the rest of a report, is kept as an unparsed denial, with the whole report as its target | Not a hole | A name chosen by the run must not turn a denial into an allow |
 | The tag that marks the run's reports is in the profile file, in `asbx`'s temporary directory. Observe mode can read it, and so can a run whose policy allows reading that directory. Knowing it lets a run do nothing more: only the kernel's own reports are read, only the heartbeat's process beats, and a report counts only when the tag is its last line | Not a hole | |
 | The arguments of programs are not recorded: the kernel reports the program's path only | Limit | |

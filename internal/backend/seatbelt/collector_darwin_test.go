@@ -2,10 +2,13 @@ package seatbelt
 
 import (
 	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/policy/glob"
 )
 
 // ndjson writes a line as log stream does.
@@ -152,5 +155,55 @@ func TestCollectorKeepsAmbiguousReportsAsUnparsed(t *testing.T) {
 	c.line([]byte(`{"eventType":"logEvent","eventMessage":"Sandbox: a(1) allow x y(55) deny(1) file-read-data \/secret\nTAG"}`))
 	if len(got) != 1 || got[0].RawOp != event.OpUnparsed || got[0].Verdict != event.Deny || got[0].Proc != "" || got[0].Arg != "Sandbox: a(1) allow x y(55) deny(1) file-read-data /secret" {
 		t.Errorf("%+v", got)
+	}
+}
+
+// The predicate takes the directories as the owner wrote them: a quote and a
+// backslash are escaped, and %@ and $name stand for themselves.
+func TestPredicateEscapesRoots(t *testing.T) {
+	roots := cutRoots([]string{`/w/a "q" \b %@ $x/`, "/t/x", "relative", "/", "/private", "/w/a \"q\" \\b %@ $x/inside", "/bad/new\nline", "/t/x"})
+	if want := []string{`/t/x`, `/w/a "q" \b %@ $x`}; !slices.Equal(roots, want) {
+		t.Errorf("roots %q, want %q", roots, want)
+	}
+	got := predicate("asbx-0123", roots)
+	want := `processID == 0 AND sender == "Sandbox" AND (eventMessage CONTAINS "asbx-0123" OR eventMessage CONTAINS[c] "/t/x/" OR eventMessage CONTAINS[c] "/w/a \"q\" \\b %@ $x/")`
+	if got != want {
+		t.Errorf("predicate\n%s\nwant\n%s", got, want)
+	}
+	if got := predicate("asbx-0123", nil); got != `processID == 0 AND sender == "Sandbox" AND eventMessage CONTAINS "asbx-0123"` {
+		t.Errorf("without roots: %s", got)
+	}
+}
+
+// A report the kernel cut, of a path under the run's directories, has lost
+// the tag. It goes to the report callback as a cut report, kept whole as a
+// denial, and not into the record of the run. Anything else without the tag
+// is another program's.
+func TestCollectorTakesCutReports(t *testing.T) {
+	var got []event.Record
+	c := testCollector(&got)
+	c.roots = []string{glob.Fold(`/W/a "q"`)}
+	long := strings.Repeat("d", 1100)
+	msg := func(s string) []byte {
+		data, _ := json.Marshal(map[string]string{"eventType": "logEvent", "eventMessage": s, "timestamp": "2027-01-02 12:00:01.000000-0800"})
+		return data
+	}
+	cut := ("Sandbox: perl(55) deny(1) file-read-data /w/A \"q\"/" + long)[:1008] + "<…>"
+	c.line(msg(cut))
+	c.line(msg(("Sandbox: perl(55) allow file-write-create /w/A \"q\"/" + long)[:1008] + "<…>"))
+	// Not cut, or not under a root, or short, or not a report: another
+	// program's.
+	c.line(msg("Sandbox: perl(56) deny(1) file-read-data /w/a \"q\"/x\nasbx-other"))
+	c.line(msg(("Sandbox: perl(55) deny(1) file-read-data /elsewhere/" + long)[:1008] + "<…>"))
+	c.line(msg("Sandbox: perl(55) deny(1) file-read-data /w/a \"q\"/x<…>"))
+	c.line(msg(("not a report /w/a \"q\"/" + long)[:1008] + "<…>"))
+	if len(got) != 2 || c.cut != 2 || c.foreign != 4 || len(c.agg.records) != 0 {
+		t.Fatalf("reports %d, cut %d, foreign %d, recorded %d", len(got), c.cut, c.foreign, len(c.agg.records))
+	}
+	if r := got[0]; r.RawOp != event.OpCut || r.Verdict != event.Deny || r.Arg != cut || r.Proc != "" {
+		t.Errorf("%+v", r)
+	}
+	if got[1].Verdict != event.Deny {
+		t.Errorf("a cut report of an allow is kept as a denial: %+v", got[1])
 	}
 }

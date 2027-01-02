@@ -61,9 +61,13 @@ type Footer struct {
 	Dropped        int `json:"dropped,omitempty"`
 	Heartbeats     int `json:"heartbeats,omitempty"`
 	HeartbeatsLost int `json:"heartbeats_lost,omitempty"`
-	// Foreign counts reports of other runs that held this run's tag in a
-	// name; they are left out.
+	// Foreign counts reports of other programs that held this run's tag in
+	// a name, or named a path in one of its directories; they are left out.
 	Foreign int `json:"foreign,omitempty"`
+	// CutReports counts the entries of reports the kernel cut, of paths in
+	// the run's directories: they have the op "cut", the kind "platform",
+	// and no program, and may be another program's.
+	CutReports int `json:"cut_reports,omitempty"`
 	// ProxyOpen counts the requests of the proxy that had not ended when the
 	// log was closed, a while after the proxy: the last line of each is
 	// missing, a tunnel's net.close or a plain request's only line.
@@ -233,6 +237,9 @@ func (w *Writer) Add(e Entry) {
 	if e.Src == Kernel && e.Op == event.OpUnparsed {
 		w.count.Unparsed++
 	}
+	if e.Src == Kernel && e.Op == event.OpCut {
+		w.count.CutReports++
+	}
 	if len(w.pending) >= flushAt {
 		select {
 		case w.wake <- struct{}{}:
@@ -315,7 +322,7 @@ func (w *Writer) Close(f Footer) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.err == nil {
-		f.Type, f.Lines, f.Denied, f.Differs, f.Dropped, f.Unparsed = "footer", w.written, w.count.Denied, w.count.Differs, w.count.Dropped, w.count.Unparsed
+		f.Type, f.Lines, f.Denied, f.Differs, f.Dropped, f.Unparsed, f.CutReports = "footer", w.written, w.count.Denied, w.count.Differs, w.count.Dropped, w.count.Unparsed, w.count.CutReports
 		if f.Dropped > 0 {
 			f.Incomplete = strings.TrimPrefix(f.Incomplete+"; "+fmt.Sprintf("the log reached its limit of %d bytes, so %d entries were not written", MaxBytes, f.Dropped), "; ")
 		}

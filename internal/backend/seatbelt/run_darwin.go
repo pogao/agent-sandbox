@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -60,7 +61,10 @@ func (s seatbelt) Run(ctx context.Context, spec backend.Spec) (*backend.Result, 
 		return nil, err
 	}
 
-	log, err := startCollector(opts.Tag, spec.Report, spec.Signals)
+	// A cut report can be told only under the places the run can write to,
+	// where it can make paths that long.
+	roots := append(slices.Clone(spec.AllowWrite), spec.Policy.Dirs.Workspace, spec.Policy.Dirs.Tmp, spec.Policy.Dirs.State())
+	log, err := startCollector(opts.Tag, roots, spec.Report, spec.Signals)
 	if err != nil {
 		return nil, cmp.Or(s.Available(), err)
 	}

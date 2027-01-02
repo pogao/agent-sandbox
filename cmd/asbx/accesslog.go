@@ -228,6 +228,9 @@ func (l *accessLog) close(res *backend.Result, runErr error) string {
 	if c.Unparsed > 0 {
 		line += "; " + accesslog.UnparsedText(c.Unparsed)
 	}
+	if c.CutReports > 0 {
+		line += "; " + accesslog.CutText(c.CutReports)
+	}
 	if f.ProxyOpen > 0 {
 		line += "; " + accesslog.ProxyOpenText(f.ProxyOpen)
 	}

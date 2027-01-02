@@ -253,18 +253,19 @@ func TestLogShowsTheHomeAsTilde(t *testing.T) {
 	}
 }
 
-// asbx log says how many reports could not be read whatever the filter, with
-// the footer or without it.
+// asbx log says how many reports could not be read, and how many the kernel
+// cut, whatever the filter, with the footer or without it.
 func TestLogSaysWhatCouldNotBeRead(t *testing.T) {
 	entries := []accesslog.Entry{
 		{Src: accesslog.Kernel, Kind: "platform", Target: "unparsed Sandbox: a(1) allow x y(55) deny(1) file-read-data /secret", Op: event.OpUnparsed, Verdict: event.Deny},
+		{Src: accesslog.Kernel, Kind: "platform", Target: "cut Sandbox: perl(55) deny(1) file-read-data /w/ddd<…>", Op: event.OpCut, Verdict: event.Deny},
 		{Src: accesslog.Kernel, Kind: "fs.read", Target: "/a", Proc: "cat", Verdict: event.Deny},
 	}
 	for _, footer := range []bool{true, false} {
 		path := writeLog(t, footer, entries...)
 		for _, filter := range []logFilter{{kinds: []string{"fs"}}, {proc: "cat"}, {verdict: "allow"}, {}} {
 			out := readLogOutput(t, path, filter, false, false)
-			if !strings.Contains(out, "1 report could not be read and is shown as unparsed") {
+			if !strings.Contains(out, "1 report could not be read and is shown as unparsed") || !strings.Contains(out, "the kernel cut 1 report of a path") {
 				t.Errorf("footer %v, filter %+v:\n%s", footer, filter, out)
 			}
 		}
