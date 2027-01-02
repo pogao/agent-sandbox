@@ -127,7 +127,8 @@ The terminals of other windows are denied when a run starts, whatever the policy
 | Preset | For |
 |--------|-----|
 | `default` | What `asbx run` uses without `--policy`; see the top of this page |
-| `agent/claude`, `agent/opencode` | What the agent itself needs. Add the host of your model provider |
+| `agent/claude`, `agent/opencode`, `agent/codex` | What the agent itself needs. Add the host of your model provider |
+| `login/claude`, `login/codex` | The agent's own login, for `asbx run --allow-paid-models`: Claude Code with a token from `claude setup-token`, Codex with the sign-in that `asbx` keeps for sandboxed runs. They name the provider's hosts and the credential. No other preset, and no policy of the project, extends them, and `asbx` never picks one; see [Running agents](running-agents.md#paid-models-with-your-subscription) |
 | `toolchain/homebrew` | Programs that Homebrew installed. Add it if the agent, git, Go, or Node lives below `/opt/homebrew`. The presets for these tools do not include it |
 | `toolchain/git` | Git with your settings |
 | `toolchain/go`, `toolchain/node`, `toolchain/uv` | These tools and their public registries. Packages and build results go to `${state}`, not to the stores that your own builds use. uv also needs the preset for where its Python lives ([Packages and build caches](#packages-and-build-caches)) |
@@ -198,10 +199,10 @@ exec:
 A denied program can still be copied to another name and run from there, so `deny` is a guard against
 accidents, not against intent.
 
-### `env.pass`, `env.set`
+### `env.pass`, `env.set`, `env.credentials`
 
 Variables that reach the command. Names in `pass` may end in `*`. Values in `set` may use the path
-variables below. Credentials of model providers never pass, even when listed.
+variables below. Credentials of model providers never pass through `pass`, even when listed.
 
 ```yaml
 env:
@@ -217,6 +218,22 @@ A tool with a cache needs both the variable and a rule, here `filesystem.write: 
 `DOCKER_HOST`, `KUBECONFIG`, `TMUX`, `NVIM`, `KITTY_LISTEN_ON`, `VSCODE_IPC_HOOK_CLI`, `DISPLAY`, and
 the like. Most of the services are never connected to, whatever the policy says, so passing one only
 tells the agent where the service is.
+
+`credentials` names credentials of model providers that pass on purpose, but only to a run given
+`asbx run --allow-paid-models`, and only from `asbx`'s own environment:
+
+```yaml
+env:
+  credentials: [CLAUDE_CODE_OAUTH_TOKEN]
+```
+
+Each entry is a whole name, without `*`, of a variable that `asbx` otherwise removes (the list is in
+[Running agents](running-agents.md#the-environment)); `env.set` may not give it a value. Without the
+flag the variable is removed as before, and the run says so in one line. A name that `asbx`'s
+environment does not set is left out, and the run says that too. No policy alone puts a credential
+into a run. `policy lint` warns about each entry (`credential-in-run`) and names every host beside
+the provider's own that could receive it. The value is never written anywhere: the trace and the
+access log hold names only.
 
 `asbx` adds the proxy variables, `NODE_USE_ENV_PROXY`, `TMPDIR`, and `TMPPREFIX` by itself. The last one
 is where zsh keeps here-documents. It also sets `SSL_CERT_FILE` and `GIT_SSL_CAINFO` to
@@ -724,6 +741,9 @@ adds at most a few reports of other programs a minute, which are counted as `for
 | Files in the workspace that other programs act on later, without a review, stay writable: editor tasks and settings (`.vscode/tasks.json`, `.idea`), `.envrc`, `.devcontainer`, CI workflows (`.github/workflows`), `.pre-commit-config.yaml`, and the instructions an agent reads in its next session (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`). The built-in default keeps only the settings of agents from being changed | Accepted | A list of such names collides with ordinary work on a repository and then erodes (`research-exceptions.md`, lesson 4); `../PLAN.md` §1.4 accepts what an agent writes in the workspace. Review them with the rest of the change, or close one for a project with `filesystem.deny_write` |
 | A process that starts its own session (`setsid`) keeps running after the run | Low | macOS offers no way to find it again. It stays in the sandbox and has lost the proxy. The same goes for background processes of an interactive run |
 | Data can leave through any host the policy allows | Accepted | See `../PLAN.md` §1.4 |
+| A run given `--allow-paid-models` holds the agent's credential, and can send it, or the work, out through the provider's own host, in a tunnel `asbx` cannot see into, to another account there. Every other allowed host can receive it too | Accepted | The run uses the agent's own login (owner's decision). The proxy adding the key to requests, so that the agent never holds it, is not built. `policy lint` names the other hosts. [Security model](security-model.md#with---allow-paid-models) |
+| A run given `--allow-paid-models` with `login/codex` can replace Codex's sign-in with another account's, so that later runs send their work there | Medium | Codex must be able to renew the sign-in. `asbx` reads the login file after the run and warns when it names another account or is gone. Sign in again outside the sandbox |
+| `env.set` of a provider variable, such as `ANTHROPIC_API_KEY`, gives the run that value, with or without the flag | Low | A value written in a policy file is not a credential taken from the owner's environment; `env.credentials` refuses the names it takes. Keep keys out of policy files |
 | With `packages.proxy`, the run can fetch any package hosted on a code host the policy allows straight from that host, past the proxy and its checks: `GOPROXY=direct` or `GOPRIVATE` for every Go module there, `npm install github:owner/repo`, `pip install git+https://...`, a `git:` source in a Gemfile, or any git or tarball URL. Allowing `github.com` to push opens this for everything hosted on GitHub | Medium | The policy language knows hosts, not what is fetched from them. `policy lint` warns about the common code hosts. Allow one only if the task needs it |
 | With `packages.proxy`, the names of the packages a run asks for reach the public registries through the proxy, and a Go module path reaches the server it names. A run can send a little data that way | Low | The same limit as `proxy.golang.org` without the option (`../PLAN.md` §1.4) |
 | With `packages.proxy`, `sum.golang.org` is reached directly when the policy allows it | Low | It serves no packages, and `go` needs it |

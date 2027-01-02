@@ -21,7 +21,7 @@ usage:
   asbx policy show --policy FILE [--resolved] [--workspace DIR]
   asbx policy suggest --policy FILE [--overlay FILE]... [--pick narrow|general] [--setting tight|default|loose] [--siblings N] [--subdomains N] [--state-dirs=BOOL] TRACE...
   asbx policy usage --policy FILE TRACE...
-  asbx run [--policy FILE] [--overlay FILE]... [--package-proxy URL] [--workspace DIR] [--out DIR] [--log denied|actions|all] [--report-allows] [observe's other flags] -- COMMAND
+  asbx run [--policy FILE] [--overlay FILE]... [--package-proxy URL] [--allow-paid-models] [--workspace DIR] [--out DIR] [--log denied|actions|all] [--report-allows] [observe's other flags] -- COMMAND
   asbx trace summary TRACE
 ```
 
@@ -67,6 +67,7 @@ Runs COMMAND under a policy, denying everything the policy does not allow.
 | `--policy FILE` | the built-in default | The policy. Without it, `run` builds one from presets and writes it to `default-policy.yaml` in the output directory; see [Running agents](running-agents.md#the-built-in-default) |
 | `--overlay FILE` | none | A policy file merged after the policy, for this run only. Repeatable |
 | `--package-proxy URL` | none | Sets `packages.proxy` after every file and overlay. See [Package proxy](package-proxy.md) |
+| `--allow-paid-models` | off | For this run only: paid model hosts are decided by the policy like any other host, instead of being refused, and the variables that `env.credentials` names pass from `asbx`'s environment. Nothing else switches this on: no policy, preset, overlay, or environment variable. See [Running agents](running-agents.md#paid-models-with-your-subscription) |
 | `--log LEVEL` | `denied` | Which allowed operations the access log holds as well: `denied` (none), `actions`, or `all`. See [The access log](access-log.md#levels) |
 | `--report-allows` | off | The same as `--log all`. Given together with `--log` of another level, it is an error |
 | `--workspace DIR` | the current directory | The project the command works in. It must exist and be a directory you can read and enter |
@@ -84,8 +85,15 @@ Before it makes anything, `run` checks that the workspace and `--tmp` exist and 
 Before the command starts, it checks the workspace (see
 [Troubleshooting](troubleshooting.md#the-run-refuses-the-workspace)), protects the policy files, the
 output directory, and the `asbx` program, denies the control sockets that the environment names and
-the terminals of other windows, and prepares a throwaway home if the policy asks for one. After the
-command ends, it prints the report of denials and the line with the access log's path.
+the terminals of other windows, and prepares a throwaway home if the policy asks for one. With
+`--allow-paid-models`, its first line says so and names the policy's rules that reach a paid host:
+
+```
+asbx: --allow-paid-models: paid model hosts are open to this run where the policy allows them: api.anthropic.com
+```
+
+and the access log's header records the flag. After the command ends, it prints the report of
+denials and the line with the access log's path.
 
 Errors: `missing the command to run; put it after "--"`; `exec: "NAME": executable file not found in
 $PATH`; `workspace DIR does not exist`, `is not a directory`, or `cannot be read: permission
@@ -101,7 +109,8 @@ asbx observe [--workspace DIR] [--allow-write PATH]... [--out DIR] [--tmp DIR] [
 
 Runs COMMAND permissively and records what it does, for `policy generate`. What observe still
 denies is in [Concepts](concepts.md#three-modes). It always records at the level `all` and passes
-its whole environment, except the credentials of model providers.
+its whole environment, except the credentials of model providers. It takes no
+`--allow-paid-models`, and always refuses paid model hosts.
 
 | Flag | Default | Meaning |
 |------|---------|---------|
@@ -216,6 +225,7 @@ The checks:
 | `personal` | The owner's own files, mail, messages, or photos |
 | `secret-env` | `env.pass` of a variable that probably holds a secret |
 | `handle-env` | `env.pass` of a variable that points at a service outside, such as `SSH_AUTH_SOCK` |
+| `credential-in-run` | `env.credentials`, or a rule that names the sign-in that `asbx` keeps for Codex: a run given `--allow-paid-models` holds a model provider's credential. It names every host beside the provider's own that the policy allows |
 | `movable-deny` | A deny that renaming a directory gets around |
 | `platform` | Any use of the `platform` section: `info` in general, an error for a service that leads out of the sandbox |
 | `real-home` | `${realhome}` in a policy with a throwaway home |
