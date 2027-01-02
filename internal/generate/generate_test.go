@@ -233,12 +233,16 @@ func TestGenerateNotes(t *testing.T) {
 		listen 51234`)
 	trace.BusyPorts = []int{5432}
 	trace.Records = append(trace.Records, event.Record{RawOp: event.OpProxyPaid, Arg: "api.anthropic.com:443", Verdict: event.Deny, Proc: "proxy", Count: 3},
-		event.Record{RawOp: event.OpProxyLocal, Arg: "rebind.example.com:443", Verdict: event.Deny, Proc: "proxy", Count: 1})
+		event.Record{RawOp: event.OpProxyLocal, Arg: "rebind.example.com:443", Verdict: event.Deny, Proc: "proxy", Count: 1},
+		event.Record{RawOp: event.OpProxyConnect, Arg: "fronted.example.com:443", Verdict: event.Allow, Proc: "proxy", Count: 1},
+		event.Record{RawOp: event.OpProxyHandshake, Arg: "fronted.example.com:443", Verdict: event.Deny, Proc: "proxy", Count: 1})
 	o := setting("default")
 	o.Baseline = func(op, arg string) bool { return arg == "com.apple.logd" }
 	d := draft(t, o, trace)
 
-	if got, want := rulesOf(d.Rules), []string{"read ${workspace}/**", "net localhost:*"}; !slices.Equal(got, want) {
+	// The host of the refused handshake was reached, so it is proposed; the
+	// note says what the handshake named instead.
+	if got, want := rulesOf(d.Rules), []string{"read ${workspace}/**", "net fronted.example.com", "net localhost:*"}; !slices.Equal(got, want) {
 		t.Errorf("rules %q, want %q", got, want)
 	}
 	for title, want := range map[string][]string{
@@ -251,6 +255,7 @@ func TestGenerateNotes(t *testing.T) {
 		"System operations":              {"mach-lookup com.apple.coreservices.launchservicesd  ["},
 		"Refused paid":                   {"connect to api.anthropic.com:443"},
 		"Public names that lead":         {"connect to rebind.example.com:443"},
+		"Tunnels whose handshake":        {"connect to fronted.example.com:443 (denied)"},
 		"Local ports":                    {"seen: localhost:51234"},
 	} {
 		got := noteItems(d.Notes, title)

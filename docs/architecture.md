@@ -43,7 +43,7 @@ flagged (see [Concepts](concepts.md#decide-and-why-the-profile-is-tested-against
 | `internal/event` | The event and trace types, the trace file, and the pure mapping from raw kernel operations to events (`KindOf`, `derive`) |
 | `internal/backend` | The platform-neutral boundary: a `Backend` has `Name`, `Available`, and `Run(ctx, Spec)` |
 | `internal/backend/seatbelt` | The macOS backend. The profile compiler (`compile.go`), the fixed baseline (`baseline.go`), and the parser of the kernel's reports (`parse.go`) are pure and build everywhere; the launcher, the log collector, and the port and terminal probes are darwin only. `backend_other.go` makes every other platform say "seatbelt exists only on macOS" |
-| `internal/netproxy` | The HTTP and CONNECT proxy every connection to another machine goes through. It checks the host, refuses paid model providers (`paid.go`) and local addresses, records every request, and does not look inside TLS |
+| `internal/netproxy` | The HTTP and CONNECT proxy every connection to another machine goes through. It checks the host, refuses paid model providers (`paid.go`) and local addresses, requires the TLS handshake of a tunnel to name its host (`hello.go`), records every request, and does not look further inside TLS |
 | `internal/accesslog` | The access log's format, its writer (bounded, never through a link, header and footer), and its reader |
 | `internal/generate` | Traces to policy text: `Generate` drafts a policy, `Suggest` proposes additions for denials. Pure: traces and policies in, text out |
 | `internal/lint` | `Lint` rates what a policy gives away; `invariants.go` holds the built-in invariants and reads invariant files |

@@ -60,7 +60,23 @@ const (
 	PlainHTTP     = "plain-http"     // a package proxy on another machine over http
 	CodeHost      = "code-host"      // with a package proxy, a host that serves code past it
 	ClientEnv     = "client-env"     // with a package proxy, env.set of a variable that points a client
+	Receiver      = "receiver"       // a host where anyone with an account can receive what is sent
+	ExposureCheck = "exposure"       // something worth taking can be read, and sent to a receiver
 )
+
+// opensGuardWrite returns the place of filesystem.guard_write that a write
+// rule names, and so opens.
+func (l linter) opensGuardWrite(r policy.Rule) (policy.FloorRule, bool) {
+	if r.Section != "filesystem.write" {
+		return policy.FloorRule{}, false
+	}
+	for _, g := range l.p.Guarded {
+		if g.Exact && l.p.Names(r, g) {
+			return g, true
+		}
+	}
+	return policy.FloorRule{}, false
+}
 
 // Finding is one thing to act on or to count.
 type Finding struct {
@@ -99,6 +115,11 @@ func Lint(p *policy.Policy, doc *policy.Document) []Finding {
 			out = append(out, finding(Info, Redundant, r, msg))
 		}
 	}
+	for _, r := range l.allow {
+		if g, ok := l.opensGuardWrite(r); ok && !isPreset(r.Origin) {
+			out = append(out, finding(Warning, RunsLater, r, fmt.Sprintf("opens a file that other programs act on later, which %s at %s keeps from wider rules. Name it in an --overlay for the run that needs it", g.Rule, g.Origin)))
+		}
+	}
 	for _, r := range slices.Concat(l.p.Deny, l.p.DenyWrite) {
 		if msg := l.movable(r); msg != "" {
 			out = append(out, finding(Warning, MovableDeny, r, msg))
@@ -117,6 +138,13 @@ func Lint(p *policy.Policy, doc *policy.Document) []Finding {
 		out = append(out, rawFinding(raw))
 	}
 	out = append(out, l.packages(doc)...)
+	if f, ok := l.exposure(doc); ok {
+		out = append(out, f)
+	}
+	if f, ok := l.realHomeAgent(doc); ok {
+		out = append(out, f)
+	}
+	out = append(out, l.encryptedHello()...)
 	slices.SortStableFunc(out, func(a, b Finding) int { return cmp.Compare(b.Severity, a.Severity) })
 	return out
 }
@@ -319,12 +347,16 @@ func (l linter) hostRisk(r policy.Rule) (Finding, bool) {
 			"lets the agent send data to any host. List the hosts the task needs; grant a one-off lookup with --overlay."), true
 	}
 	if suffix, ok := r.Host.Wildcard(); ok {
-		if policy.SharedDomain(suffix) {
+		if openDomain(suffix) {
 			return finding(Error, AnyHost, r, fmt.Sprintf(
 				"covers every site under .%s, and anybody can get one. List the hosts the task needs.", suffix)), true
 		}
+		also := ""
+		if reached := covered(r); len(reached) > 0 {
+			also = fmt.Sprintf(", and %s, where anyone with an account can receive what the run sends", strings.Join(reached, ", "))
+		}
 		return finding(Warning, WildcardHost, r, fmt.Sprintf(
-			"covers every name under %s, also ones that other people may control. List the names the traces show.", suffix)), true
+			"covers every name under %s, also ones that other people may control%s. List the names the traces show.", suffix, also)), true
 	}
 	if port, ok := r.Host.Loopback(); ok {
 		if what, bad := controlPorts[port]; bad {
@@ -341,6 +373,7 @@ func (l linter) hostRisk(r policy.Rule) (Finding, bool) {
 			return finding(Warning, Address, r,
 				"names an address, which does not say who answers there. Use the host name."), true
 		}
+		return receiverRisk(r, host)
 	}
 	return Finding{}, false
 }
@@ -440,6 +473,9 @@ func handleVariable(name string) string {
 	}
 	return ""
 }
+
+// SecretName reports whether the name of a variable looks like a secret's.
+func SecretName(name string) bool { return secretName.MatchString(name) }
 
 func secretVariable(name string) string {
 	prefix, wild := strings.CutSuffix(name, "*")
@@ -568,6 +604,12 @@ func (l linter) allowCovers(a, b policy.Rule) bool {
 	}
 	if l.p.HiddenHome != nil && b.ReachesHiddenHome() && !a.ReachesHiddenHome() {
 		return false
+	}
+	// A rule that opens a guarded place is not covered by one that does not.
+	for _, g := range l.p.Guarded {
+		if (!g.WriteOnly || b.Section == "filesystem.write") && g.Path.Covers(b.Path) && l.p.Names(b, g) && !l.p.Names(a, g) {
+			return false
+		}
 	}
 	return a.Path.Covers(b.Path)
 }

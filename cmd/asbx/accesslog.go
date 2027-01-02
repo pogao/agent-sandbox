@@ -3,8 +3,10 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/pogao/agent-sandbox/internal/backend"
 	"github.com/pogao/agent-sandbox/internal/backend/seatbelt"
 	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/lint"
 	"github.com/pogao/agent-sandbox/internal/netproxy"
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
@@ -53,6 +56,9 @@ type accessLog struct {
 	listened   map[int]bool
 	delay      delays
 	proxyOpen  int // requests of the proxy that had not ended when it closed
+	// watched holds the paths of allowed writes that other programs act on
+	// later, as the kernel reported them, for the run's last line.
+	watched watchedPaths
 }
 
 // openAccessLog creates the log before anything runs. Without it, nothing
@@ -107,6 +113,11 @@ func (l *accessLog) kernel(at time.Time, r event.Record) {
 		entry.Count = r.Count
 	}
 	d.fill(&entry)
+	if entry.Watched {
+		l.mu.Lock()
+		l.watched.add(e.Target)
+		l.mu.Unlock()
+	}
 	l.w.Add(entry)
 }
 
@@ -118,6 +129,10 @@ func (l *accessLog) proxy(entry accesslog.Entry) {
 		d := l.decide(e)
 		l.mu.Unlock()
 		d.fill(&entry)
+		if l.observe && entry.Kind == string(event.NetConnect) {
+			host, _, _ := net.SplitHostPort(entry.Target)
+			entry.Receiver = lint.ReceiverKind(host)
+		}
 	}
 	l.w.Add(entry)
 }
@@ -125,11 +140,11 @@ func (l *accessLog) proxy(entry accesslog.Entry) {
 // decision is what the log says decided an event.
 type decision struct {
 	by, rule, origin string
-	differs          bool
+	differs, watched bool
 }
 
 func (d decision) fill(e *accesslog.Entry) {
-	e.By, e.Rule, e.Origin, e.Differs = d.by, d.rule, d.origin, d.differs
+	e.By, e.Rule, e.Origin, e.Differs, e.Watched = d.by, d.rule, d.origin, d.differs, d.watched
 }
 
 // decisionKey holds everything of an event that Decide looks at, and the
@@ -152,7 +167,7 @@ var by = map[policy.Reason]string{
 func (l *accessLog) decide(e event.Event) decision {
 	key := decisionKey{e.Kind, e.Target, e.Busy, "", e.Verdict}
 	switch e.RawOp { // the operations Decide tells apart
-	case event.OpUnlink, event.OpCreate, event.OpProxyPaid, event.OpProxyLocal:
+	case event.OpUnlink, event.OpCreate, event.OpProxyPaid, event.OpProxyLocal, event.OpProxyHandshake, event.OpProxyEncryptedHello, event.OpProxyHandshakeSeen:
 		key.op = e.RawOp
 	}
 	if d, ok := l.decided[key]; ok {
@@ -185,9 +200,11 @@ func (l *accessLog) judge(e event.Event) decision {
 		return decision{by: "--anonymous"}
 	case e.RawOp == event.OpProxyLocal:
 		return decision{by: "local address"}
+	case e.RawOp == event.OpProxyHandshake:
+		return decision{by: "handshake check"}
 	}
 	d := policy.Decide(l.p, e)
-	out := decision{by: by[d.Reason], rule: d.Rule}
+	out := decision{by: by[d.Reason], rule: d.Rule, watched: d.Watched}
 	if d.Origin != (policy.Origin{}) {
 		out.origin = d.Origin.String()
 	}
@@ -195,16 +212,33 @@ func (l *accessLog) judge(e event.Event) decision {
 		switch {
 		case !denied:
 			return decision{}
-		case d.Reason != policy.ByFloor && d.Reason != policy.ByDeny:
-			return decision{by: "observe"}
+		case d.Reason == policy.ByFloor || d.Reason == policy.ByDeny:
+			return out
 		}
-		return out
+		if g, ok := guardedRead(l.p, e); ok {
+			return decision{by: by[policy.ByGuard], rule: "guarded " + g.Text, origin: g.Origin.String()}
+		}
+		return decision{by: "observe"}
 	}
 	switch e.Kind {
 	case event.FSRead, event.FSWrite, event.FSMeta, event.NetConnect, event.NetListen, event.ProcExec:
 		out.differs = d.Allow == denied
 	}
 	return out
+}
+
+// guardedRead returns the place of the guarded list that a read lies in, for
+// observe mode, which refuses those reads.
+func guardedRead(p *policy.Policy, e event.Event) (policy.Rule, bool) {
+	if e.Kind != event.FSRead {
+		return policy.Rule{}, false
+	}
+	for _, g := range p.Guarded {
+		if !g.WriteOnly && g.Path.Match(e.Target) {
+			return g.Rule, true
+		}
+	}
+	return policy.Rule{}, false
 }
 
 // close writes the footer and returns the line that ends the run's output.
@@ -245,7 +279,70 @@ func (l *accessLog) close(res *backend.Result, runErr error) string {
 	if c.Dropped > 0 {
 		line += fmt.Sprintf("; %d more were not written, because the log reached its limit", c.Dropped)
 	}
-	return line + "\n"
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	lossy := f.Incomplete != "" || f.HeartbeatsLost > 0 || c.CutReports > 0
+	return line + "\n" + l.watched.line(l.p.Dirs, filepath.Dir(l.w.Path()), lossy)
+}
+
+// watchedPaths are the distinct paths of watched writes, up to a limit.
+type watchedPaths struct {
+	paths map[string]bool
+	order []string
+	more  bool // a path beyond the limit came
+}
+
+// maxWatched bounds the paths kept for the last line; the log has them all.
+const maxWatched = 1000
+
+func (w *watchedPaths) add(target string) {
+	switch {
+	case w.paths[target]:
+	case len(w.order) >= maxWatched:
+		w.more = true
+	default:
+		if w.paths == nil {
+			w.paths = map[string]bool{}
+		}
+		w.paths[target] = true
+		w.order = append(w.order, target)
+	}
+}
+
+// line names the watched paths, built from the kernel's reports alone: asbx
+// opens no file of the workspace for it. Every name is shown so that it does
+// nothing to a terminal. lossy says that the kernel lost some reports, so the
+// list may lack some paths.
+func (w *watchedPaths) line(d policy.Dirs, dir string, lossy bool) string {
+	n := len(w.order)
+	if n == 0 {
+		return ""
+	}
+	const most = 10
+	names := make([]string, 0, min(n, most))
+	for _, t := range w.order[:min(n, most)] {
+		short := d.Short(t)
+		if rest, ok := strings.CutPrefix(short, "${workspace}/"); ok {
+			short = rest
+		}
+		names = append(names, accesslog.Show(short))
+	}
+	count, files, text := strconv.Itoa(n), "files", strings.Join(names, ", ")
+	switch {
+	case w.more:
+		count, text = "more than "+count, text+", and more"
+	case n > len(names):
+		text += fmt.Sprintf(", and %d more", n-len(names))
+	case n == 1:
+		files = "file"
+	}
+	if lossy {
+		if !w.more {
+			count = "at least " + count
+		}
+		text += "; some reports of the kernel were lost, so the list may lack some"
+	}
+	return fmt.Sprintf("asbx: the run changed %s %s that other programs act on later: %s; asbx log --watched %s lists them\n", count, files, text, accesslog.Show(dir))
 }
 
 // closeProxy closes the proxy, which waits a while for the last lines of the

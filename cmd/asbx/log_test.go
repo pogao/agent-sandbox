@@ -158,7 +158,7 @@ func TestLogWithoutFooter(t *testing.T) {
 func TestLogFilters(t *testing.T) {
 	path := writeLog(t, true,
 		accesslog.Entry{Src: accesslog.Kernel, Kind: "fs.read", Target: "/r", Verdict: event.Deny, Proc: "git"},
-		accesslog.Entry{Src: accesslog.Kernel, Kind: "fs.write", Target: "/w", Verdict: event.Allow, Proc: "go"},
+		accesslog.Entry{Src: accesslog.Kernel, Kind: "fs.write", Target: "/w", Verdict: event.Allow, Proc: "go", Watched: true},
 		accesslog.Entry{Src: accesslog.Kernel, Kind: "proc.exec", Target: "/bin/ls", Verdict: event.Allow, Proc: "go"},
 		accesslog.Entry{Src: accesslog.Proxy, Kind: "net.connect", Target: "example.com:443", Verdict: event.Allow, Conn: 1},
 		accesslog.Entry{Src: accesslog.Proxy, Kind: accesslog.KindClose, Target: "example.com:443", Conn: 1, Sent: 10, Received: 20},
@@ -180,6 +180,8 @@ func TestLogFilters(t *testing.T) {
 		{logFilter{kinds: []string{"net"}}, 4},
 		{logFilter{proc: "go"}, 2},
 		{logFilter{proc: "go", kinds: []string{"fs"}}, 1},
+		{logFilter{watched: true}, 1},
+		{logFilter{watched: true, verdict: "deny"}, 0},
 	} {
 		if got := count(c.f); got != c.want {
 			t.Errorf("%+v: %d entries, want %d", c.f, got, c.want)

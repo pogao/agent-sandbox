@@ -42,7 +42,7 @@ Check that it runs:
 ```
 $ asbx help
 usage:
-  asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--hosts] DIR|FILE
+  asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--watched] [--hosts] DIR|FILE
   asbx observe [--workspace DIR] [--allow-write PATH]... [--out DIR] ...
   ...
 ```
@@ -62,7 +62,7 @@ asbx: no --policy, so the built-in default with no preset for the agent: a throw
 ..
 .env
 README.txt
-asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe.
+asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe, on content you trust.
 asbx: 0 entries in the access log, 0 of them denied: /private/tmp/out/first/access.jsonl
 ```
 
@@ -176,7 +176,8 @@ filters, and what the log cannot tell you.
 
 ## Where to go next
 
-- To run an agent, see [Running agents](running-agents.md).
+- To run an agent, see [Running agents](running-agents.md). Under a policy with your real home, the
+  agent's login and past transcripts are readable to the run; `asbx policy lint` says so.
 - To write a policy of your own from what a command really does, see
   [Writing and maintaining policies](writing-policies.md).
 - If something fails, see [Troubleshooting](troubleshooting.md).

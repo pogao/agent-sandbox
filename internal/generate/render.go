@@ -18,6 +18,11 @@ type entry struct {
 // YAML renders the draft as a policy file. Every entry carries its evidence.
 func (d *Draft) YAML() string {
 	var b strings.Builder
+	if d.Warning != "" {
+		for _, l := range wrap("Warning (asbx policy lint, real-home-agent): "+d.Warning, 76) {
+			fmt.Fprintf(&b, "# %s\n", l)
+		}
+	}
 	fmt.Fprintf(&b, "# Draft from %s of %s, written by asbx policy generate.\n", plural(len(d.study.runs), "trace"), d.study.agents())
 	b.WriteString("# The comment on each entry is its evidence. Read the review notes too: they list what was left out.\n")
 	b.WriteString("version: 0\n")
@@ -112,4 +117,24 @@ func writeNotes(b *strings.Builder, notes []Note) {
 			fmt.Fprintf(b, "- and %d more\n", more)
 		}
 	}
+}
+
+// wrap breaks a text into lines of at most width bytes, between words.
+func wrap(text string, width int) []string {
+	var lines []string
+	line := ""
+	for _, w := range strings.Fields(event.OneLine(text)) {
+		if line != "" && len(line)+1+len(w) > width {
+			lines = append(lines, line)
+			line = ""
+		}
+		if line != "" {
+			line += " "
+		}
+		line += w
+	}
+	if line != "" {
+		lines = append(lines, line)
+	}
+	return lines
 }

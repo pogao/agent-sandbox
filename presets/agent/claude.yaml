@@ -1,5 +1,5 @@
 version: 0
-description: Claude Code. Taken from recorded runs of version 2.1 with a scripted model, so the address of the real provider is not here.
+description: Claude Code. Taken from recorded runs of version 2.1 with a scripted model, so the address of the real provider is not here. The files that later sessions load or run were checked against the documents of version 2.1.352.
 filesystem:
   read:
     - ~/.zshrc # copied into a snapshot that every command starts from
@@ -9,18 +9,29 @@ filesystem:
     - ~/Library/Caches/claude-cli-nodejs/**
   not_needed:
     - /private/tmp/cc-socks-*/** # shared by all runs; it falls back to $TMPDIR
-  # Claude Code acts on these in later runs, also outside the sandbox.
+  # Claude Code acts on these in later runs, also outside the sandbox. All
+  # looked up in its documents, none measured.
   deny_write:
     - ~/.claude/.claude.json # names the MCP servers that it starts
     - ~/.claude/plugins/**
-    - ~/.claude/settings*.json
-    - ~/.claude/CLAUDE.md
+    - ~/.claude/settings*.json # hooks, the status-line command, and permissions
+    - ~/.claude/*.md # CLAUDE.md, and the files it imports from beside it
+    - ~/.claude/rules/** # loaded as instructions in every project
+    - ~/.claude/*.sh # where /statusline writes the status-line script
     - ~/.claude/hooks/**
     - ~/.claude/agents/**
     - ~/.claude/commands/**
     - ~/.claude/skills/**
+    - ~/.claude/workflows/** # scripts that it runs as commands
     - ${workspace}/.claude/**
     - ${workspace}/.mcp.json
+  # Claude Code writes these itself, and later sessions load them as
+  # instructions: they are allowed, and logged and listed when the run ends.
+  # Looked up, not measured.
+  watch_write:
+    - ~/.claude/projects/*/memory/** # auto memory; MEMORY.md is loaded at every start
+    - ~/.claude/agent-memory/** # the memory of subagents
+    - ~/.claude/output-styles/**
 network:
   allow:
     - unix:${tmp}/** # its own sockets

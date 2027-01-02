@@ -26,8 +26,12 @@ The project for this page is a Go module with one function and one test, in `/pr
 
 ## 1. Record the command with `observe`
 
-`asbx observe` runs the command in a permissive sandbox that records what it does. Choose a task that
-is harmless but does what the agent will do every day: edit, build, test. A task that only reads
+`asbx observe` runs the command in a permissive sandbox that records what it does. It is not a
+boundary: the command may reach every public host and read most of your disk. So choose a task that
+is harmless, on code you wrote, but does what the agent will do every day: edit, build, test. For an
+agent that will read issues, web pages, or repositories that others wrote, skip this step: start
+under the built-in default with `asbx run`, and let `asbx policy suggest` turn what it was refused
+into rules. A task that only reads
 code gives a draft that cannot build.
 
 Observe still refuses writes outside the workspace and the run's temporary directory. Go keeps its
@@ -207,10 +211,24 @@ warning  ../broad.yaml:10:10  env.pass GITHUB_TOKEN  [secret-env]
     looks like a secret. The agent can send it to every host the policy allows. Name only variables that the task fails without.
 warning  ../broad.yaml:10:24  env.pass SSH_AUTH_SOCK  [handle-env]
     SSH_AUTH_SOCK points at the ssh agent, which signs in to other machines as you. ...
+warning  ../broad.yaml:8:11  network.allow *  [exposure]
+    lets what the run can read leave, if something it reads tells it to: it can read ~/.config/gh/** (credentials), ~/**, in the account's real home, and 1 more, and send it to * (any host) and *.github.io (any site under .github.io, which anybody can get). ...
 info     ../broad.yaml:4:11  filesystem.write ~/**  [partly-blocked]
     does not open what the built-in sensitive list holds inside it: ~/.ssh/**, ~/.aws/**, ~/.config/gcloud/** and 77 more. ...
-../broad.yaml: 4 errors, 4 warnings, 1 notes; 46 rules, 9 of them outside presets
+../broad.yaml: 4 errors, 5 warnings, 1 notes; 46 rules, 9 of them outside presets
 ```
+
+An agent reads text that others wrote: issues, web pages, files in a dependency. Any of it can tell
+the agent to send what it can read somewhere. `lint` knows the common hosts where anyone with an
+account can receive data (code hosts, paste sites, request catchers, file sharing, object storage,
+chat webhooks, tunnels, package registries that take uploads, model hubs, and model providers) and
+warns about each by kind (`receiver`). When the policy also lets the run read something worth
+taking (the account's real home, a guarded place that a rule opens, or a secret-looking variable in
+`env.pass`), it says which and where in one more warning (`exposure`). The Go module proxy and the
+npm registry get a note only: data leaves through them in roundabout ways. A policy with the real
+home and an agent preset gets one more warning (`real-home-agent`): it names the agent's login and
+the transcripts of its past sessions, which the run can read. `generate` writes the same warning at
+the top of a draft for an agent, since a draft uses the real home.
 
 Each finding names the file, line, and column of the rule, the check in brackets, and what to do.
 `lint` exits with 1 when there are errors, and 0 when there are only warnings and notes. The checks
@@ -232,7 +250,7 @@ $ asbx run --policy ../draft/policy.yaml --out ../out/run1 -- go test ./...
 ok  	example.com/demo	0.125s
 asbx: 3 denied that the policy or its presets list as not needed; asbx policy check --policy ../draft/policy.yaml /private/tmp/out/run1/trace.jsonl names the rules
 asbx: 2 system operations outside the policy language were denied too; most programs do without them
-asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe.
+asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe, on content you trust.
 asbx: 738 entries in the access log, 738 of them denied: /private/tmp/out/run1/access.jsonl
 ```
 
@@ -291,7 +309,7 @@ Its output is a policy file, so it can be used as an overlay directly:
 $ asbx policy suggest --pick general --policy ../draft/policy.yaml ../out/run2/trace.jsonl > ../write.yaml 2>/dev/null
 $ asbx run --policy ../draft/policy.yaml --overlay ../write.yaml --out ../out/run3 -- gofmt -w add.go
 asbx: 2 denied that the policy or its presets list as not needed; ...
-asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe.
+asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe, on content you trust.
 asbx: 2 entries in the access log, 2 of them denied: /private/tmp/out/run3/access.jsonl
 ```
 
@@ -388,7 +406,7 @@ Package and build caches are private to this sandbox. Leave the variables alone 
 Files you may read as well: /opt/homebrew/**, ${workspace}/**, ~/Library/Application Support/go/env
 Never accessible: /opt/homebrew/var/**
 Always blocked, whatever the task: SSH keys, cloud and git credentials, browser and password-manager data, shell history, and .env files; also changing shell startup files, launch agents, git hooks, and git config (so git init, git clone, and git config fail).
-Network hosts you may reach: proxy.golang.org, sum.golang.org. Everything else is blocked, including direct connections that ignore the HTTP proxy settings.
+Network hosts you may reach: proxy.golang.org, sum.golang.org. Everything else is blocked, including direct connections that ignore the HTTP proxy settings. A TLS connection must name the host it was opened to.
 Temporary files belong in $TMPDIR, not /tmp.
 ```
 

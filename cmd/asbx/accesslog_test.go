@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/pogao/agent-sandbox/internal/accesslog"
 	"github.com/pogao/agent-sandbox/internal/backend"
@@ -100,10 +101,11 @@ func TestLogSaysWhatDecided(t *testing.T) {
 	l.proxy(accesslog.Entry{Src: accesslog.Proxy, Kind: accesslog.KindHTTP, Target: "other.example:80", Verdict: event.Deny, Op: event.OpProxyConnect, Conn: 2})
 	l.proxy(accesslog.Entry{Src: accesslog.Proxy, Kind: "net.connect", Target: "api.openai.com:443", Verdict: event.Deny, Op: event.OpProxyPaid, Conn: 3})
 	l.proxy(accesslog.Entry{Src: accesslog.Proxy, Kind: "net.connect", Target: "rebind.example:443", Verdict: event.Deny, Op: event.OpProxyLocal, Conn: 4})
-	if n := len(l.decided); n != 10 {
-		t.Errorf("Decide was asked %d times for 10 distinct events", n)
+	l.proxy(accesslog.Entry{Src: accesslog.Proxy, Kind: "net.connect", Target: "example.com:443", Verdict: event.Deny, Op: event.OpProxyHandshake, Conn: 5, Handshake: "the server name is another host", ServerName: "other.example"})
+	if n := len(l.decided); n != 11 {
+		t.Errorf("Decide was asked %d times for 11 distinct events", n)
 	}
-	if line := l.close(&backend.Result{}, nil); !strings.Contains(line, "12 entries in the access log, 8 of them denied, 1 where the sandbox did not do what the policy says (please report this): "+path) {
+	if line := l.close(&backend.Result{}, nil); !strings.Contains(line, "13 entries in the access log, 9 of them denied, 1 where the sandbox did not do what the policy says (please report this): "+path) {
 		t.Errorf("the last line: %q", line)
 	}
 	got := entriesOf(t, path)
@@ -120,6 +122,7 @@ func TestLogSaysWhatDecided(t *testing.T) {
 		{"no rule", "", ""},
 		{"sensitive list", "floor paid model providers", "built-in cost guard"},
 		{"local address", "", ""},
+		{"handshake check", "", ""},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("%d entries, want %d", len(got), len(want))
@@ -151,13 +154,25 @@ func TestLogInObserveMode(t *testing.T) {
 		{RawOp: "file-read-data", Arg: "/srv/x", Verdict: event.Allow},
 		{RawOp: "file-write-create", Arg: "/srv/x", Verdict: event.Deny},
 		{RawOp: "file-read-data", Arg: sb.dirs.Home + "/.aws/credentials", Verdict: event.Deny},
+		{RawOp: "file-read-data", Arg: sb.dirs.Home + "/.config/gh/hosts.yml", Verdict: event.Deny},
 	} {
 		l.kernel(now, r)
 	}
+	l.proxy(accesslog.Entry{Kind: string(event.NetConnect), Target: "pastebin.com:443", Verdict: event.Allow, Op: event.OpProxyConnect})
+	l.proxy(accesslog.Entry{Kind: string(event.NetConnect), Target: "example.com:443", Verdict: event.Allow, Op: event.OpProxyConnect})
 	l.close(&backend.Result{}, nil)
 	got := entriesOf(t, path)
 	if got[0].By != "" || got[0].Differs || got[1].By != "observe" || got[1].Differs || got[2].By != "sensitive list" {
 		t.Errorf("observe: %+v", got)
+	}
+	if got[3].By != "guarded list" || !strings.HasPrefix(got[3].Rule, "guarded ~/.config/gh") {
+		t.Errorf("a refused read of a guarded place: %+v", got[3])
+	}
+	if got[4].Receiver != "a paste site" || got[5].Receiver != "" {
+		t.Errorf("receivers: %+v, %+v", got[4], got[5])
+	}
+	if text := got[4].Text(event.Homes{}); !strings.Contains(text, "RECEIVER: a paste site") {
+		t.Errorf("asbx log does not mark it: %s", text)
 	}
 }
 
@@ -317,5 +332,71 @@ func TestLogNamesNothingForReportsNotRead(t *testing.T) {
 	}
 	if got[2].By == "" {
 		t.Errorf("a report that was read names what decided it: %+v", got[2])
+	}
+}
+
+// The run's last line about watched files names each path as asbx log would,
+// whatever it holds, says how many there are, and stays one line.
+func TestWatchedLine(t *testing.T) {
+	d := policy.Dirs{Workspace: "/w/proj", Home: "/h", RealHome: "/h", Tmp: "/t"}
+	var w watchedPaths
+	if got := w.line(d, "/o", false); got != "" {
+		t.Errorf("nothing watched: %q", got)
+	}
+	names := []string{"Makefile", "a/AGENTS.md", "new\nline/CLAUDE.md", "esc\x1b[2J/Makefile", "bidi\u202egnp/AGENTS.md", "del\x7f/package.json", "cr\r/Makefile"}
+	for _, n := range names {
+		w.add(d.Workspace + "/" + n)
+		w.add(d.Workspace + "/" + n) // once each
+	}
+	w.add("/t/build/Makefile")
+	got := w.line(d, "/o/run 1", false)
+	if strings.Count(got, "\n") != 1 || !strings.HasSuffix(got, "\n") {
+		t.Fatalf("not one line: %q", got)
+	}
+	for _, r := range strings.TrimSuffix(got, "\n") {
+		if !unicode.IsPrint(r) {
+			t.Errorf("the line holds %q: %q", r, got)
+		}
+	}
+	for _, want := range []string{"asbx: the run changed 8 files that other programs act on later: Makefile, a/AGENTS.md, ", `"new\nline/CLAUDE.md"`, `"esc\x1b[2J/Makefile"`,
+		`"bidi\u202egnp/AGENTS.md"`, `"del\x7f/package.json"`, `"cr\r/Makefile"`, "${tmp}/build/Makefile", `; asbx log --watched "/o/run 1" lists them`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the line lacks %s: %s", want, got)
+		}
+	}
+	for i := 0; i < maxWatched+5; i++ {
+		w.add(fmt.Sprintf("%s/m%d/Makefile", d.Workspace, i))
+	}
+	if got := w.line(d, "/o", false); !strings.Contains(got, "changed more than 1000 files") || !strings.Contains(got, "m1/Makefile, and more;") || strings.Contains(got, "m2/") {
+		t.Errorf("many: %s", got)
+	}
+	var one watchedPaths
+	one.add("/w/proj/AGENTS.md")
+	if got := one.line(d, "/o", false); got != "asbx: the run changed 1 file that other programs act on later: AGENTS.md; asbx log --watched /o lists them\n" {
+		t.Errorf("one: %q", got)
+	}
+	// When the kernel lost reports, the count is a floor and the list may lack some.
+	if got := one.line(d, "/o", true); got != "asbx: the run changed at least 1 file that other programs act on later: AGENTS.md; some reports of the kernel were lost, so the list may lack some; asbx log --watched /o lists them\n" {
+		t.Errorf("lossy: %q", got)
+	}
+}
+
+// When the kernel lost reports, the line about watched files says that its
+// list may lack some.
+func TestWatchedLineWhenReportsWereLost(t *testing.T) {
+	for _, c := range []struct {
+		res   backend.Result
+		lossy bool
+	}{
+		{backend.Result{}, false},
+		{backend.Result{HeartbeatsLost: 1}, true},
+		{backend.Result{Incomplete: "the system log reported 2 gaps"}, true},
+	} {
+		l, sb, _ := testLog(t, backend.Enforce, "version: 0\nextends: [base]\nfilesystem: {write: ['${workspace}/**'], watch_write: ['${workspace}/Makefile']}\n", false)
+		l.kernel(time.Now(), event.Record{RawOp: "file-write-create", Arg: sb.dirs.Workspace + "/Makefile", Verdict: event.Allow, Proc: "sh", PID: 5})
+		line := l.close(&c.res, nil)
+		if !strings.Contains(line, "changed ") || strings.Contains(line, "may lack some") != c.lossy {
+			t.Errorf("%+v: %s", c.res, line)
+		}
 	}
 }

@@ -40,6 +40,10 @@ func start(t *testing.T, upstream string, cfg Config, names map[string]string) (
 	return p, &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(u)}}
 }
 
+// anyHost lists every host as one whose port 443 carries something other
+// than TLS.
+func anyHost(string) bool { return true }
+
 func get(c *http.Client, url string) (int, string) {
 	resp, err := c.Get(url)
 	if err != nil {
@@ -69,7 +73,8 @@ func TestPlainHTTPIsForwardedAndRecorded(t *testing.T) {
 func TestConnectTunnels(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "through the tunnel") }))
 	defer up.Close()
-	p, _ := start(t, up.Listener.Addr().String(), Config{}, nil)
+	// Plain http, which port 443 of a listed host may carry.
+	p, _ := start(t, up.Listener.Addr().String(), Config{NotTLS: anyHost}, nil)
 	conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", p.Port()))
 	if err != nil {
 		t.Fatal(err)

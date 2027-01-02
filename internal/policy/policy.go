@@ -7,9 +7,12 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/pogao/agent-sandbox/internal/event"
@@ -62,7 +65,7 @@ func (r Rule) String() string { return r.Section + " " + r.Text }
 
 // Rules lists every rule that somebody wrote, section by section.
 func (p *Policy) Rules() []Rule {
-	return slices.Concat(p.Read, p.Write, p.Deny, p.DenyWrite, p.NotNeeded, p.NetAllow, p.NetDeny, p.ExecAllow, p.ExecDeny, p.MachLookup, p.MachNotNeeded)
+	return slices.Concat(p.Read, p.Write, p.Deny, p.DenyWrite, p.GuardWrite, p.Watch, p.NotNeeded, p.NetAllow, p.NetDeny, p.NotTLS, p.EncryptedHello, p.ExecAllow, p.ExecDeny, p.MachLookup, p.MachNotNeeded)
 }
 
 // FloorRule is an entry of the built-in sensitive list.
@@ -72,6 +75,9 @@ type FloorRule struct {
 	WriteOnly bool
 	// What says what the places of a guarded entry hold.
 	What string
+	// Exact places open only to a rule that names one path, with no
+	// wildcard: that path opens and nothing else does (filesystem.guard_write).
+	Exact bool
 }
 
 // Policy is a fully resolved policy: what Decide and the backends consume.
@@ -82,6 +88,13 @@ type Policy struct {
 	Read, Write, Deny []Rule
 	// DenyWrite paths may be read but not changed.
 	DenyWrite []Rule
+	// GuardWrite paths may be read, and changed only where a write rule names
+	// one path exactly. Each is also a place of Guarded, with Exact set.
+	GuardWrite []Rule
+	// Watch paths may be written as the other rules say. Other programs act
+	// on them later, so every allowed write to one is reported, at every level
+	// of the log; see Watches.
+	Watch []Rule
 	// NotNeeded paths and MachNotNeeded services are asked for by programs that
 	// do without them. They stay denied, unless a rule allows them.
 	NotNeeded, MachNotNeeded []Rule
@@ -112,6 +125,14 @@ type Policy struct {
 	// is one: ConnectOnly allows, and denies in RegistrySection.
 	NetAllow, NetDeny []Rule
 	Packages          *Packages
+	// NotTLS hosts may carry something other than TLS on port 443. Every
+	// other tunnel to port 443 of a host name must begin with a TLS
+	// handshake that names that host; the proxy checks it.
+	NotTLS []Rule
+	// EncryptedHello hosts may send an encrypted client hello (ECH) on port
+	// 443, whose outer server name must still be the host. The proxy refuses
+	// one to any other host, since it cannot read the name inside.
+	EncryptedHello []Rule
 
 	ExecDefaultAllow    bool
 	ExecAllow, ExecDeny []Rule
@@ -153,9 +174,13 @@ func (rv Resolver) Resolve(d *Document) (*Policy, error) {
 		Write:            r.paths("filesystem.write", d.Write, false),
 		Deny:             r.paths("filesystem.deny", d.Deny, true),
 		DenyWrite:        r.paths("filesystem.deny_write", d.DenyWrite, true),
+		GuardWrite:       r.paths("filesystem.guard_write", d.GuardWrite, true),
+		Watch:            r.paths("filesystem.watch_write", d.WatchWrite, false),
 		NotNeeded:        r.paths("filesystem.not_needed", d.NotNeeded, false),
 		NetAllow:         r.hosts("network.allow", d.NetAllow),
 		NetDeny:          r.hosts("network.deny", d.NetDeny),
+		NotTLS:           r.singleHosts("network.not_tls", d.NetNotTLS, false, "whose port 443 carries something other than TLS, as in ssh.github.com; no wildcard, address, or other port, where the proxy does not require TLS anyway"),
+		EncryptedHello:   r.singleHosts("network.encrypted_hello", d.NetEncryptedHello, true, "with its port if that is not 443, to which a client may send an encrypted client hello, as in www.example.com; no wildcard or address, since each entry opens every site that the same front serves"),
 		ExecDefaultAllow: d.ExecDefault.Value == "allow",
 		ExecAllow:        r.paths("exec.allow", d.ExecAllow, false),
 		ExecDeny:         r.paths("exec.deny", d.ExecDeny, true),
@@ -210,6 +235,12 @@ func (rv Resolver) Resolve(d *Document) (*Policy, error) {
 	}
 	if err := checkWorkspace(rv.Dirs, p.Floor, p.Guarded); err != nil {
 		return nil, err
+	}
+	// After every built-in place: Seatbelt lets the last rule win, and a rule
+	// that names a path exactly names every place that holds it, so the
+	// profile agrees with Decide whichever of these comes first.
+	for _, g := range p.GuardWrite {
+		p.Guarded = append(p.Guarded, FloorRule{Rule: g, WriteOnly: true, Exact: true, What: RunLater})
 	}
 	p.Protected = dedupe(append(p.Protected, links...))
 	if p.ThrowawayHome && rv.Dirs.RealHome != rv.Dirs.Home {
@@ -460,6 +491,49 @@ func (r *resolver) hosts(section string, list []Text) []Rule {
 		out = append(out, Rule{Section: section, Text: t.Value, Origin: t.Origin, Host: h})
 	}
 	return out
+}
+
+// singleHosts resolves network.not_tls and network.encrypted_hello: host
+// names, each alone, as the proxy compares them with the host of a tunnel.
+// Only otherPorts lets an entry name a port other than 443, or localhost with
+// its port. what says what an entry names.
+func (r *resolver) singleHosts(section string, list []Text, otherPorts bool, what string) []Rule {
+	var out []Rule
+	for _, t := range list {
+		h, err := ParseHost(t.Value)
+		switch {
+		case err != nil:
+			r.fail(t.Origin, "%q: %v", t.Value, err)
+		case h.host == "*" || strings.HasPrefix(h.host, ".") || isAddr(h.host) || h.port == 0 || !otherPorts && (h.port != defaultPort || h.host == "localhost"):
+			r.fail(t.Origin, "%q: %s names one host name, %s", t.Value, section, what)
+		default:
+			out = append(out, Rule{Section: section, Text: t.Value, Origin: t.Origin, Host: h})
+		}
+	}
+	return out
+}
+
+func isAddr(host string) bool {
+	_, err := netip.ParseAddr(host)
+	return err == nil
+}
+
+// NotTLSHost reports whether network.not_tls lists a host, written as the
+// proxy writes it: lower case, without a trailing dot.
+func (p *Policy) NotTLSHost(host string) bool {
+	return slices.ContainsFunc(p.NotTLS, func(r Rule) bool { return r.Host.host == canonHost(host) })
+}
+
+// EncryptedHelloTarget reports whether network.encrypted_hello lists the
+// host and port of a tunnel, "host:port".
+func (p *Policy) EncryptedHelloTarget(target string) bool {
+	host, port, err := net.SplitHostPort(target)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(p.EncryptedHello, func(r Rule) bool {
+		return r.Host.host == canonHost(host) && strconv.Itoa(r.Host.port) == port
+	})
 }
 
 // value expands variables inside an env.set value, where they may appear

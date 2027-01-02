@@ -23,7 +23,7 @@ links to it instead of repeating it.
 
 | Mode | Command | What the sandbox does |
 |------|---------|-----------------------|
-| observe | `asbx observe` | Records almost everything and allows most of it, so that a policy can be drafted from what the command used |
+| observe | `asbx observe` | Records almost everything and allows most of it, so that a policy can be drafted from what the command used. It is not a boundary, and says so when it starts |
 | enforce | `asbx run` | Denies everything the policy does not allow |
 | offline | `asbx policy ...`, `asbx trace summary`, `asbx log` | Runs nothing. Applies Decide to policies and recorded traces, or prints a log |
 
@@ -34,12 +34,20 @@ even there:
   with `--allow-write`;
 - the network goes only through `asbx`'s proxy, and loopback only to ports the run opened itself;
 - the [sensitive list](#the-sensitive-list-no-rule-can-open) is denied;
-- starting programs outside the sandbox (`open`, Apple events, launchd jobs) and the keychain services
-  are denied;
+- starting programs outside the sandbox (`open`, Apple events, launchd jobs), the keychain services,
+  the pasteboard, the services that check certificates, and mounting disks or disk images are denied;
 - personal directories such as `~/Documents` and `~/Library/Mail` are hidden, unless the workspace lies
-  in one of them.
+  in one of them, and so is every place of the [guarded list](#the-guarded-list-only-a-rule-that-names-the-place)
+  that is kept from reading, such as `~/.config/gh` and `~/.npmrc`. A refused read of one is recorded,
+  and `policy generate` names it for review;
+- variables whose names look like secrets (`*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*KEY`, `*CREDENTIAL*`,
+  an `AUTH` part, `DATABASE_URL`, `*_DSN`) or that point at a service outside (`SSH_AUTH_SOCK`, `TMUX`,
+  and the like) are not passed. Their names are printed once; `--pass NAME` passes one.
 
-The rest of the disk can be read. That is why the first recording should be a harmless task.
+The rest of the disk can be read, and every public host reached. That is why a recording should be
+of a harmless task on content you trust. An agent reading issues, web pages, or a repository you did
+not write should start under the built-in default with `asbx run`, and `asbx policy suggest` turns
+what that run was refused into rules.
 
 ## The policy model
 
@@ -100,6 +108,11 @@ rule that names the place, and the sensitive list beats both.
 The point is that a wide grant should not open such a place without somebody deciding. `policy lint`
 warns about every rule that names one, and `generate` and `suggest` never propose one. The list is in
 [the reference](policy-reference.md#the-guarded-list).
+
+A policy can add places of its own with `filesystem.guard_write`, which work the same way for
+writing, except that only a rule naming one file exactly, with no wildcard, opens it. The built-in
+default puts editor, direnv, hook-manager, and dev-container files there
+([reference](policy-reference.md#filesystemguard_write-filesystemwatch_write)).
 
 ### Control sockets
 
@@ -197,7 +210,9 @@ host and port against `network.allow` and `network.deny` and refuses the rest wi
   machine is attached to, unless the policy lists the address itself;
 - connects to the address it checked, so a second name lookup cannot give a different answer.
 
-For `https` the proxy sees only the host and port of the tunnel. It does not look inside TLS, so it
+For `https` the proxy sees only the host and port of the tunnel, and the name of the site in the
+first message of TLS, which must be that host ([the handshake
+check](policy-reference.md#the-handshake-check)). It does not look further inside TLS, so it
 cannot see or filter URLs, headers, or bodies of encrypted traffic. A program that ignores the proxy
 variables cannot reach other machines at all, whatever the policy says: the kernel refuses its
 connection.

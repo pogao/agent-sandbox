@@ -23,19 +23,25 @@ whatever it was told.
 |-------------------|----------------------------|-----|
 | Secrets: keys, tokens, credentials, shell history | Reading them | The [sensitive list](concepts.md#the-sensitive-list-no-rule-can-open), which no policy can open; the guarded list for credentials a task sometimes needs |
 | The machine outside the workspace | Writing or deleting files; persistence through shell startup files, launch agents, scheduled jobs | Deny by default; the sensitive list forbids writing shell startup files and `~/Library/LaunchAgents`; starting jobs through launchd is denied |
-| Code that runs later, outside the sandbox | Planting git hooks or git config | The sensitive list; the directory that `core.hooksPath` names is protected when the run starts; the guarded list covers programs on `PATH`, package stores, and editor and agent settings; the default preset keeps agent settings in the workspace read-only |
+| Code that runs later, outside the sandbox | Planting git hooks or git config | The sensitive list; the directory that `core.hooksPath` names is protected when the run starts; the guarded list covers programs on `PATH`, package stores, and editor and agent settings; the default preset keeps agent settings in the workspace read-only, refuses changes to editor, direnv, hook-manager, and dev-container files anywhere in the workspace, and names the build files, CI workflows, and agent instructions that the run changed; in a real home, the agent presets refuse what the agent's later sessions load as instructions or run |
 | Other processes and apps | Signalling or controlling them; getting the system to start something unsandboxed | Signals only within the run; information about other processes denied; `open`, Apple events, and launchd jobs denied; the terminals of other windows denied |
-| The network position | Reaching hosts that are not listed, the local network, other loopback services, name lookups that carry data, powerful local sockets | The proxy checks every host; the kernel allows no other connection to another machine; loopback only to listed ports; the resolver's socket is not allowed; control sockets are on the sensitive list |
+| The network position | Reaching hosts that are not listed, the local network, other loopback services, name lookups that carry data, powerful local sockets, and other sites served from the address of a listed host | The proxy checks every host, and that the TLS handshake of a tunnel names it; the kernel allows no other connection to another machine; loopback only to listed ports; the resolver's socket is not allowed; control sockets are on the sensitive list |
 | The policy | Editing it, or loading one that nobody chose | The policy files, the output directory, and the `asbx` program are write-protected for the run; nothing in the workspace is loaded as policy |
 | Money | Calls to paid model providers | The proxy refuses them in every mode, and their credentials never reach the command ([below](#money-paid-model-providers)) |
 
 **Accepted limits.** These are known and not closed:
 
 - **Data can leave through any host the policy allows.** A model provider, a code host, or a package
-  registry is also a way out. A list of hosts narrows exfiltration; it does not prevent it.
+  registry is also a way out. A list of hosts narrows exfiltration; it does not prevent it. `asbx
+  policy lint` names the hosts where anyone with an account can receive data, and warns when the
+  policy also lets the run read something worth taking.
 - **The agent may do anything inside the workspace,** including writing build files, scripts, CI
   workflows, and instruction files that a person or another tool will use later. Its output needs
-  review like any other code, and version control is the remedy for damage.
+  review like any other code, and version control is the remedy for damage. The built-in default
+  narrows this in two ways: files that editors and other tools act on by themselves, such as
+  `.vscode/tasks.json` and `.envrc`, cannot be changed unless a rule names the file, and the run's
+  last line names the build files, CI workflows, and instructions it changed, so that you know
+  what to read first.
 - **File names, sizes, and times leak** everywhere, because metadata is not controlled.
 - **A determined adversary who knows this tool,** and flaws in Seatbelt or the kernel, are out of
   scope.
@@ -99,11 +105,16 @@ through; **Limit** is a thing the mechanism cannot see; **Accepted** is a limit 
 | `exec.deny` matches a path, not a program: a copy has another path. It guards against accidents, not intent | Low | [Known gaps](policy-reference.md#known-gaps) |
 | A process that starts its own session (`setsid`) keeps running after the run, still sandboxed but without the proxy. The same goes for background processes of an interactive run | Low | [Known gaps](policy-reference.md#known-gaps) |
 | A rule such as `~/.local/**` lets a run change the Pythons that uv installed, which run later outside the sandbox. No preset allows it, and `lint` warns | Low | [Known gaps](policy-reference.md#known-gaps) |
+| The handshake check reads only the first ClientHello. A second one, which a TLS 1.3 server may ask for, goes through unread, and a server that takes its name may serve another site at the same address. Go's TLS refuses a changed name there and BoringSSL ignores it; OpenSSL reads it again (looked up in their source, not measured) | Medium | [Known gaps](policy-reference.md#known-gaps) |
+| A host of `network.encrypted_hello` takes an encrypted client hello, whose inner name the proxy cannot read, so a run can reach any site that the same front serves. Nothing is listed by default | Medium, for each entry | [Known gaps](policy-reference.md#known-gaps); `lint` warns (`encrypted-hello`) |
 | Data can leave through any host the policy allows | Accepted | [Above](#what-it-is-meant-to-stop) |
-| Files that other programs act on later stay writable in the workspace, such as `.vscode/tasks.json`, `.envrc`, `.github/workflows`, `AGENTS.md`, and `CLAUDE.md`. Only the agent settings the default names are read-only | Accepted | `asbx policy explain` under the default |
+| Build files, CI workflows, and the instructions an agent reads in its next session (`AGENTS.md`, `CLAUDE.md`) stay writable in the workspace. The built-in default names those that changed when the run ends | Accepted | `asbx log --watched` |
+| With the real home, an agent preset lets the run read the agent's login and past transcripts, and write the state the agent keeps as it works, such as transcripts that a resumed session loads. What later sessions load as instructions or run is refused, and Claude Code's memory files and output styles are watched | Medium | [Known gaps](policy-reference.md#known-gaps); `lint` warns (`real-home-agent`) |
+| Editor, direnv, hook-manager, and dev-container files are guarded only in the workspace; one built in `${tmp}` inside a new directory can be moved in below the top level | Low | [Known gaps](policy-reference.md#known-gaps) |
 | Apple's `python3` and `ruby` cannot check the certificate of a host whose root is missing from the out-of-date `/etc/ssl/cert.pem`, and no program can check one from an authority that only your keychains trust. The system's check fetches addresses named in the certificate, around the proxy, so it stays denied; the report says so | Not a hole | [Troubleshooting](troubleshooting.md#a-program-cannot-check-a-tls-certificate) |
 | A refused `access(2)` leaves no trace, so a program that checks a file before opening it just fails | Not a hole | [Known gaps](policy-reference.md#known-gaps) |
 | In observe mode a git worktree cannot commit | Not a hole | [Known gaps](policy-reference.md#known-gaps) |
+| Observe mode is not a boundary: the command reaches every public host and reads what the account can, apart from the sensitive list, the guarded list, and personal folders. It says so when it starts, withholds variables that look like secrets, and refuses the pasteboard, the trust services, and mounts | Accepted | Record only harmless tasks on content you trust; for an agent on content others wrote, start with `asbx run` and the built-in default |
 | `uv cache clean` and `uv cache prune` fail in the sandbox, as does uv with a cache outside `${state}` and `${tmp}` | Not a hole | [Known gaps](policy-reference.md#known-gaps) |
 
 ### The package proxy
@@ -142,8 +153,14 @@ Details in [The access log](access-log.md#what-the-log-cannot-tell-you).
 
 ### Other limits to know
 
-- **No TLS inspection.** The proxy decides by host and port. It cannot see what is sent to an
-  allowed host over `https`.
+- **No TLS inspection.** The proxy decides by host and port, and reads only the first message of
+  TLS, to check that it names the host ([the handshake
+  check](policy-reference.md#the-handshake-check)). It cannot see what is sent to an allowed host
+  over `https`, nor a `Host` header inside TLS that names another site of the same server, nor a
+  second ClientHello that a TLS 1.3 server asks for. It refuses an encrypted client hello, which
+  browsers send by default, unless `network.encrypted_hello` lists the host; each entry lets a
+  client reach any site of the same front, unseen. In observe mode it refuses no handshake, and
+  logs what it found.
 - **Metadata is visible everywhere.** A run can list names and read sizes and times of files it may
   not read.
 - **Other programs on your machine are not sandboxed.** A file the agent writes in the workspace is

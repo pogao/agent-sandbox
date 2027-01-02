@@ -139,7 +139,7 @@ YARN_UNSAFE_HTTP_WHITELIST=127.0.0.1
 ---
 :sources:
 - 'http://127.0.0.1:18999/rubygems/'
-asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe.
+asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe, on content you trust.
 asbx: 0 entries in the access log, 0 of them denied: /private/tmp/out/pkg/access.jsonl
 ```
 

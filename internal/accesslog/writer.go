@@ -57,6 +57,9 @@ type Footer struct {
 	Lines   int `json:"lines"`
 	Denied  int `json:"denied"`
 	Differs int `json:"differs,omitempty"`
+	// Watched counts the entries of allowed writes to paths that other
+	// programs act on later.
+	Watched int `json:"watched,omitempty"`
 	// Dropped entries were not written, because the log reached its limit.
 	Dropped        int `json:"dropped,omitempty"`
 	Heartbeats     int `json:"heartbeats,omitempty"`
@@ -234,6 +237,9 @@ func (w *Writer) Add(e Entry) {
 	if e.Differs {
 		w.count.Differs++
 	}
+	if e.Watched {
+		w.count.Watched++
+	}
 	if e.Src == Kernel && e.Op == event.OpUnparsed {
 		w.count.Unparsed++
 	}
@@ -322,7 +328,7 @@ func (w *Writer) Close(f Footer) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.err == nil {
-		f.Type, f.Lines, f.Denied, f.Differs, f.Dropped, f.Unparsed, f.CutReports = "footer", w.written, w.count.Denied, w.count.Differs, w.count.Dropped, w.count.Unparsed, w.count.CutReports
+		f.Type, f.Lines, f.Denied, f.Differs, f.Watched, f.Dropped, f.Unparsed, f.CutReports = "footer", w.written, w.count.Denied, w.count.Differs, w.count.Watched, w.count.Dropped, w.count.Unparsed, w.count.CutReports
 		if f.Dropped > 0 {
 			f.Incomplete = strings.TrimPrefix(f.Incomplete+"; "+fmt.Sprintf("the log reached its limit of %d bytes, so %d entries were not written", MaxBytes, f.Dropped), "; ")
 		}

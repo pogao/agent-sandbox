@@ -189,6 +189,32 @@ This build never lets a run reach a paid model provider, and removes their crede
 environment. There is no setting to change that. See
 [Security model](security-model.md#money-paid-model-providers).
 
+## "the handshake check refused"
+
+```
+asbx: the handshake check refused 1 tunnel (the server name is another host): site.example:443, naming other.example. Allow that host by name if the task needs it.
+```
+
+The proxy allowed the host, then read the start of the TLS handshake and found that it asks for
+something else; see [the handshake check](policy-reference.md#the-handshake-check). The line gives
+the reason and what to do, one line for each reason:
+
+- **another host**: the client asked the proxy for one host and the server for another. Allow the
+  other host by name if the task needs it.
+- **no server name**: port 443 of a host name needs a handshake that names the host.
+- **an encrypted client hello**: browsers send one to every site, a decoy where the site has no key
+  for it, and the proxy cannot read the name inside. The line names the entries to list under
+  [`network.encrypted_hello`](policy-reference.md#networkallow-networkdeny-networknot_tls-networkencrypted_hello)
+  if the task needs them; a client can then reach any site that the same front serves with an
+  encrypted client hello, and `asbx` cannot see which. Chrome for Testing's headless shell 159 sends
+  it, `--disable-features=EncryptedClientHello` no longer stops it, and with the entry it loads the
+  page (measured). To turn it off in the browser instead, these policies are looked up, not
+  measured, and are set outside the sandbox: `EncryptedClientHelloEnabled` set to false for Chrome
+  and Edge; `DisableEncryptedClientHello` for Firefox 127 and later, or
+  `security.tls.ech.grease_probability` set to 0.
+- **not TLS**: a host whose port 443 carries something else, such as ssh, goes under
+  `network.not_tls`.
+
 ## `asbx policy explain` allows what a run denied, or the reverse
 
 Offline commands resolve `${tmp}` to `$TMPDIR` of your shell, not to the directory of a recorded run,

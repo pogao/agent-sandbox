@@ -1,5 +1,5 @@
 version: 0
-description: opencode. Taken from recorded runs of version 2.6, so hosts of model providers are not here.
+description: opencode. Taken from recorded runs of version 2.6, so hosts of model providers are not here. The files that later sessions load or run were checked against the documents of version 2.7.0, and its directories measured.
 filesystem:
   read:
     - ~/.config/opencode/**
@@ -10,10 +10,17 @@ filesystem:
     - ~/.local/state/opencode/**
   not_needed:
     - /private/tmp/opencode-pty-*/** # shared by all runs
-  # opencode acts on these in later runs, also outside the sandbox.
+  # opencode acts on these in later runs, also outside the sandbox. Looked up
+  # in its documents, not measured.
   deny_write:
     - ${workspace}/opencode.json*
     - ${workspace}/.opencode/**
+    # Its configuration: opencode.json, AGENTS.md, agents, commands, skills,
+    # and plugins, which run as code. The recorded runs did not write here.
+    - ~/.config/opencode/**
+    - ~/.claude/CLAUDE.md # its instructions when ~/.config/opencode/AGENTS.md is missing
+    - ~/.claude/skills/**
+    - ~/.agents/skills/**
 network:
   allow:
     - localhost:* # the client talks to its own server over loopback

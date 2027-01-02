@@ -427,7 +427,7 @@ func TestErrorsPointAtTheProblem(t *testing.T) {
 		line       int
 		msg        string
 	}{
-		{"unknown key", "version: 0\nfilesystem:\n  reed: [/a]\n", 3, `unknown key "reed" in filesystem; allowed keys are deny, deny_write, not_needed, read, write`},
+		{"unknown key", "version: 0\nfilesystem:\n  reed: [/a]\n", 3, `unknown key "reed" in filesystem; allowed keys are deny, deny_write, guard_write, not_needed, read, watch_write, write`},
 		{"unknown top key", "version: 0\nfiles: {}\n", 2, "unknown key"},
 		{"wrong type", "version: 0\nfilesystem:\n  read: /a\n", 3, "must be a list"},
 		{"number in list", "version: 0\nnetwork:\n  allow:\n    - 443\n", 4, "must be a string"},

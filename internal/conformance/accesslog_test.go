@@ -11,6 +11,7 @@ import (
 
 	"github.com/pogao/agent-sandbox/internal/accesslog"
 	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/policy"
 )
 
 // logFile is an access log read back: its header, entries, and footer, if
@@ -112,9 +113,11 @@ func TestIntegrationSandboxAgreesWithDecideAtEveryLevel(t *testing.T) {
 }
 
 // logAgreesWithTrace checks that the log of a run holds what its trace
-// holds, for what the kernel reported, that no line differs from Decide, and
-// that the level decides which allows are there.
-func logAgreesWithTrace(t *testing.T, w *world, tr *event.Trace) {
+// holds, for what the kernel reported, that no line differs from Decide, that
+// the level decides which allows are there, and that a line is marked as
+// watched exactly when Decide marks it so: watched writes are the allows
+// that every level has.
+func logAgreesWithTrace(t *testing.T, w *world, tr *event.Trace, p *policy.Policy) {
 	t.Helper()
 	lf := readLog(t, w.root+"/trace/"+accesslog.FileName)
 	if lf.footer == nil || lf.footer.Lines != len(lf.entries) || lf.footer.Differs != 0 {
@@ -130,8 +133,15 @@ func logAgreesWithTrace(t *testing.T, w *world, tr *event.Trace) {
 		}
 		inLog[string(e.Kind)+" "+e.Target+" "+string(e.Verdict)] = true
 		action := strings.HasPrefix(e.Op, "file-write") || strings.HasPrefix(e.Op, "process-exec") || strings.HasPrefix(e.Op, "network-")
+		if e.By != "" {
+			ev := event.Event{Kind: event.Kind(e.Kind), Target: e.Target, RawOp: e.Op, Verdict: e.Verdict}
+			if d := policy.Decide(p, ev); d.Watched != e.Watched {
+				t.Errorf("log: %s %s (%s) %s has watched=%v, but Decide says %v", e.Kind, e.Target, e.Op, e.Verdict, e.Watched, d.Watched)
+			}
+		}
 		switch {
 		case e.Verdict != event.Allow:
+		case e.Watched:
 		case lf.header.Level == accesslog.Denied:
 			t.Errorf("log at denied: %s %s (%s) allow", e.Kind, e.Target, e.Op)
 		case lf.header.Level == accesslog.Actions && !action:

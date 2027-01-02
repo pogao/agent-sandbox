@@ -24,8 +24,20 @@ func Describe(p *Policy) string {
 	if deny := texts(p.DenyWrite, ""); deny != "" {
 		line("Readable, but never to be changed: %s", deny)
 	}
+	if guard := texts(p.GuardWrite, ""); guard != "" {
+		line("Readable, but not to be changed unless listed above by name, because other programs act on them by themselves: %s", guard)
+	}
+	if watch := texts(p.Watch, ""); watch != "" {
+		line("Changes to these are reported to the owner when the run ends, because other programs act on them later: %s", watch)
+	}
 	line("Always blocked, whatever the task: SSH keys, cloud and git credentials, browser and password-manager data, shell history, and .env files; also changing shell startup files, launch agents, git hooks, and git config (so git init, git clone, and git config fail).")
-	line("Network hosts you may reach: %s. Everything else is blocked, including direct connections that ignore the HTTP proxy settings.", texts(p.NetAllow, "none"))
+	line("Network hosts you may reach: %s. Everything else is blocked, including direct connections that ignore the HTTP proxy settings. A TLS connection must name the host it was opened to.", texts(p.NetAllow, "none"))
+	if notTLS := texts(p.NotTLS, ""); notTLS != "" {
+		line("These hosts may carry something other than TLS on port 443: %s", notTLS)
+	}
+	if ech := texts(p.EncryptedHello, ""); ech != "" {
+		line("These hosts may get an encrypted client hello, whose real server name asbx cannot see: %s", ech)
+	}
 	if k := p.Packages; k != nil {
 		var urls []string
 		for _, eco := range Ecosystems {

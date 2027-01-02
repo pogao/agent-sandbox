@@ -5,7 +5,10 @@ does not allow is denied. `asbx run --policy FILE -- COMMAND` enforces it.
 
 Without `--policy`, `asbx run` uses the preset `default` and says so in one line. It gives the
 command a throwaway home with a git identity of its own, lets it write only in the workspace, and
-keeps it from the settings in the workspace that agents act on later, whichever agent runs. To
+keeps it from the settings in the workspace that agents act on later, whichever agent runs, and
+from the files there that editors and other tools act on by themselves (`filesystem.guard_write`).
+When the run ends, it names the build files, CI workflows, and agent instructions that the run
+changed (`filesystem.watch_write`). To
 that it adds the preset of the agent that the command names, and `toolchain/homebrew` if the
 program lies there. Only the command counts: nothing in the workspace picks a preset, and a
 program in the workspace picks none. The run writes what it chose to `default-policy.yaml` in its
@@ -74,7 +77,8 @@ presets. That takes about five failed runs, because a program stops at the first
 5. **A wildcard does not open a guarded place.** The places on [the guarded list](#the-guarded-list)
    open only to a rule that names them, such as `~/.config/gh/**`, and not to `~/.config/**` or
    `~/**`. This is the one exception to rule 2: an allow that only spans a guarded place is denied
-   there, even though no deny was written.
+   there, even though no deny was written. A place of `filesystem.guard_write` is stricter: only a
+   rule that names one file there exactly, with no wildcard, opens that file.
 6. **A run cannot change its own policy files, its own trace, or the `asbx` program.**
 7. **File names, sizes and times are visible everywhere.** Only contents are controlled.
 8. **A file rule covers the way there.** The directories that lead to a path of a rule can be listed,
@@ -127,7 +131,7 @@ The terminals of other windows are denied when a run starts, whatever the policy
 | Preset | For |
 |--------|-----|
 | `default` | What `asbx run` uses without `--policy`; see the top of this page |
-| `agent/claude`, `agent/opencode` | What the agent itself needs. Add the host of your model provider |
+| `agent/claude`, `agent/opencode` | What the agent itself needs. Add the host of your model provider. In a real home they refuse the files that later sessions of the agent load as instructions or run, and watch Claude Code's memory files and output styles. Each says which version of the agent it was checked against. With the real home, `lint` warns that the run can read the agent's login and past transcripts (`real-home-agent`) |
 | `toolchain/homebrew` | Programs that Homebrew installed. Add it if the agent, git, Go, or Node lives below `/opt/homebrew`. The presets for these tools do not include it |
 | `toolchain/git` | Git with your settings |
 | `toolchain/go`, `toolchain/node`, `toolchain/uv` | These tools and their public registries. Packages and build results go to `${state}`, not to the stores that your own builds use. uv also needs the preset for where its Python lives ([Packages and build caches](#packages-and-build-caches)) |
@@ -157,7 +161,44 @@ filesystem:
   not_needed: ["~/Library/Preferences/mytool.plist"]
 ```
 
-### `network.allow`, `network.deny`
+### `filesystem.guard_write`, `filesystem.watch_write`
+
+`guard_write` lists files that other programs act on by themselves, later, such as an editor's
+tasks. They can be read, but not changed, unless a write rule names one of them exactly, with no
+wildcard: that rule opens the one file, and the directories that lead to it, and nothing beside
+it. So an overlay can open one file for one run, which it cannot do for `deny_write`, since deny
+beats allow. A deny and the sensitive list still beat the rule that names the file. `policy lint`
+warns about every rule that opens one.
+
+`watch_write` lists files whose changes the owner should see, such as build files and the
+instructions an agent reads in its next session. It allows nothing and blocks nothing. A write
+that another rule allows there is logged at every level, marked `watched`, and the run's last
+line names the files changed. Nothing is watched inside a `.git` or `node_modules` directory:
+git and package managers write those names there all the time.
+
+```yaml
+filesystem:
+  write: ["${workspace}/**", "${workspace}/.vscode/settings.json"]
+  guard_write: ["${workspace}/**/.vscode/**"]
+  watch_write: ["${workspace}/**/Makefile"]
+```
+
+Here the run may change `.vscode/settings.json`, but not `.vscode/tasks.json`, and every change to
+a `Makefile` is reported.
+
+The built-in default guards, anywhere in the workspace: `.vscode`, `.idea`, `*.code-workspace`,
+`.envrc`, `.husky`, `.pre-commit-config.yaml`, `.devcontainer`, and `.devcontainer.json`. It
+watches, anywhere in the workspace: `Makefile` and `GNUmakefile`, which GNU make reads first;
+`package.json`; `.npmrc`, and `.yarnrc`, `.yarnrc.yml`, `pnpm-workspace.yaml`, and `bunfig.toml`,
+whose registry yarn 1, pnpm, and bun take over the one of `.npmrc`; `.cargo/config.toml`,
+`.cargo/config`, `.bazelrc`, `.tool-versions`; `.mise.toml`, `mise.toml`, and mise's local and
+environment files (`mise.local.toml`, `.mise.*.toml`, `mise.*.toml`), which win over both;
+`.gitmodules`, `.gitattributes`, `.github/workflows`, `.gitlab-ci.yml`; `CLAUDE.md`,
+`CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, which Codex reads in place of `AGENTS.md`,
+`GEMINI.md`, `.cursorrules`, `.github/copilot-instructions.md`; and `HEAD`, which a bare repository
+made without a `.git` needs. The case of a name does not count, so `makefile` is watched too.
+
+### `network.allow`, `network.deny`, `network.not_tls`, `network.encrypted_hello`
 
 | Entry | Meaning |
 |-------|---------|
@@ -179,6 +220,59 @@ network:
 All traffic to other machines goes through a proxy that `asbx` starts. A program that ignores
 `HTTPS_PROXY` cannot reach them, whatever the policy says. A name that resolves to this machine or
 a network this machine is on is refused, unless the policy lists the address itself.
+
+<a id="the-handshake-check"></a>An address often serves many sites, and the TLS handshake says
+which one the client wants. So the proxy reads the first message of every tunnel to port 443 of a
+host name, the ClientHello, before it lets the client's bytes through, and requires the server name
+in it to be the host of the tunnel, with the case of its letters and one trailing dot not counted.
+It refuses the tunnel if the handshake names another host or none, if what comes is not TLS, if the
+hello is malformed, has more than one name or a repeated extension, or is larger than 64 KiB, and if
+it does not come whole within 30 seconds. It also refuses a hello with an encrypted inner hello
+(ECH), whose real name it cannot read, unless `network.encrypted_hello` lists the host. The host's own bytes reach the client at once, so a protocol
+where the server speaks first still works; only the client's wait. On other ports, and for the hosts
+of `network.not_tls`, the proxy reads a handshake only if the client's first byte is 22, the first
+byte of every TLS handshake, and then refuses another name and an encrypted hello, but not a missing
+name. A tunnel to an address that
+the policy lists itself is not read: there is no name to compare. A refused tunnel gets a TLS
+alert, `access denied`, and its log line says why and what the handshake named; after the run,
+`asbx` prints one line for each reason, with the tunnels and what to do. Only the first
+ClientHello is read: a second one, which a TLS 1.3 server may ask for, goes through unread (see the
+known gaps). In observe mode the proxy refuses none of these: it lets the tunnel through and logs
+what it found, since every public host is reachable there anyway (see `policy generate`).
+
+`network.not_tls` lists hosts whose port 443 carries something other than TLS, such as
+`ssh.github.com` for ssh over port 443. Each entry is one host name, with or without `:443`; no
+wildcard, address, or other port. It allows nothing by itself: the host must be allowed too. On
+these hosts, as on ports other than 443, a client whose first byte is 22 is still read as TLS: if
+what follows is not a TLS handshake, the tunnel is refused as `not TLS` or as a malformed hello, and
+a client that sends that byte and then waits for the server is refused after 30 seconds. A protocol
+whose client may begin with that byte does not work through the proxy there.
+
+```yaml
+network:
+  allow: [github.com, ssh.github.com]
+  not_tls: [ssh.github.com]
+```
+
+`network.encrypted_hello` lists hosts to which a client may send an encrypted client hello, as
+browsers do to every site: Chromium and Firefox send a decoy one where the site has no key for it,
+and a current Chromium has no switch to stop it. Each entry is one host name, with its port if that
+is not 443: `www.example.com`, `docs.example.com:8443`, or `localhost:8443`; no wildcard, no
+address, no `localhost:*`. A wildcard is refused because each entry already opens more than its
+host: behind an encrypted hello, the outer name is the host, or the name the front publishes for
+its key, and the inner one, which the server acts on, can be any site that the same front serves,
+and `asbx` cannot see which. It allows nothing by itself: the host must be allowed too. For a host
+of the list, an encrypted hello is not refused for that reason; its outer name must still be the
+host, and everything else the check does stays. So a real encrypted hello, whose outer name is the
+front's and not the site's, is still refused as another host: what gets through is a decoy, or a
+real hello to a front that publishes the site's own name. `policy lint` warns of each entry
+(`encrypted-hello`) and counts it, while its host is allowed, as a way out for `exposure`.
+
+```yaml
+network:
+  allow: [www.example.com]
+  encrypted_hello: [www.example.com]
+```
 
 `policy lint` calls these an error: `*` in front of a domain under which anybody can get a name,
 such as `*.github.io`, `*.vercel.app`, `*.amazonaws.com`, or `*.co.uk`; `localhost:2375`, the Docker
@@ -564,17 +658,19 @@ each report of the kernel and for each request through the proxy, in the order t
 with its own time. The trace stays as it was, a merged set for the policy tools; the log is for
 people. The run ends with a line that says where the log is, how many entries it has, and how many
 are denials, and counts the lines where the sandbox did not do what the policy says (there should
-be none; please report one).
+be none; please report one). If the run changed files of `filesystem.watch_write`, one more line
+names up to ten of them, each as `asbx log` prints it, and how many there were.
 
 ```
-asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--hosts] DIR|FILE
+asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--watched] [--hosts] DIR|FILE
 ```
 
 `asbx log` prints one entry to a line: the time, `DENY` or `allow`, the kind, the target, the
 program and its process, and what decided. It writes the homes as a policy does, `~` for the run's
 home and, after a run with a throwaway home, `${realhome}` for the account's, the longer first, in
 every path and rule it prints; the file keeps the full paths. `--kind fs` and `--kind net` stand
-for every kind of file or network access. `--hosts` prints one row per host, with the connections
+for every kind of file or network access. `--watched` keeps only the changes to files of
+`filesystem.watch_write`. `--hosts` prints one row per host, with the connections
 allowed and denied and the bytes sent and received, of the connections the filter selects; a tunnel
 without a closing line is named as such, not counted as no bytes. `--follow` prints entries as they
 come, until the run ends. The reader says so when the log has no footer, when its last line is cut
@@ -596,9 +692,18 @@ the trace, and the kernel refuses a hard link to a file the run may not write. L
 - Each entry has `t`, `src` (`kernel` or `proxy`), `kind`, `target`, and `verdict`, and, where
   they apply: `by`, `rule`, and `origin`, which are what `asbx policy explain` would name for the
   event (`rule`, `sensitive list`, `guarded list`, `not needed`, `no rule`, `not controlled`, or
-  `baseline`; `--anonymous` and `local address` for refusals that are not the policy's; in observe
-  mode only what every mode denies is named, and the rest of its refusals say `observe`);
-  `differs` when Decide disagrees with what happened; `proc`, `pid`, `op`, and `count` (the kernel
+  `baseline`; `--anonymous`, `local address`, and `handshake check` for refusals that are not the
+  policy's; in observe
+  mode only what every mode denies and the guarded list are named, and the rest of its refusals say
+  `observe`); `receiver`, in observe mode, for a connection to a host where anyone with an account
+  can receive data, with the kind of host; `handshake` and `server_name` for a tunnel whose TLS
+  handshake the proxy found wrong: why, and the name it carried, cut at 255 bytes. The op says
+  which: `proxy-handshake-refused`, refused by the handshake check; `proxy-encrypted-hello`, an
+  encrypted client hello, refused with `no rule` unless `network.encrypted_hello` lists the host,
+  and allowed, with the rule that allows the host, if it does; `proxy-handshake-seen`, in observe
+  mode, a tunnel let through that a run would refuse;
+  `differs` when Decide disagrees with what happened; `watched` for an allowed change to a file of
+  `filesystem.watch_write`, which is logged at every level; `proc`, `pid`, `op`, and `count` (the kernel
   merges repeats) for the kernel; `conn`, `method`, `url`, `query_bytes`, `status`, `sent`,
   `received`, and `ms` for the proxy. A connection through the proxy has a `net.connect` line when
   it is decided and a `net.close` line with its bytes when it ends; a plain `http` request has one
@@ -612,7 +717,7 @@ the trace, and the kernel refuses a hard link to a file the run may not write. L
   program's name, and 128 of an operation. What is longer is cut at the start of a character, and
   `cut` names each field that was cut with its length in bytes, as `{"target": 80012}`; the entry
   stays, with its verdict.
-- The last line is the footer: `end`, `exit_code`, `lines`, `denied`, `differs`, the heartbeats sent
+- The last line is the footer: `end`, `exit_code`, `lines`, `denied`, `differs`, `watched`, the heartbeats sent
   and lost, how late the kernel's reports arrived (`kernel_delay_ms`, median and longest), `dropped`,
   `foreign` (reports of other programs that held the run's tag inside a name, or named a path in
   one of the run's directories: they are left out), `unparsed`, `cut_reports`, `proxy_open` (see
@@ -688,6 +793,10 @@ adds at most a few reports of other programs a minute, which are counted as `for
 | Gap | Severity | Why it stays |
 |-----|----------|--------------|
 | For `https`, the log has the host, the time, and the bytes, not the URL | Limit | Looking inside TLS would need a certificate authority in the sandbox |
+| A request whose `Host` header, inside TLS, names another site than the handshake is not seen: the proxy reads only the handshake. A server that serves both sites on one certificate, as some content delivery networks do, may answer for the other one | Medium | Seeing it would need a certificate authority in the sandbox |
+| The proxy reads only the first ClientHello of a tunnel. In TLS 1.3 the server may ask for a second one (a HelloRetryRequest), which must repeat the name, and that one goes through unread. A server that takes the name of the second hello may serve another site at the same address | Medium | Checking it would mean reading the server's first message before the client's next bytes go on, in every tunnel, and telling the client's early data from its second hello. What servers do was looked up in their source, not measured: Go's `crypto/tls` (1.27.5) refuses a second hello whose name changed; BoringSSL negotiates on the first hello and ignores the name in the second; OpenSSL (master) reads the name again and calls the server-name callback again, and no comparison with the first was found, so a server built on it does what its callback does |
+| Chromium and Firefox send an encrypted client hello by default, a decoy one where the site has none, and the proxy refuses it unless `network.encrypted_hello` lists the host, so a browser in the sandbox fails on every other https site. For a listed host, the site that the server acts on is not seen: it can be any site of the same front | Limit | A decoy cannot be told from a real one. Measured with Chrome for Testing's headless shell 159 fetching `example.com`: refused as shipped, and still refused with `--disable-features=EncryptedClientHello`, which no longer exists in it; loaded with `encrypted_hello: [example.com]`; recorded in observe. The browser policies that turn it off are looked up, not measured; see [troubleshooting](troubleshooting.md#the-handshake-check-refused) |
+| On other ports than 443, and for the hosts of `network.not_tls`, what a client sends other than a TLS handshake is not read: a plain http request in a tunnel can name any site in its `Host` header | Low | The host is still one the policy allows by name |
 | At the default level, allowed file operations and allowed loopback connections are not logged | Limit | Use `--log actions` or `all` |
 | The kernel can drop reports in bursts. The footer says how many heartbeats were lost, and that does not catch every loss; the proxy's lines are exact | Low | See the trace's completeness above |
 | The kernel cuts a report at 1,011 characters and ends it with `<…>`; the run's tag, which comes last, goes with the cut. So an operation on a path of more than about 940 bytes (fewer with a long program name), allowed or denied, is in neither the trace nor the log as itself. A run can make paths that long wherever it may write, and so hide what it does there, including an attempt on a denied or guarded place under the workspace. Under the workspace, `${tmp}`, `${state}`, and the directories observe may write to, such a report is still seen: `asbx` also asks the system log for the kernel's reports that name a path there, in any case (a directory whose name holds a control character is left out), and one without the tag that is as long as the kernel's limit, ends in `<…>`, and begins like a report is logged whole, as a denial with the op `cut`, and counted in the footer (`cut_reports`), in the run's last line, and in the trace's `incomplete`. It is not read further, so it never passes for an allow, and it is not added to the trace, since another program working in the same directories could have caused it. Elsewhere, as under another directory a policy lets the run write to, the operation is lost | Medium | The kernel does it. Under the other places a run may write, asking for their reports too would work the same way; `TestIntegrationKnownGapLongPath` notices when the kernel changes |
@@ -706,7 +815,7 @@ adds at most a few reports of other programs a minute, which are counted as `for
 | Gap | Severity | Why it stays |
 |-----|----------|--------------|
 | With a deny such as `${workspace}/*/secret` or `${workspace}/**/*.pem`, a directory that the wildcard stands for can be renamed to a place the deny does not cover, and the file read there | Low | Preventing it would forbid removing any file beside that directory. `policy lint` warns. Name the directory, or start the pattern with `/**/` |
-| An agent can build a git repository in an ordinary directory, such as `docs/`, without a `.git`. Git takes it for a bare one, and `git status` there, outside the sandbox, runs a command from its config. Many shell prompts call git by themselves | Medium | `HEAD`, `config`, and `objects` are ordinary names, and agents and Go keep such repositories themselves. Run `git config --global safe.bareRepository explicit` once, outside the sandbox. Git then ignores them |
+| An agent can build a git repository in an ordinary directory, such as `docs/`, without a `.git`. Git takes it for a bare one, and `git status` there, outside the sandbox, runs a command from its config. Many shell prompts call git by themselves | Medium | `HEAD`, `config`, and `objects` are ordinary names, and agents and Go keep such repositories themselves. Under the built-in default, a `HEAD` written outside `.git` is named when the run ends (`filesystem.watch_write`). Run `git config --global safe.bareRepository explicit` once, outside the sandbox. Git then ignores them |
 | The hooks and config of a git submodule whose name holds a slash (`.git/modules/a/b`) can be replaced by moving its directory away and back, if the submodule was added during the run | Low | Those that exist when the run starts are guarded. Git replaces its own files there in the same way, and the kernel does not say which is a directory |
 | A `.env` that is a symlink to a file with another name can be read, if it lies more than one level below the workspace or was made during the run | Low | The kernel reports the resolved name. A run looks for such links when it starts. Deny the real file |
 | `localhost:*` does not cover ports that were in use when the run started, but does cover a service that starts later | Low | Seatbelt cannot tell whose port it is |
@@ -714,14 +823,20 @@ adds at most a few reports of other programs a minute, which are counted as `for
 | A run can ask launchd for the owner's services: their names, programs, and arguments, and the environment variables each is given (`launchctl print gui/UID/LABEL`). A service that gets a token through its environment gives it away | Medium | launchd answers any process that can inspect itself, and a process that cannot inspect itself does not start. Keep tokens out of the `EnvironmentVariables` of launch agents, and out of `launchctl setenv` |
 | A repository nested in the workspace, with a `core.hooksPath` of its own, can get a hook planted there | Low | Only the workspace's own repository is asked when the run starts. Its `.git/hooks` is on the sensitive list like every other |
 | In observe mode a git worktree cannot commit | Not a hole | Observe writes only to the workspace, `${tmp}`, and `--allow-write` |
+| Observe mode is not a boundary: the command reaches every public host, and reads what the account can apart from the sensitive list, the guarded list, and personal folders | Accepted | It records what a command needs, so it must let it work. It says so when it starts, withholds variables that look like secrets (`--pass NAME` passes one), refuses the pasteboard, the trust services, and mounts, and marks connections to hosts where anyone can receive data. Record only harmless tasks on content you trust |
+| uv fails in observe mode: the sensitive list refuses the file named `.git` that uv writes in its cache, and observe does not put a link in its place as `asbx run` does | Not a hole | The same on `main`. Record uv under `asbx run` with `toolchain/uv` instead |
 | A run can read the host name | Low | Programs read it when they start, through `sysctl` |
 | A port opened under a `localhost` rule may be bound to all interfaces | Low | Seatbelt does not distinguish them. An outside client could open a connection in a test, but no data arrived |
 | `exec.deny` matches a path, not a program | Low | A copy has another path |
 | Apple's `/usr/bin/python3` and `/usr/bin/ruby` cannot check the certificate of a host whose root is missing from `/etc/ssl/cert.pem`, OpenBSD's list of 2021 on macOS 27.2.1; nor can any program check one from an authority that only the owner's keychains trust | Not a hole | Their TLS library ignores `SSL_CERT_FILE`, and the service they then ask fetches addresses named in the certificate, around the proxy. The run's file holds the system's built-in roots only. The report names the refusal; [Troubleshooting](troubleshooting.md#a-program-cannot-check-a-tls-certificate) has the options |
-| A refused `access(2)` leaves no trace | Not a hole, but it hides why a program fails | macOS does not log it. A program that checks a file before it opens it, as git does with its settings, just fails. Record the task once with `asbx observe` and give that trace to `suggest` |
+| A refused `access(2)` leaves no trace | Not a hole, but it hides why a program fails | macOS does not log it. A program that checks a file before it opens it, as git does with its settings, just fails. Record the task once with `asbx observe`, on content you trust, and give that trace to `suggest` |
 | A directory that holds several projects, such as `~/repos`, is accepted as a workspace, and a run there may write all of them | Medium | Nothing tells a directory of projects from one project. Run from the project itself |
 | A run can rewrite or delete the history of the workspace's repository: its refs and objects under `.git` can be written, and work that is not committed has no copy at all. Version control, the remedy for damage in the workspace that `../PLAN.md` §1.4 names, can go with it | Medium | A commit writes objects and refs. Not tried yet: copying the workspace with APFS copy-on-write (`cp -c -R`) before the run into a place the run cannot write, or recording the refs and a commit of the working tree and denying deletion in `.git/objects` |
-| Files in the workspace that other programs act on later, without a review, stay writable: editor tasks and settings (`.vscode/tasks.json`, `.idea`), `.envrc`, `.devcontainer`, CI workflows (`.github/workflows`), `.pre-commit-config.yaml`, and the instructions an agent reads in its next session (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`). The built-in default keeps only the settings of agents from being changed | Accepted | A list of such names collides with ordinary work on a repository and then erodes (`research-exceptions.md`, lesson 4); `../PLAN.md` §1.4 accepts what an agent writes in the workspace. Review them with the rest of the change, or close one for a project with `filesystem.deny_write` |
+| The instructions an agent reads in its next session (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.github/copilot-instructions.md`), build files, and CI workflows stay writable under the built-in default. Their changes are logged and named when the run ends, not refused | Accepted | Changing them is ordinary work on a repository. Review the files the run names, or close one for a project with `filesystem.deny_write` |
+| With the real home, an agent preset lets the run read the agent's login and the transcript of every past session, and write the state that the agent keeps as it works: transcripts, which a resumed session loads, the shell snapshots that Claude Code's running sessions source before each command, and opencode's database and the registration of its shared server in `~/.local/state/opencode/service.json` | Medium | The agent writes these itself, so a preset cannot refuse them. `lint` warns (`real-home-agent`), and `policy generate` writes the warning at the top of the draft. A throwaway home keeps them out. Looked up, not measured: whether a later opencode client trusts a planted `service.json` |
+| The built-in default guards editor, direnv, hook-manager, and dev-container files only in the workspace. A run can make such a file in `${tmp}` inside a new directory and move that directory into the workspace below its top level, as `sub/new/.envrc`. At the top level the move is refused, since the guard covers the directory itself. Watched files moved in that way are not named either | Low | The kernel judges a rename by its two names, not by what the directory holds. A guard for every path would break Go's module cache, whose zips hold such files. Look for these names in the change |
+| A change to a watched file is reported only when the kernel reports it. So a write under a path of more than about 940 bytes, whose report the kernel cuts, is not marked `watched`, and observe marks nothing, since its policy has no list | Low | See the cut reports of the log |
+| Nothing is watched inside `.git` or `node_modules` | Limit | Git writes `HEAD` and package managers write `package.json` there on every run. `.git/hooks` is on the sensitive list |
 | A process that starts its own session (`setsid`) keeps running after the run | Low | macOS offers no way to find it again. It stays in the sandbox and has lost the proxy. The same goes for background processes of an interactive run |
 | Data can leave through any host the policy allows | Accepted | See `../PLAN.md` §1.4 |
 | With `packages.proxy`, the run can fetch any package hosted on a code host the policy allows straight from that host, past the proxy and its checks: `GOPROXY=direct` or `GOPRIVATE` for every Go module there, `npm install github:owner/repo`, `pip install git+https://...`, a `git:` source in a Gemfile, or any git or tarball URL. Allowing `github.com` to push opens this for everything hosted on GitHub | Medium | The policy language knows hosts, not what is fetched from them. `policy lint` warns about the common code hosts. Allow one only if the task needs it |

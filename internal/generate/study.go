@@ -137,6 +137,13 @@ func (s *study) accesses() []*access {
 			if len(a.procs) == 0 && e.Proc != "" {
 				a.procs = []string{e.Proc}
 			}
+			if e.Verdict == event.Allow && (e.RawOp == event.OpProxyEncryptedHello || e.RawOp == event.OpProxyHandshakeSeen) {
+				// The tunnel went through, and the check found something in
+				// it: the connection and the finding are answered apart.
+				plain := *a
+				plain.RawOp = event.OpProxyConnect
+				out = append(out, &plain)
+			}
 			out = append(out, a)
 		}
 	}
@@ -264,6 +271,8 @@ const (
 	ruled
 	paidHost
 	localName
+	handshake
+	encryptedHello
 	directConnection
 	busyPort
 	address
@@ -287,6 +296,10 @@ func (s *study) sort(a *access, p *policy.Policy) (t topic, detail string) {
 		return paidHost, ""
 	case a.RawOp == event.OpProxyLocal:
 		return localName, ""
+	case a.RawOp == event.OpProxyHandshake || a.RawOp == event.OpProxyHandshakeSeen:
+		return handshake, ""
+	case a.RawOp == event.OpProxyEncryptedHello:
+		return encryptedHello, "list " + strings.TrimSuffix(a.Target, ":443") + " under network.encrypted_hello"
 	case d.Reason == policy.NoVocabulary:
 		if a.RawOp == "mach-lookup" && slices.Contains(policy.TrustServices, strings.TrimPrefix(a.Target, "mach-lookup ")) {
 			return trustService, ""

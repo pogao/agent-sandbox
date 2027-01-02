@@ -36,7 +36,15 @@ workspace picks none at all.
 - writing in the workspace, `${workspace}/**`;
 - `deny_write` for the files in the workspace that agents act on in later runs, whichever agent runs
   now: `.mcp.json`, `.claude/`, `opencode.json*`, `.opencode/`, `.codex/`, `.gemini/`, `.cursor/`, and
-  `.vscode/mcp.json`.
+  `.vscode/mcp.json`;
+- `guard_write` for the files that editors and other tools act on by themselves, anywhere in the
+  workspace: `.vscode/`, `.idea/`, `*.code-workspace`, `.envrc`, `.husky/`,
+  `.pre-commit-config.yaml`, `.devcontainer/`, and `.devcontainer.json`. To let one run change one
+  of them, name the file exactly in an overlay, as `filesystem: {write: ["${workspace}/.vscode/settings.json"]}`;
+- `watch_write` for build files, CI workflows, and the instructions an agent reads in its next
+  session, such as `Makefile`, `package.json`, `.github/workflows/`, `AGENTS.md`, and `CLAUDE.md`.
+  They stay writable; the run's last line names those it changed, and `asbx log --watched` lists
+  them. Read them before you run `make`, push, or start the agent again.
 
 It reaches no host beyond what its presets allow. The first line of the run names what was chosen,
 and `default-policy.yaml` in the output directory holds it.
@@ -92,8 +100,8 @@ with the file and line each comes from.
 |--------|----------------|------------------------|
 | `base` | What every process on macOS needs to start | Reading the system (`/usr`, `/bin`, `/System`, `/private/etc`, ...) and a few devices; writing `${tmp}` and the terminal; `exec.default: allow`; passing `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `COLORTERM`, `LANG`, `LC_*`, `TZ`, `TMPDIR`. Lists the real home's global preference files as `not_needed` |
 | `default` | The built-in default | See above |
-| `agent/claude` | Claude Code, from recorded runs of version 2.1 with a scripted model | Reading `~/.zshrc`; writing `~/.claude/**` (its login file included) and its cache; `deny_write` for its MCP list, plugins, settings, hooks, agents, commands, skills, and `CLAUDE.md`, in the home and in the workspace; its own sockets in `${tmp}`; passing `CLAUDE_CONFIG_DIR`. No provider host |
-| `agent/opencode` | opencode, from recorded runs of version 2.6 | Reading `~/.config/opencode/**`; writing its data and state below `~/.local` (its login file included); `deny_write` for `opencode.json*` and `.opencode/` in the workspace; `localhost:*` and `models.opencode.ai`; a cache in `${tmp}` so that no downloaded helper outlives the run. No provider host |
+| `agent/claude` | Claude Code, from recorded runs of version 2.1 with a scripted model; what later sessions load or run checked against the documents of 2.1.352 | Reading `~/.zshrc`; writing `~/.claude/**` (its login file included) and its cache; `deny_write` for what later sessions load or run: its MCP list, plugins, settings, hooks, agents, commands, skills, workflows, `rules/`, and the `.md` and `.sh` files at the top of `~/.claude` (`CLAUDE.md`, what it imports, the status-line script), and `.claude/` and `.mcp.json` in the workspace; `watch_write` for its memory files and output styles; its own sockets in `${tmp}`; passing `CLAUDE_CONFIG_DIR`. No provider host |
+| `agent/opencode` | opencode, from recorded runs of version 2.6; what later sessions load or run checked against the documents of 2.7.0 | Reading `~/.config/opencode/**`; writing its data and state below `~/.local` (its login file included); `deny_write` for `~/.config/opencode/**` (its settings, instructions, agents, commands, skills, and plugins), the files of Claude Code that it loads (`~/.claude/CLAUDE.md`, `~/.claude/skills/`), `~/.agents/skills/`, and `opencode.json*` and `.opencode/` in the workspace; `localhost:*` and `models.opencode.ai`; a cache in `${tmp}` so that no downloaded helper outlives the run. No provider host |
 | `toolchain/homebrew` | Programs installed by Homebrew on Apple silicon | Reading `/opt/homebrew/**`, except `/opt/homebrew/var/**`, which is denied |
 | `toolchain/apple` | Apple's `git`, `make`, `cc`, and `python3` from the command line tools | Reading `/Library/Developer/CommandLineTools/**`; `DEVELOPER_DIR` pointing there |
 | `toolchain/git` | Git with your settings | Reading `~/.gitconfig` |
@@ -127,7 +135,9 @@ Under `asbx run`, the command gets only what the policy names:
 5. with a throwaway home, `HOME` and `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`,
    `XDG_CACHE_HOME` point into it, unless `env.set` says otherwise.
 
-`asbx observe` is different: it passes its whole environment, because it records.
+`asbx observe` is different: it passes its environment, because it records, except the variables
+whose names look like secrets or that point at a service outside the sandbox. It prints their names
+once, and `--pass NAME` passes one.
 
 **Provider credentials never pass**, in either mode, even when `env.pass` names them. `asbx` removes
 every variable that starts with `ANTHROPIC_`, `OPENAI_`, `AZURE_OPENAI_`, `GEMINI_`,
@@ -154,7 +164,7 @@ $ ANTHROPIC_BASE_URL=http://127.0.0.1:8765 ANTHROPIC_AUTH_TOKEN=dummy ANTHROPIC_
 ANTHROPIC_AUTH_TOKEN=dummy
 ANTHROPIC_BASE_URL=http://127.0.0.1:8765
 asbx: nothing here explains why the command failed. A program that checks a file before it opens it leaves no trace of the refusal.
-asbx: record the command once with asbx observe, and give that trace to asbx policy suggest --policy ../local-model.yaml
+asbx: record the command once with asbx observe, on content you trust, and give that trace to asbx policy suggest --policy ../local-model.yaml
 asbx: the command failed. 2 environment variables were kept from it; asbx trace summary /private/tmp/out/local-model/trace.jsonl names them
 asbx: 0 entries in the access log, 0 of them denied: /private/tmp/out/local-model/access.jsonl
 $ asbx trace summary ../out/local-model/trace.jsonl | head -3
@@ -208,7 +218,7 @@ curl: (56) CONNECT tunnel failed, response 403
 asbx: REFUSED 1 attempts to reach paid model hosts: api.anthropic.com:443
 asbx: 2 denied by a rule (already decided):
   fs.write    ${workspace}/.mcp.json  (bash)  by filesystem.deny_write ${workspace}/.mcp.json at preset:default:16:7
-  fs.write    ~/.claude/settings.json  (bash)  by filesystem.deny_write ~/.claude/settings*.json at preset:agent/claude:16:7
+  fs.write    ~/.claude/settings.json  (bash)  by filesystem.deny_write ~/.claude/settings*.json at preset:agent/claude:17:7
 asbx: 1 on the built-in sensitive list (no policy can allow it):
   net.connect api.anthropic.com:443  a paid model provider
 ...
@@ -251,7 +261,7 @@ project's `opencode.json` cannot be changed. The hosts the preset allows:
 $ asbx policy explain --policy ../out/opencode-check/default-policy.yaml net.connect models.opencode.ai
 allow  net.connect models.opencode.ai:443
   allow rule: network.allow models.opencode.ai
-  written at preset:agent/opencode:20:7
+  written at preset:agent/opencode:27:7
 $ asbx policy explain --policy ../out/opencode-check/default-policy.yaml net.connect opencode.ai
 deny  net.connect opencode.ai:443
   no rule covers this, and what no rule covers is denied
@@ -294,8 +304,10 @@ them from the profile.
 
 There are presets for Claude Code and opencode only. The default already keeps the workspace settings
 of Codex, Gemini, and Cursor (`.codex/`, `.gemini/`, `.cursor/`) from being changed. For any other
-agent, record it once with `asbx observe` on a harmless task and draft a policy with
-`asbx policy generate`; see [Writing and maintaining policies](writing-policies.md).
+agent, start under the built-in default and let `asbx policy suggest` name what it was refused. Or
+record it once with `asbx observe` on a harmless task in a repository you wrote, since observe is not
+a boundary, and draft a policy with `asbx policy generate`; see [Writing and maintaining
+policies](writing-policies.md).
 
 ## A policy for an agent and a project
 
@@ -312,7 +324,13 @@ filesystem:
 ```
 
 It uses the real home, so the agent's settings in `~/.claude` apply. Add the host of the model, or the
-loopback port of a local one, before using such a policy.
+loopback port of a local one, before using such a policy. `asbx policy lint` warns about it
+(`real-home-agent`): the run can read the agent's login, `~/.claude/.credentials.json` when it is
+not in the keychain, and the transcript of every past session in `~/.claude/projects/` and
+`~/.claude/history.jsonl`, with what the files and commands of those sessions showed. Keep such a
+policy for content you trust, or give the run a throwaway home. In the real home the preset refuses
+the files that later sessions load as instructions or run, and lists every change to the memory files
+and output styles when the run ends.
 
 ## Interactive use
 

@@ -40,6 +40,9 @@ func run(args []string) error {
 	if len(s.allowWrite) > 0 {
 		return errors.New("--allow-write belongs to observe; with run, the policy decides what may be written")
 	}
+	if len(s.pass) > 0 {
+		return errors.New("--pass belongs to observe; with run, env.pass in the policy decides what is passed")
+	}
 	level, err := logLevel(*logFlag, *reportAllows)
 	if err != nil {
 		return err
@@ -121,7 +124,7 @@ func run(args []string) error {
 	if *packageProxy != "" && !builtin { // the built-in default's file holds it
 		hash = hashFiles(hashed, "--package-proxy "+*packageProxy)
 	}
-	t, err := s.execute(backend.Enforce, p, env, netproxy.Config{Allow: allow, AllowLiteral: literal}, nil, level, hash)
+	t, err := s.execute(backend.Enforce, p, env, netproxy.Config{Allow: allow, AllowLiteral: literal, NotTLS: p.NotTLSHost, EncryptedHello: p.EncryptedHelloTarget}, nil, level, hash)
 	if err != nil {
 		return err
 	}
@@ -315,14 +318,4 @@ func presetHint(p *policy.Policy, t *event.Trace) string {
 }
 
 // tilde writes a path the way a policy would.
-func tilde(d policy.Dirs, target string) string {
-	for _, v := range []struct{ dir, name string }{{d.Workspace, "${workspace}"}, {d.Tmp, "${tmp}"}, {d.State(), "${state}"}, {d.Home, "~"}, {d.RealHome, "${realhome}"}} {
-		if v.dir == "" {
-			continue
-		}
-		if rest, ok := strings.CutPrefix(target, v.dir); ok && (rest == "" || rest[0] == '/') {
-			return v.name + rest
-		}
-	}
-	return target
-}
+func tilde(d policy.Dirs, target string) string { return d.Short(target) }

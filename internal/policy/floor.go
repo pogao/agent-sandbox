@@ -192,6 +192,9 @@ var KeychainServices = []string{"com.apple.SecurityServer", "com.apple.securityd
 // on macOS 27.2, docs/FINDINGS.md Part 1).
 var TrustServices = []string{"com.apple.TrustEvaluationAgent", "com.apple.trustd.agent", "com.apple.trustd"}
 
+// RunLater says what the places of filesystem.guard_write hold.
+const RunLater = "a file that other programs act on later"
+
 // Personal directories hold the owner's own files. A recording does not read
 // them, unless the workspace lies there.
 var Personal = []string{
@@ -399,7 +402,7 @@ func holdsHome(d Dirs, pat glob.Pattern) bool {
 // In a run with a throwaway home, a rule that cannot reach the real home opens
 // no place that comes near it.
 func (p *Policy) Names(r Rule, g FloorRule) bool {
-	if !below(g.Path).Covers(r.Path) {
+	if g.Exact && !r.Path.Literal() || !below(g.Path).Covers(r.Path) {
 		return false
 	}
 	if h := p.HiddenHome; h != nil && !r.ReachesHiddenHome() {

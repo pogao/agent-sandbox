@@ -1,9 +1,11 @@
 // Package netproxy is the local HTTP and CONNECT proxy that all non-loopback
 // traffic of a run goes through. It records every host and refuses the ones the
-// policy does not allow. It does not look inside TLS.
+// policy does not allow. Of TLS it reads only the client's first message, for
+// the host it names (hello.go).
 package netproxy
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -29,14 +31,29 @@ type Config struct {
 	// AllowLiteral reports whether a target may resolve to a private address:
 	// true only when the policy lists the address itself.
 	AllowLiteral func(target string) bool
+	// NotTLS reports the host names whose port 443 may carry something other
+	// than TLS (network.not_tls). A tunnel to port 443 of any other name must
+	// begin with a TLS handshake that names the host. On other ports, and for
+	// these names, a handshake is checked only if the client begins with one.
+	// Nil means none.
+	NotTLS func(host string) bool
+	// EncryptedHello reports the "host:port" targets that may get an
+	// encrypted client hello (network.encrypted_hello), whose outer server
+	// name must still be the host. Nil means none.
+	EncryptedHello func(target string) bool
+	// Observe lets every tunnel through, whatever its handshake, and reports
+	// what the check found instead: observe mode reaches every public host
+	// anyway, so a refusal would protect nothing.
+	Observe bool
 	// Log, if set, receives an entry for every request with its decision, and
 	// then what came of what was let through. It must not block.
 	Log func(accesslog.Entry)
 
-	// resolve, dial, and closeWait are replaced in tests.
+	// resolve, dial, closeWait, and helloWait are replaced in tests.
 	resolve   func(ctx context.Context, host string) ([]netip.Addr, error)
 	dial      func(ctx context.Context, network, addr string) (net.Conn, error)
 	closeWait time.Duration
+	helloWait time.Duration
 }
 
 // closeWait is how long Close waits for the requests it ended to finish, so
@@ -53,6 +70,7 @@ type Proxy struct {
 	index   map[event.Record]int
 	records []event.Record
 	paid    []string
+	refused []Refusal // tunnels that the handshake check refused
 	tunnels map[net.Conn]struct{}
 	conns   atomic.Int64 // requests received, to number them in the log
 	// handlers counts the requests being handled. Once closing is set, none
@@ -74,6 +92,9 @@ func Start(cfg Config) (*Proxy, error) {
 	}
 	if cfg.closeWait == 0 {
 		cfg.closeWait = closeWait
+	}
+	if cfg.helloWait == 0 {
+		cfg.helloWait = helloWait
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -152,6 +173,29 @@ func (p *Proxy) Paid() []string {
 	return append([]string(nil), p.paid...)
 }
 
+// Refusal is a tunnel that the handshake check refused: its target, why, and
+// the server name that the client sent, if any.
+type Refusal struct{ Target, Reason, Name string }
+
+// Refused returns the tunnels that the handshake check refused, in order.
+func (p *Proxy) Refused() []Refusal {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]Refusal(nil), p.refused...)
+}
+
+// refuse keeps a refusal of the handshake check, each once, and no more than
+// maxRefused of them.
+func (p *Proxy) refuse(r Refusal) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.refused) < maxRefused && !slices.Contains(p.refused, r) {
+		p.refused = append(p.refused, r)
+	}
+}
+
+const maxRefused = 100
+
 func (p *Proxy) record(op, target string, verdict event.Verdict) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -198,7 +242,7 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 		if refusal != nil {
 			status = refuse(w, refusal)
 		} else {
-			status, sent, received = p.tunnel(w, r, addr)
+			status, sent, received = p.tunnel(w, r, addr, target, conn)
 		}
 		if verdict == event.Allow {
 			p.log(accesslog.Entry{Kind: accesslog.KindClose, Target: target, Conn: conn, Status: status, Sent: sent, Received: received, MS: since()})
@@ -265,6 +309,9 @@ func requestTarget(r *http.Request) (string, error) {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	if host == "" {
 		return "", errors.New("missing host")
+	}
+	if strings.HasPrefix(host, ".") || strings.HasSuffix(host, ".") || strings.Contains(host, "..") {
+		return "", fmt.Errorf("bad host %q: a name has no empty label", host)
 	}
 	return net.JoinHostPort(host, port), nil
 }
@@ -357,9 +404,12 @@ func attached(a netip.Addr, nets []net.Addr) bool {
 	})
 }
 
-// tunnel connects the client to addr and returns the status it answered with
-// and the bytes sent to and received from addr.
-func (p *Proxy) tunnel(w http.ResponseWriter, r *http.Request, addr string) (status int, sent, received int64) {
+// tunnel connects the client to addr and returns the status it answered with,
+// and the bytes sent to and received from addr; found records what the
+// handshake check finds. The host's bytes go to the client at once; the
+// client's wait until its handshake has been read, so that a protocol where
+// the server speaks first still works.
+func (p *Proxy) tunnel(w http.ResponseWriter, r *http.Request, addr, target string, conn int64) (status int, sent, received int64) {
 	up, err := p.cfg.dial(r.Context(), "tcp", addr)
 	if err != nil {
 		return refuse(w, &refusalError{http.StatusBadGateway, "cannot connect: " + err.Error()}), 0, 0
@@ -385,11 +435,101 @@ func (p *Proxy) tunnel(w http.ResponseWriter, r *http.Request, addr string) (sta
 		}
 		done <- struct{}{}
 	}
-	go pipe(up, buf, &sent) // buf holds anything the client sent early
 	go pipe(client, up, &received)
+	// buf holds anything the client sent early.
+	hello, bad := p.checkHello(client, buf.Reader, target)
+	if bad != nil {
+		p.found(target, conn, bad)
+	}
+	if bad != nil && !bad.passed {
+		if bad.reason != NotTLS {
+			client.Write(accessDenied) // the client spoke TLS, and will say why
+		}
+		client.Close()
+		up.Close()
+		<-done
+		return http.StatusOK, 0, received
+	}
+	if _, err := up.Write(hello); err != nil {
+		client.Close()
+		<-done
+		return http.StatusOK, 0, received
+	}
+	go pipe(up, buf, &sent)
 	<-done
 	<-done
-	return http.StatusOK, sent, received
+	return http.StatusOK, sent + int64(len(hello)), received
+}
+
+// found records and logs what the handshake check found in a tunnel: a
+// refusal, or a finding that was let through.
+func (p *Proxy) found(target string, conn int64, bad *handshakeError) {
+	op, verdict := event.OpProxyHandshake, event.Deny
+	switch {
+	case bad.reason == EncryptedSNI:
+		op = event.OpProxyEncryptedHello
+	case bad.passed:
+		op = event.OpProxyHandshakeSeen
+	}
+	if bad.passed {
+		verdict = event.Allow
+	} else {
+		p.refuse(Refusal{target, bad.reason, bad.name})
+	}
+	p.record(op, target, verdict)
+	p.log(accesslog.Entry{Kind: string(event.NetConnect), Target: target, Verdict: verdict, Op: op, Conn: conn, Handshake: bad.reason, ServerName: bad.name})
+}
+
+// accessDenied is a TLS alert record: fatal, access_denied (RFC 8446, 6.2).
+var accessDenied = []byte{21, 3, 3, 0, 2, 2, 49}
+
+// checkHello reads the client's ClientHello, if the tunnel needs one or the
+// client begins with one, and returns the bytes it read, which go on to the
+// host, and what the check found, which refuses the tunnel unless it passed. A
+// tunnel to an address that the policy lists itself has no name to compare.
+func (p *Proxy) checkHello(client net.Conn, br *bufio.Reader, target string) ([]byte, *handshakeError) {
+	host, port, _ := net.SplitHostPort(target)
+	if _, err := netip.ParseAddr(host); err == nil {
+		return nil, nil
+	}
+	required := port == "443" && (p.cfg.NotTLS == nil || !p.cfg.NotTLS(host))
+	if !required {
+		// Wait as long as it takes: where the server speaks first, the client
+		// sends nothing before it.
+		if b, err := br.Peek(1); err != nil || b[0] != recordHandshake {
+			return nil, nil
+		}
+	}
+	client.SetReadDeadline(time.Now().Add(p.cfg.helloWait))
+	defer client.SetReadDeadline(time.Time{})
+	raw, name, err := readHello(br)
+	var bad *handshakeError
+	switch {
+	case errors.As(err, &bad):
+	case err != nil: // the client left before it sent anything
+		return raw, nil
+	case name == "" && required:
+		bad = &handshakeError{reason: NoName}
+	case name != "" && !sameHost(name, host):
+		bad = &handshakeError{reason: OtherName, name: name}
+	default:
+		return raw, nil
+	}
+	if bad.reason == EncryptedSNI && p.cfg.EncryptedHello != nil && p.cfg.EncryptedHello(target) {
+		// The host is listed, and its outer name must still be the host.
+		switch {
+		case bad.name == "" && required:
+			bad = &handshakeError{reason: NoName}
+		case bad.name != "" && !sameHost(bad.name, host):
+			bad = &handshakeError{reason: OtherName, name: bad.name}
+		default:
+			bad.passed = true
+		}
+	}
+	if p.cfg.Observe {
+		bad.passed = true
+	}
+	return raw, bad
 }
 
 // counted counts the bytes through a connection. It has only the methods of

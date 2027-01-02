@@ -21,7 +21,8 @@ It is JSON Lines:
 - each entry has a time, a source (`kernel` or `proxy`), a kind, a target, and a verdict, and where
   they apply what decided it (`by`, `rule`, `origin`), the program and its process id, the operation,
   and a count of merged repeats; proxy entries have a connection number, bytes, a status, and a
-  duration;
+  duration; an allowed change to a file of `filesystem.watch_write` has `"watched": true`; in
+  observe mode, a connection to a host of lint's `receiver` check has `receiver`, the kind of host;
 - the last line is a footer: the end time, the exit code, counts, the heartbeats sent and lost, how
   late the kernel's reports came, and why the log may be incomplete.
 
@@ -66,10 +67,19 @@ Each entry reads, left to right:
 
 The `by` values are: `rule` (a rule of the policy or a preset, or one of `asbx`'s own protections),
 `sensitive list`, `guarded list`, `not needed`, `no rule`, `not controlled`, and `baseline` (a
-system operation the fixed baseline decides). Two more name refusals that are not the policy's:
-`--anonymous`, and `local address` for a name the proxy refused because it leads to this machine or
-the local network. In observe mode only what every mode denies is named; the rest of its refusals say
-`observe`.
+system operation the fixed baseline decides). Three more name refusals that are not the policy's:
+`--anonymous`; `handshake check` for a tunnel whose TLS handshake named another host, named none, or
+was not TLS (see [the handshake check](policy-reference.md#the-handshake-check)), where the line
+ends with why and the name the handshake carried; and `local address` for a name the proxy refused
+because it leads to this machine or the local network. An encrypted client hello is not one of
+them, since a rule can lift it: refused, its line says `by no rule`, with the op
+`proxy-encrypted-hello`, why, and the outer name; to a host of `network.encrypted_hello`, it is
+allowed by the rule that allows the host, and the line still says what the check found. In observe
+mode the handshake check refuses nothing: the line of a tunnel that a run would refuse is allowed,
+with the op `proxy-encrypted-hello` or `proxy-handshake-seen` and what was found. In observe mode only what every mode denies, and the guarded list, are named; the
+rest of its refusals say `observe`. In observe mode a connection to a host where anyone with an
+account can receive data, such as a paste site or a code host, carries `receiver` with the kind of
+host, and `asbx log` marks it `RECEIVER`.
 
 `asbx log` writes the homes short, as a policy writes them, so that what it prints can be pasted
 into an issue without the account's name: `~` for the home of the run, and, when the run had a
@@ -97,9 +107,36 @@ $ asbx log --kind net ../out/refusals
   file or network kind.
 - `--verdict allow` or `--verdict deny` keeps one verdict.
 - `--proc NAME` keeps one program, by its exact name.
+- `--watched` keeps the changes to files that other programs act on later (below).
 - `--follow` prints entries as they come, until the run ends. Start it in another terminal while a run
   goes.
 - `--hosts` sums up the network instead of listing entries.
+
+### Files that other programs act on later
+
+Some files in the workspace are acted on later by a program outside the sandbox: `make` reads a
+`Makefile`, CI runs a workflow, and the next agent session reads `AGENTS.md` or `CLAUDE.md`. The
+built-in default lets the run change them and lists them in `filesystem.watch_write`; see [the
+reference](policy-reference.md#filesystemguard_write-filesystemwatch_write) for the list. An allowed
+change to one is logged at every level, even at `denied`, marked `WATCHED`, and the run ends with a
+line that names them:
+
+```
+asbx: the run changed 2 files that other programs act on later: Makefile, sub/AGENTS.md; asbx log --watched ../out/run lists them
+$ asbx log --watched ../out/run
+...
+09:15:08.252  allow  fs.write     /private/tmp/demo/Makefile  sh[98700]  (file-write-create)  by rule: "filesystem.write ${workspace}/**" at preset:default:12:7  WATCHED: other programs act on this file later
+09:15:08.253  allow  fs.write     /private/tmp/demo/sub/AGENTS.md  sh[98700]  (file-write-create)  by rule: "filesystem.write ${workspace}/**" at preset:default:12:7  WATCHED: other programs act on this file later
+asbx: ended ... with exit code 0; 2 entries, 0 of them denied; 2 changes of files that other programs act on later (--watched lists them)
+```
+
+Read those files before you run `make`, push, or start the agent again. Both the line and `asbx log`
+take the names from the kernel's reports, never by opening a file of the workspace, and quote a name
+as the entries do. The line names up to ten files; `asbx log --watched` lists them all. When the
+kernel lost reports during the run, the line says so: the count is then a floor, and the list may
+lack some. Nothing is watched inside `.git` or `node_modules`, and observe marks nothing, since its
+policy is empty. The agent preset of Claude Code watches its memory files and output styles in the
+home, which later sessions load as instructions.
 
 ## The network in the log
 
@@ -139,7 +176,8 @@ What this shows:
 
 - An `https` connection is a tunnel. The log has a `net.connect` line when it is decided and a
   `net.close` line with the bytes when it ends. The status 200 is the proxy's answer to the tunnel
-  request, not the page's. The URL is not there: the proxy does not look inside TLS.
+  request, not the page's. The URL is not there: the proxy reads only the first message of TLS,
+  for the name of the site, which must be the host of the tunnel.
 - A plain `http` request is one `net.http` line with the method, the URL, the page's status, and the
   bytes. The query is dropped and only its length kept (`query of 9 bytes`), so `token=abc` is not in
   the log. The path is kept as sent: a token in the path is in the log.

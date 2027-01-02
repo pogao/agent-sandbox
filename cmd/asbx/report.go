@@ -43,6 +43,8 @@ func classify(p *policy.Policy, t *event.Trace, search generate.Search, e event.
 		return platform, ""
 	case e.RawOp == event.OpProxyPaid:
 		return onFloor, "a paid model provider"
+	case e.RawOp == event.OpProxyHandshake:
+		return onFloor, "the handshake check refused the tunnel; its line above, \"asbx: the handshake check refused\", says why"
 	case t.Anonymous && e.Kind == event.FSRead && seatbelt.Telltale(e.Target):
 		return hidden, ""
 	case d.Allow:
@@ -53,6 +55,8 @@ func classify(p *policy.Policy, t *event.Trace, search generate.Search, e event.
 		return guarded, strings.TrimPrefix(d.Rule, "guarded ")
 	case d.Reason == policy.NotNeeded:
 		return notNeeded, ""
+	case d.Reason == policy.ByDeny && strings.HasPrefix(d.Rule, "filesystem.guard_write "):
+		return ruled, "by " + d.Rule + " at " + d.Origin.String() + "; a write rule that names this file exactly, in an --overlay, opens it"
 	case d.Reason == policy.ByDeny:
 		return ruled, "by " + d.Rule + " at " + d.Origin.String()
 	case search.Only(e):
@@ -157,7 +161,7 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 		if len(found[searched]) > 0 {
 			but = "apart from the search, "
 		}
-		say("%snothing is left to decide. If the work did not get done, record the command once with asbx observe.", but)
+		say("%snothing is left to decide. If the work did not get done, record the command once with asbx observe, on content you trust.", but)
 	default:
 		why := "nothing here explains why the command failed"
 		if len(found[ruled])+len(found[onFloor])+len(found[unexpected])+len(found[hidden])+len(found[searched])+len(found[notNeeded]) > 0 {
@@ -165,7 +169,7 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 		}
 		// access(2) is refused without a report.
 		say("%s. A program that checks a file before it opens it leaves no trace of the refusal.", why)
-		say("record the command once with asbx observe, and give that trace to asbx policy suggest --policy %s", file)
+		say("record the command once with asbx observe, on content you trust, and give that trace to asbx policy suggest --policy %s", file)
 	}
 	return b.String()
 }

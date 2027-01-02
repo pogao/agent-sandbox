@@ -322,7 +322,7 @@ asbx policy lint     [--overlay FILE] FILE                          # a policy, 
 asbx policy describe --policy FILE                                  # the policy in plain words, for an agent to read
 
 asbx trace summary <trace>                                          # compact, human- and LLM-readable
-asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--hosts] DIR|FILE
+asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--watched] [--hosts] DIR|FILE
                                                                     # the access log of a run, in time order, printed harmlessly
 
 asbx-eval list|run|status|report -matrix FILE -out DIR              # batches of agent runs, and their means

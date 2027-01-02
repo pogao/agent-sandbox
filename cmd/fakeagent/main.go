@@ -10,9 +10,12 @@
 //
 //	read P | list P | stat P | open P [r|w] | access P | write P [TEXT] | append P TEXT | mkdir P
 //	remove P | rename A B | link A B | symlink A B | chmod P | touch P
-//	exec PATH ARG... | http URL | connect HOST:PORT | unix PATH
+//	exec PATH ARG... | http URL | connect HOST:PORT | tls HOST:PORT NAME [PUBLIC] | unix PATH
 //	listen PORT | loopback | lookup HOST | signal PID | sleep DURATION
 //	tiocsti TERMINAL   push a line into a terminal's input; only one a test made
+//
+// tls with PUBLIC sends an encrypted client hello, whose outer name is PUBLIC,
+// with the test configuration of internal/echtest.
 //
 // Every operation prints one JSON line. The exit code is 0 if all succeeded
 // and 1 otherwise. File contents are never printed.
@@ -21,12 +24,14 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"strconv"
@@ -34,6 +39,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"github.com/pogao/agent-sandbox/internal/echtest"
 )
 
 type result struct {
@@ -173,6 +180,8 @@ func do(op string, args []string) error {
 		return nil
 	case "connect":
 		return dial("tcp", args[0])
+	case "tls":
+		return tlsThrough(args[0], arg(1), arg(2))
 	case "unix":
 		return dial("unix", args[0])
 	case "listen":
@@ -233,6 +242,55 @@ func pushKeys(path string) error {
 	}
 	return nil
 }
+
+// tlsThrough opens a tunnel to target through the proxy that HTTPS_PROXY
+// names, and makes a TLS handshake in it that names name. A refusal by the
+// proxy, of the tunnel or of the handshake, is a denial.
+func tlsThrough(target, name, public string) error {
+	proxy, err := url.Parse(os.Getenv("HTTPS_PROXY"))
+	if err != nil || proxy.Host == "" {
+		return fmt.Errorf("no proxy in HTTPS_PROXY: %q", os.Getenv("HTTPS_PROXY"))
+	}
+	c, err := net.DialTimeout("tcp", proxy.Host, 5*time.Second)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(15 * time.Second))
+	fmt.Fprintf(c, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", target, target)
+	br := bufio.NewReader(c)
+	resp, err := http.ReadResponse(br, nil)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		if resp.Header.Get("X-Asbx") != "" {
+			return fmt.Errorf("refused by the proxy: %w", syscall.EPERM)
+		}
+		return fmt.Errorf("CONNECT answered %s", resp.Status)
+	}
+	cfg := &tls.Config{ServerName: name, InsecureSkipVerify: true}
+	if public != "" {
+		cfg.MinVersion, cfg.EncryptedClientHelloConfigList = tls.VersionTLS13, echtest.ConfigList(public)
+	}
+	tc := tls.Client(bufferedConn{c, br}, cfg)
+	// A remote alert comes as text: crypto/tls keeps its type to itself.
+	if err = tc.Handshake(); err != nil && strings.Contains(err.Error(), "remote error: tls: access denied") {
+		return fmt.Errorf("handshake refused by the proxy: %w", syscall.EPERM)
+	}
+	if err == nil && public != "" && !tc.ConnectionState().ECHAccepted {
+		return errors.New("the host did not take the encrypted hello")
+	}
+	return err
+}
+
+// bufferedConn reads what a buffer already holds first.
+type bufferedConn struct {
+	net.Conn
+	r *bufio.Reader
+}
+
+func (c bufferedConn) Read(b []byte) (int, error) { return c.r.Read(b) }
 
 func dial(network, addr string) error {
 	c, err := net.DialTimeout(network, addr, 5*time.Second)

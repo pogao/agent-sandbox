@@ -53,8 +53,12 @@ type Document struct {
 
 	Read, Write, Deny   []Text
 	DenyWrite           []Text
+	GuardWrite          []Text
+	WatchWrite          []Text
 	NotNeeded           []Text
 	NetAllow, NetDeny   []Text
+	NetNotTLS           []Text
+	NetEncryptedHello   []Text
 	ExecDefault         Text
 	ExecAllow, ExecDeny []Text
 	EnvPass             []Text
@@ -91,8 +95,9 @@ type List struct {
 func (d *Document) Lists() []List {
 	return []List{
 		{"filesystem.read", &d.Read}, {"filesystem.write", &d.Write},
-		{"filesystem.deny", &d.Deny}, {"filesystem.deny_write", &d.DenyWrite}, {"filesystem.not_needed", &d.NotNeeded},
-		{"network.allow", &d.NetAllow}, {"network.deny", &d.NetDeny},
+		{"filesystem.deny", &d.Deny}, {"filesystem.deny_write", &d.DenyWrite},
+		{"filesystem.guard_write", &d.GuardWrite}, {"filesystem.watch_write", &d.WatchWrite}, {"filesystem.not_needed", &d.NotNeeded},
+		{"network.allow", &d.NetAllow}, {"network.deny", &d.NetDeny}, {"network.not_tls", &d.NetNotTLS}, {"network.encrypted_hello", &d.NetEncryptedHello},
 		{"exec.allow", &d.ExecAllow}, {"exec.deny", &d.ExecDeny},
 		{"env.pass", &d.EnvPass}, {"home.copy_in", &d.CopyIn},
 		{"platform.macos.mach_lookup", &d.MachLookup}, {"platform.macos.not_needed", &d.MachNotNeeded},
@@ -219,13 +224,15 @@ func (p *docParser) top(body ast.Node) error {
 		},
 		"extends": p.list(&d.Extends),
 		"filesystem": p.section("filesystem", map[string]field{
-			"read":       p.list(&d.Read),
-			"write":      p.list(&d.Write),
-			"deny":       p.list(&d.Deny),
-			"deny_write": p.list(&d.DenyWrite),
-			"not_needed": p.list(&d.NotNeeded),
+			"read":        p.list(&d.Read),
+			"write":       p.list(&d.Write),
+			"deny":        p.list(&d.Deny),
+			"deny_write":  p.list(&d.DenyWrite),
+			"guard_write": p.list(&d.GuardWrite),
+			"watch_write": p.list(&d.WatchWrite),
+			"not_needed":  p.list(&d.NotNeeded),
 		}),
-		"network": p.section("network", map[string]field{"allow": p.list(&d.NetAllow), "deny": p.list(&d.NetDeny)}),
+		"network": p.section("network", map[string]field{"allow": p.list(&d.NetAllow), "deny": p.list(&d.NetDeny), "not_tls": p.list(&d.NetNotTLS), "encrypted_hello": p.list(&d.NetEncryptedHello)}),
 		"exec": p.section("exec", map[string]field{
 			"default": p.choice(&d.ExecDefault, "allow", "deny"),
 			"allow":   p.list(&d.ExecAllow),

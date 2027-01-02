@@ -171,7 +171,8 @@ func TestLogTunnel(t *testing.T) {
 		c.Close()
 	}()
 	var got entries
-	p, _ := start(t, ln.Addr().String(), Config{Log: got.add, Allow: func(target string) bool { return target != "no.example:443" }}, nil)
+	// The bytes are not TLS, which port 443 of a listed host may carry.
+	p, _ := start(t, ln.Addr().String(), Config{Log: got.add, Allow: func(target string) bool { return target != "no.example:443" }, NotTLS: anyHost}, nil)
 	c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", p.Port()))
 	if err != nil {
 		t.Fatal(err)
@@ -278,7 +279,7 @@ func TestCloseLogsOpenConnections(t *testing.T) {
 	defer webHost.Close()
 
 	var got entries
-	cfg := Config{Log: got.add}
+	cfg := Config{Log: got.add, NotTLS: anyHost}
 	cfg.resolve = func(context.Context, string) ([]netip.Addr, error) {
 		return []netip.Addr{netip.MustParseAddr("203.0.113.1")}, nil
 	}

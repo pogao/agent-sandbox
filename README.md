@@ -33,8 +33,10 @@ scripted stand-in for a model.
 - **Nothing in the workspace decides the policy.** `asbx run` uses only the files named on its
   command line, and a run cannot change its own policy files, its trace and log, or `asbx`.
 - **The network by host name.** Every connection to another machine goes through a proxy that
-  `asbx` starts, which allows only the hosts the policy lists. Names that lead to this machine or
-  the local network are refused unless the policy lists the address.
+  `asbx` starts, which allows only the hosts the policy lists, and requires the TLS handshake of a
+  tunnel to name its host, so an allowed host's address does not lead to another site served
+  there. Names that lead to this machine or the local network are refused unless the policy lists
+  the address.
 - **Other processes.** Starting or scripting apps and submitting launchd jobs fail, and the
   terminals of other windows open at the start are denied.
 
@@ -95,7 +97,7 @@ code.
 $ asbx run --out runs/cat -- cat notes.txt
 asbx: no --policy, so the built-in default with no preset for the agent: a throwaway home, and writes only in the workspace. /private/tmp/asbx-demo/runs/cat/default-policy.yaml holds it
 hello from the workspace
-asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe.
+asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe, on content you trust.
 asbx: 0 entries in the access log, 0 of them denied: /private/tmp/asbx-demo/runs/cat/access.jsonl
 ```
 
@@ -217,10 +219,13 @@ one run and is never written back. Every key is in [docs/policy-reference.md](do
 
 ### Record, draft, run
 
-`asbx observe` runs a command with almost everything allowed and records what it did. It still
-denies the sensitive list, writes outside the workspace and the run's temporary directory, and
-personal folders such as `~/Documents`, but the rest of the disk is readable, so record a task you
-trust. `asbx policy generate` turns the recording into a draft built on the presets that fit.
+`asbx observe` runs a command with almost everything allowed and records what it did. It is not a
+boundary, and says so. It still denies the sensitive list, the guarded list's credentials and
+personal folders such as `~/Documents`, writes outside the workspace and the run's temporary
+directory, and variables that look like secrets, but the rest of the disk is readable and every
+public host reachable, so record a task you trust on code you wrote. For an agent that reads what
+others wrote, start with `asbx run` and the built-in default instead, and `asbx policy suggest`.
+`asbx policy generate` turns the recording into a draft built on the presets that fit.
 
 ```console
 $ git init -q
@@ -243,7 +248,7 @@ filesystem:
 ...
 $ asbx run --policy draft/policy.yaml --out runs/git -- git status --short
 ...
-asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe.
+asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe, on content you trust.
 ```
 
 Here `git` is Homebrew's; with Apple's `/usr/bin/git` the draft picks `toolchain/apple` instead.
@@ -257,7 +262,11 @@ command names (`agent/claude` or `agent/opencode`), and `toolchain/homebrew` if 
 under `/opt/homebrew`. The agent presets come from recorded runs of Claude Code 2.1 and opencode
 2.6, and leave out the model provider's host: add it in a policy or an overlay (for opencode's free
 hosted models, `opencode.ai`). Under the default an agent cannot sign in yet, because its login
-stays in your real home. Other agents run too, without a preset of their own.
+stays in your real home. A policy with the real home lets the run read the agent's login and every
+past transcript: `asbx policy lint` warns (`real-home-agent`), and `policy generate` writes the
+warning at the top of a draft for an agent. In the real home the presets refuse what later sessions
+of the agent load as instructions or run, and Claude Code's memory files and output styles are
+watched. Other agents run too, without a preset of their own.
 
 ### The access log
 

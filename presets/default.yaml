@@ -21,3 +21,59 @@ filesystem:
     - ${workspace}/.gemini/**
     - ${workspace}/.cursor/**
     - ${workspace}/.vscode/mcp.json
+  # Other programs act on these without a command of the project: an editor
+  # when it opens the folder, direnv when a shell enters it, a hook manager on
+  # a commit, a dev container when it starts. A write rule that names one file
+  # exactly, as in an --overlay, opens that file and nothing else.
+  guard_write:
+    - ${workspace}/**/.vscode/**
+    - ${workspace}/**/.idea/**
+    - ${workspace}/**/*.code-workspace
+    - ${workspace}/**/.envrc
+    - ${workspace}/**/.husky/**
+    - ${workspace}/**/.pre-commit-config.yaml
+    - ${workspace}/**/.devcontainer/**
+    - ${workspace}/**/.devcontainer.json
+  # These take effect when you run the project's own commands or push, or an
+  # agent reads them as instructions. They stay writable, and every change is
+  # logged at every level and listed when the run ends. Nothing is watched in
+  # .git or node_modules.
+  watch_write:
+    # GNU make reads GNUmakefile before Makefile. The case of a name never
+    # counts, so makefile is watched too.
+    - ${workspace}/**/Makefile
+    - ${workspace}/**/GNUmakefile
+    - ${workspace}/**/package.json
+    - ${workspace}/**/.npmrc
+    # These win over .npmrc: yarn 1 reads .yarnrc, which can also name a
+    # program to run in its place; pnpm reads pnpm-workspace.yaml, and bun
+    # bunfig.toml.
+    - ${workspace}/**/.yarnrc
+    - ${workspace}/**/.yarnrc.yml
+    - ${workspace}/**/pnpm-workspace.yaml
+    - ${workspace}/**/bunfig.toml
+    - ${workspace}/**/.cargo/config.toml
+    - ${workspace}/**/.cargo/config
+    - ${workspace}/**/.bazelrc
+    - ${workspace}/**/.tool-versions
+    # mise reads mise.toml too, and its local and environment files win over
+    # both.
+    - ${workspace}/**/.mise.toml
+    - ${workspace}/**/mise.toml
+    - ${workspace}/**/.mise.*.toml
+    - ${workspace}/**/mise.*.toml
+    - ${workspace}/**/.gitmodules
+    - ${workspace}/**/.gitattributes
+    - ${workspace}/**/.github/workflows/**
+    - ${workspace}/**/.gitlab-ci.yml
+    - ${workspace}/**/CLAUDE.md
+    - ${workspace}/**/CLAUDE.local.md
+    - ${workspace}/**/AGENTS.md
+    # Codex reads it in place of the AGENTS.md beside it.
+    - ${workspace}/**/AGENTS.override.md
+    - ${workspace}/**/GEMINI.md
+    - ${workspace}/**/.cursorrules
+    - ${workspace}/**/.github/copilot-instructions.md
+    # A repository begins with HEAD: git takes a directory that holds one for
+    # a bare repository, and may run what its config names.
+    - ${workspace}/**/HEAD
