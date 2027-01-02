@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -39,7 +40,7 @@ func (seatbelt) Available() error {
 func (s seatbelt) Run(ctx context.Context, spec backend.Spec) (*backend.Result, error) {
 	id := make([]byte, 8)
 	rand.Read(id)
-	opts := Options{Tag: "asbx-" + hex.EncodeToString(id), PlumbingPorts: spec.PlumbingPorts, BusyPorts: spec.BusyPorts, ReportAllows: spec.ReportAllows, Anonymous: spec.Anonymous}
+	opts := Options{Tag: "asbx-" + hex.EncodeToString(id), PlumbingPorts: spec.PlumbingPorts, BusyPorts: spec.BusyPorts, ReportAllows: spec.ReportAllows, ReportActions: spec.ReportActions, Anonymous: spec.Anonymous}
 
 	text := ""
 	if spec.Mode == backend.Observe {
@@ -60,7 +61,10 @@ func (s seatbelt) Run(ctx context.Context, spec backend.Spec) (*backend.Result, 
 		return nil, err
 	}
 
-	log, err := startCollector(opts.Tag)
+	// A cut report can be told only under the places the run can write to,
+	// where it can make paths that long.
+	roots := append(slices.Clone(spec.AllowWrite), spec.Policy.Dirs.Workspace, spec.Policy.Dirs.Tmp, spec.Policy.Dirs.State())
+	log, err := startCollector(opts.Tag, roots, spec.Report, spec.Signals)
 	if err != nil {
 		return nil, cmp.Or(s.Available(), err)
 	}
@@ -72,7 +76,7 @@ func (s seatbelt) Run(ctx context.Context, spec backend.Spec) (*backend.Result, 
 	res.End = time.Now()
 	res.ExitCode = code
 	got := log.finish()
-	res.Records, res.Heartbeats, res.HeartbeatsLost, res.Incomplete = got.records, got.beats, got.beatsLost, got.incomplete
+	res.Records, res.Heartbeats, res.HeartbeatsLost, res.Incomplete, res.Foreign = got.records, got.beats, got.beatsLost, got.incomplete, got.foreign
 	return res, runErr
 }
 
@@ -89,9 +93,18 @@ func launch(ctx context.Context, spec backend.Spec, profile string) (int, error)
 	if !interactive {
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	}
-	signals := make(chan os.Signal, 8)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
-	defer signal.Stop(signals)
+	signals := spec.Signals
+	if signals == nil {
+		own := make(chan os.Signal, 8)
+		signal.Notify(own, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
+		defer signal.Stop(own)
+		signals = own
+	}
+	select {
+	case sig := <-signals:
+		return 0, fmt.Errorf("interrupted by %v before the command started", sig)
+	default:
+	}
 	if err := cmd.Start(); err != nil {
 		return 0, err
 	}

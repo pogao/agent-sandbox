@@ -15,8 +15,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/pogao/agent-sandbox/internal/accesslog"
 	"github.com/pogao/agent-sandbox/internal/event"
 )
 
@@ -27,11 +29,19 @@ type Config struct {
 	// AllowLiteral reports whether a target may resolve to a private address:
 	// true only when the policy lists the address itself.
 	AllowLiteral func(target string) bool
+	// Log, if set, receives an entry for every request with its decision, and
+	// then what came of what was let through. It must not block.
+	Log func(accesslog.Entry)
 
-	// resolve and dial are replaced in tests.
-	resolve func(ctx context.Context, host string) ([]netip.Addr, error)
-	dial    func(ctx context.Context, network, addr string) (net.Conn, error)
+	// resolve, dial, and closeWait are replaced in tests.
+	resolve   func(ctx context.Context, host string) ([]netip.Addr, error)
+	dial      func(ctx context.Context, network, addr string) (net.Conn, error)
+	closeWait time.Duration
 }
+
+// closeWait is how long Close waits for the requests it ended to finish, so
+// that each logs what went through it.
+const closeWait = 2 * time.Second
 
 // Proxy listens on loopback until closed.
 type Proxy struct {
@@ -44,6 +54,12 @@ type Proxy struct {
 	records []event.Record
 	paid    []string
 	tunnels map[net.Conn]struct{}
+	conns   atomic.Int64 // requests received, to number them in the log
+	// handlers counts the requests being handled. Once closing is set, none
+	// is added.
+	handlers sync.WaitGroup
+	running  int
+	closing  bool
 }
 
 // Start listens on a random loopback port.
@@ -55,6 +71,9 @@ func Start(cfg Config) (*Proxy, error) {
 	}
 	if cfg.dial == nil {
 		cfg.dial = (&net.Dialer{Timeout: 20 * time.Second}).DialContext
+	}
+	if cfg.closeWait == 0 {
+		cfg.closeWait = closeWait
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -69,15 +88,53 @@ func Start(cfg Config) (*Proxy, error) {
 // Port is the loopback port clients connect to.
 func (p *Proxy) Port() int { return p.ln.Addr().(*net.TCPAddr).Port }
 
-// Close stops the proxy and every open tunnel.
+// Close stops the proxy and every open tunnel and request, and waits a while
+// for their handlers to log what went through them.
 func (p *Proxy) Close() error {
 	err := p.server.Close()
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.closing = true
 	for c := range p.tunnels {
 		c.Close()
 	}
+	p.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		p.handlers.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(p.cfg.closeWait):
+	}
 	return err
+}
+
+// Running counts the requests still being handled. After Close, their last
+// line comes too late for the log.
+func (p *Proxy) Running() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.running
+}
+
+// begin counts a request being handled, unless the proxy is closing.
+func (p *Proxy) begin() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closing {
+		return false
+	}
+	p.handlers.Add(1)
+	p.running++
+	return true
+}
+
+func (p *Proxy) end() {
+	p.mu.Lock()
+	p.running--
+	p.mu.Unlock()
+	p.handlers.Done()
 }
 
 // Records returns the distinct connections seen, in first-seen order.
@@ -111,22 +168,82 @@ func (p *Proxy) record(op, target string, verdict event.Verdict) {
 	}
 }
 
+// log stamps an entry and hands it on.
+func (p *Proxy) log(e accesslog.Entry) {
+	if p.cfg.Log != nil {
+		e.T, e.Src = time.Now(), accesslog.Proxy
+		p.cfg.Log(e)
+	}
+}
+
 func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
+	if !p.begin() {
+		http.Error(w, "asbx proxy: closing", http.StatusServiceUnavailable)
+		return
+	}
+	defer p.end()
+	start := time.Now()
 	target, err := requestTarget(r)
 	if err != nil {
 		http.Error(w, "asbx proxy: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	addr, refusal := p.admit(r.Context(), target)
-	if refusal != nil {
-		refuse(w, refusal)
-		return
-	}
+	conn := p.conns.Add(1)
+	addr, op, verdict, refusal := p.admit(r.Context(), target)
+	p.record(op, target, verdict)
+	since := func() int64 { return time.Since(start).Milliseconds() }
 	if r.Method == http.MethodConnect {
-		p.tunnel(w, r, addr)
+		p.log(accesslog.Entry{Kind: string(event.NetConnect), Target: target, Verdict: verdict, Op: op, Conn: conn})
+		status, sent, received := http.StatusOK, int64(0), int64(0)
+		if refusal != nil {
+			status = refuse(w, refusal)
+		} else {
+			status, sent, received = p.tunnel(w, r, addr)
+		}
+		if verdict == event.Allow {
+			p.log(accesslog.Entry{Kind: accesslog.KindClose, Target: target, Conn: conn, Status: status, Sent: sent, Received: received, MS: since()})
+		}
 		return
 	}
-	p.forward(w, r, addr)
+	e := requestEntry(r, target)
+	e.Verdict, e.Op, e.Conn = verdict, op, conn
+	if refusal != nil {
+		e.Status = refuse(w, refusal)
+	} else {
+		e.Status, e.Sent, e.Received = p.forward(w, r, addr)
+	}
+	e.MS = since()
+	p.log(e)
+}
+
+// requestEntry describes a plain http request without what may hold a
+// secret: the user information and the query of its URL. Only the length of
+// the query is kept. The path is the one sent, with its escapes, so that
+// "/a%2Fb" is not logged as "/a/b". A client does not send a fragment; the
+// server reads one that is sent as part of the path, or of the query when it
+// comes after the "?", so the path is cut at a "#" as well.
+func requestEntry(r *http.Request, target string) accesslog.Entry {
+	return accesslog.Entry{Kind: accesslog.KindHTTP, Target: target, Method: r.Method, URL: "http://" + target + sentPath(r.RequestURI), QueryBytes: len(r.URL.RawQuery)}
+}
+
+// sentPath returns the path of an absolute request target as it was sent.
+// The authority ends at the first "/", "?", or "#"; there is a path only if
+// that is a "/", and it ends at the next "?" or "#". Go's reader takes the
+// query first, so a slash in the query never starts a path.
+func sentPath(uri string) string {
+	_, rest, ok := strings.Cut(uri, "://")
+	if !ok {
+		return ""
+	}
+	i := strings.IndexAny(rest, "/?#")
+	if i < 0 || rest[i] != '/' {
+		return ""
+	}
+	rest = rest[i:]
+	if j := strings.IndexAny(rest, "?#"); j >= 0 {
+		rest = rest[:j]
+	}
+	return rest
 }
 
 // requestTarget returns the canonical "host:port" a request asks for.
@@ -160,7 +277,8 @@ type refusalError struct {
 
 func (e *refusalError) Error() string { return e.msg }
 
-func refuse(w http.ResponseWriter, err error) {
+// refuse answers with the status of the refusal, which it returns.
+func refuse(w http.ResponseWriter, err error) int {
 	status := http.StatusForbidden
 	var re *refusalError
 	if errors.As(err, &re) {
@@ -168,44 +286,41 @@ func refuse(w http.ResponseWriter, err error) {
 	}
 	w.Header().Set("X-Asbx", "refused")
 	http.Error(w, "asbx: "+err.Error(), status)
+	return status
 }
 
 // admit applies the cost guard, the policy, and the private-address check, and
-// returns the vetted address to dial. Dialing that address, not the name,
-// means a second lookup cannot give a different answer.
-func (p *Proxy) admit(ctx context.Context, target string) (string, error) {
+// returns the vetted address to dial, and the operation and verdict to record.
+// Dialing that address, not the name, means a second lookup cannot give a
+// different answer.
+func (p *Proxy) admit(ctx context.Context, target string) (addr, op string, verdict event.Verdict, err error) {
 	host, port, _ := net.SplitHostPort(target)
-	deny := func(format string, args ...any) (string, error) {
-		p.record(event.OpProxyConnect, target, event.Deny)
-		return "", &refusalError{http.StatusForbidden, fmt.Sprintf(format, args...)}
+	refused := func(op string, status int, format string, args ...any) (string, string, event.Verdict, error) {
+		return "", op, event.Deny, &refusalError{status, fmt.Sprintf(format, args...)}
 	}
 	if IsPaidHost(host) {
-		p.record(event.OpProxyPaid, target, event.Deny)
-		return "", &refusalError{http.StatusForbidden, host + " belongs to a paid model provider, and this build never allows those"}
+		return refused(event.OpProxyPaid, http.StatusForbidden, "%s belongs to a paid model provider, and this build never allows those", host)
 	}
 	if p.cfg.Allow != nil && !p.cfg.Allow(target) {
-		return deny("%s is not allowed by the sandbox policy (network.allow)", target)
+		return refused(event.OpProxyConnect, http.StatusForbidden, "%s is not allowed by the sandbox policy (network.allow)", target)
 	}
 	addrs := []netip.Addr{}
 	if a, err := netip.ParseAddr(host); err == nil {
 		addrs = append(addrs, a)
 	} else {
 		if addrs, err = p.cfg.resolve(ctx, host); err != nil || len(addrs) == 0 {
-			p.record(event.OpProxyConnect, target, event.Allow)
-			return "", &refusalError{http.StatusBadGateway, "cannot resolve " + host}
+			return "", event.OpProxyConnect, event.Allow, &refusalError{http.StatusBadGateway, "cannot resolve " + host}
 		}
 	}
 	for _, a := range addrs {
 		if local(a) && (p.cfg.AllowLiteral == nil || !p.cfg.AllowLiteral(target)) {
 			if _, err := netip.ParseAddr(host); err != nil {
-				p.record(event.OpProxyLocal, target, event.Deny)
-				return "", &refusalError{http.StatusForbidden, host + " leads to this machine or the local network"}
+				return refused(event.OpProxyLocal, http.StatusForbidden, "%s leads to this machine or the local network", host)
 			}
-			return deny("%s is an address on this machine or the local network", host)
+			return refused(event.OpProxyConnect, http.StatusForbidden, "%s is an address on this machine or the local network", host)
 		}
 	}
-	p.record(event.OpProxyConnect, target, event.Allow)
-	return net.JoinHostPort(addrs[0].Unmap().String(), port), nil
+	return net.JoinHostPort(addrs[0].Unmap().String(), port), event.OpProxyConnect, event.Allow, nil
 }
 
 // IsLocal reports addresses of this machine and of the networks around it,
@@ -242,43 +357,71 @@ func attached(a netip.Addr, nets []net.Addr) bool {
 	})
 }
 
-func (p *Proxy) tunnel(w http.ResponseWriter, r *http.Request, addr string) {
+// tunnel connects the client to addr and returns the status it answered with
+// and the bytes sent to and received from addr.
+func (p *Proxy) tunnel(w http.ResponseWriter, r *http.Request, addr string) (status int, sent, received int64) {
 	up, err := p.cfg.dial(r.Context(), "tcp", addr)
 	if err != nil {
-		refuse(w, &refusalError{http.StatusBadGateway, "cannot connect: " + err.Error()})
-		return
+		return refuse(w, &refusalError{http.StatusBadGateway, "cannot connect: " + err.Error()}), 0, 0
 	}
 	defer up.Close()
 	client, buf, err := http.NewResponseController(w).Hijack()
 	if err != nil {
-		return
+		return http.StatusInternalServerError, 0, 0
 	}
 	defer client.Close()
-	p.track(client, up)
+	if !p.track(client, up) {
+		return http.StatusOK, 0, 0 // the proxy closed while it dialed
+	}
 	defer p.untrack(client, up)
 	if _, err := io.WriteString(client, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
-		return
+		return http.StatusOK, 0, 0
 	}
 	done := make(chan struct{}, 2)
-	pipe := func(dst net.Conn, src io.Reader) {
-		io.Copy(dst, src)
+	pipe := func(dst net.Conn, src io.Reader, n *int64) {
+		*n, _ = io.Copy(dst, src)
 		if c, ok := dst.(interface{ CloseWrite() error }); ok {
 			c.CloseWrite()
 		}
 		done <- struct{}{}
 	}
-	go pipe(up, buf) // buf holds anything the client sent early
-	go pipe(client, up)
+	go pipe(up, buf, &sent) // buf holds anything the client sent early
+	go pipe(client, up, &received)
 	<-done
 	<-done
+	return http.StatusOK, sent, received
 }
 
-func (p *Proxy) track(conns ...net.Conn) {
+// counted counts the bytes through a connection. It has only the methods of
+// net.Conn, so that no copy goes around them.
+type counted struct {
+	net.Conn
+	sent, received atomic.Int64
+}
+
+func (c *counted) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	c.received.Add(int64(n))
+	return n, err
+}
+
+func (c *counted) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	c.sent.Add(int64(n))
+	return n, err
+}
+
+// track keeps a tunnel's connections for Close, unless it has run.
+func (p *Proxy) track(conns ...net.Conn) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.closing {
+		return false
+	}
 	for _, c := range conns {
 		p.tunnels[c] = struct{}{}
 	}
+	return true
 }
 
 func (p *Proxy) untrack(conns ...net.Conn) {
@@ -292,10 +435,21 @@ func (p *Proxy) untrack(conns ...net.Conn) {
 // hopHeaders are meaningful only between a client and its proxy.
 var hopHeaders = []string{"Connection", "Proxy-Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade"}
 
-func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, addr string) {
+// forward passes a plain http request on to addr and returns the status the
+// client got and the bytes sent to and received from addr.
+func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, addr string) (status int, sent, received int64) {
+	// The transport dials on a goroutine of its own, which can end after
+	// RoundTrip has returned.
+	var up atomic.Pointer[counted]
 	tr := &http.Transport{
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return p.cfg.dial(ctx, network, addr)
+			c, err := p.cfg.dial(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			cc := &counted{Conn: c}
+			up.Store(cc)
+			return cc, nil
 		},
 		DisableKeepAlives: true,
 	}
@@ -307,16 +461,21 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, addr string) {
 	}
 	resp, err := tr.RoundTrip(out)
 	if err != nil {
-		refuse(w, &refusalError{http.StatusBadGateway, "cannot connect: " + err.Error()})
-		return
+		status = refuse(w, &refusalError{http.StatusBadGateway, "cannot connect: " + err.Error()})
+	} else {
+		for _, h := range hopHeaders {
+			resp.Header.Del(h)
+		}
+		for k, v := range resp.Header {
+			w.Header()[k] = v
+		}
+		w.WriteHeader(resp.StatusCode)
+		io.Copy(w, resp.Body)
+		resp.Body.Close()
+		status = resp.StatusCode
 	}
-	defer resp.Body.Close()
-	for _, h := range hopHeaders {
-		resp.Header.Del(h)
+	if cc := up.Load(); cc != nil {
+		sent, received = cc.sent.Load(), cc.received.Load()
 	}
-	for k, v := range resp.Header {
-		w.Header()[k] = v
-	}
-	w.WriteHeader(resp.StatusCode)
-	io.Copy(w, resp.Body)
+	return status, sent, received
 }

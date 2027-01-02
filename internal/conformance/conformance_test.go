@@ -320,6 +320,11 @@ func (w *world) run(asbx, mode string, flags []string, argv ...string) (stdout, 
 }
 
 func TestIntegrationSandboxAgreesWithDecide(t *testing.T) {
+	agreesWithDecide(t, "--report-allows")
+}
+
+// agreesWithDecide runs the table with the given flags for the log.
+func agreesWithDecide(t *testing.T, logFlags ...string) {
 	asbx, fake := binaries(t)
 	for _, g := range loadTable(t) {
 		t.Run(g.Name, func(t *testing.T) {
@@ -336,7 +341,7 @@ func TestIntegrationSandboxAgreesWithDecide(t *testing.T) {
 				t.Fatal(err)
 			}
 			pf := w.policyFile(g)
-			out, errOut, tr := w.run(asbx, "run", []string{"--policy", pf, "--report-allows"}, fake, file)
+			out, errOut, tr := w.run(asbx, "run", append([]string{"--policy", pf}, logFlags...), fake, file)
 			dec := json.NewDecoder(strings.NewReader(out))
 			for _, c := range g.Ops {
 				var r opResult
@@ -363,6 +368,7 @@ func TestIntegrationSandboxAgreesWithDecide(t *testing.T) {
 					t.Errorf("trace: %s %s (%s) was %s, but Decide says allow=%v by %s %s", e.Kind, e.Target, e.RawOp, e.Verdict, d.Allow, d.Reason, d.Rule)
 				}
 			}
+			logAgreesWithTrace(t, w, tr)
 		})
 	}
 }

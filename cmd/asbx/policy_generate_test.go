@@ -56,7 +56,7 @@ func TestIntegrationGenerateCoversItsTrace(t *testing.T) {
 	}
 
 	run(&ignored, bin+"/asbx", "observe", "--workspace", ws, "--out", root+"/run", "--", ws+"/fakeagent", ws+"/script.txt")
-	traces, err := filepath.Glob(root + "/run/*.jsonl")
+	traces, err := filepath.Glob(root + "/run/trace*.jsonl")
 	if err != nil || len(traces) != 1 {
 		t.Fatalf("traces: %q, %v", traces, err)
 	}

@@ -804,7 +804,7 @@ func TestIntegrationGoStores(t *testing.T) {
 	var compiled []string
 	for range 2 {
 		out, errOut, tr := w.run(asbx, "run", []string{"--policy", pf}, "/bin/sh", "-c", build)
-		if !strings.HasSuffix(strings.TrimSpace(errOut), "with asbx observe.") || !strings.Contains(errOut, "nothing is left to decide") {
+		if !strings.HasSuffix(strings.TrimSpace(withoutLogLine(errOut)), "with asbx observe.") || !strings.Contains(errOut, "nothing is left to decide") {
 			t.Errorf("the preset leaves something undecided:\n%s", errOut)
 		}
 		if _, asked := find(tr, event.Platform, "mach-lookup com.apple.trustd.agent"); asked {

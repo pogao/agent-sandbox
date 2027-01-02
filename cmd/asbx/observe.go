@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/pogao/agent-sandbox/internal/accesslog"
 	"github.com/pogao/agent-sandbox/internal/backend"
 	"github.com/pogao/agent-sandbox/internal/event"
 	"github.com/pogao/agent-sandbox/internal/netproxy"
@@ -31,10 +32,11 @@ func observe(args []string) error {
 	if err != nil {
 		return err
 	}
-	t, err := s.execute(backend.Observe, p, parentEnv(), netproxy.Config{}, private(s.dirs), true, "")
+	t, err := s.execute(backend.Observe, p, parentEnv(), netproxy.Config{}, private(s.dirs), accesslog.All, "")
 	if err != nil {
 		return err
 	}
+	defer fmt.Fprint(os.Stderr, s.logLine)
 	events, denied := t.Events(), 0
 	for _, e := range events {
 		if e.Verdict == event.Deny {

@@ -20,6 +20,10 @@ type Options struct {
 	BusyPorts []int
 	// ReportAllows logs allowed operations too.
 	ReportAllows bool
+	// ReportActions logs the allowed operations that change something, start
+	// a program, or listen or connect on this machine: not reads, metadata,
+	// or system services. ReportAllows includes it.
+	ReportActions bool
 	// Anonymous hides the name of the account and what is installed.
 	Anonymous bool
 }
@@ -53,6 +57,8 @@ type profile struct {
 	anonymous bool
 	message   string // " (with message ...)" on the blanket denies
 	report    string // the same plus "(with report)" on allows, when asked for
+	// actions puts report only on the allows of actions; see Options.
+	actions bool
 	// rule is the message on every deny that makes an exception to an allow.
 	// It must differ from message: when a port deny has the same action as the
 	// blanket deny under it, the profile compiler merges the two for about
@@ -63,9 +69,10 @@ type profile struct {
 func newProfile(o Options) *profile {
 	p := &profile{message: " (with message " + quote(o.Tag) + ")", rule: " (with message " + quote(o.Tag+"-rule") + ")"}
 	p.anonymous = o.Anonymous
-	if o.ReportAllows {
+	if o.ReportAllows || o.ReportActions {
 		p.report = " (with report)" + p.message
 	}
+	p.actions = o.ReportActions && !o.ReportAllows
 	p.WriteString("(version 1)\n")
 	return p
 }
@@ -73,7 +80,43 @@ func newProfile(o Options) *profile {
 func (p *profile) section(title string) { p.WriteString("\n; " + title + "\n") }
 
 func (p *profile) allow(ops, filter string) {
-	fmt.Fprintf(p, "(allow %s %s%s)\n", ops, filter, p.report)
+	if !p.actions {
+		fmt.Fprintf(p, "(allow %s %s%s)\n", ops, filter, p.report)
+		return
+	}
+	// One rule becomes two in the same place. A rule wins over another only
+	// for the operations both name, so the order of rules that name any one
+	// operation stays as it was.
+	var quiet, loud []string
+	for _, op := range strings.Fields(ops) {
+		if action(op) {
+			loud = append(loud, op)
+		} else {
+			quiet = append(quiet, op)
+		}
+	}
+	if len(quiet) > 0 {
+		fmt.Fprintf(p, "(allow %s %s)\n", strings.Join(quiet, " "), filter)
+	}
+	if len(loud) > 0 {
+		fmt.Fprintf(p, "(allow %s %s%s)\n", strings.Join(loud, " "), filter, p.report)
+	}
+}
+
+// action says whether an operation changes, creates, or removes a file, starts
+// a program, or listens or connects on this machine. Every network allow of a
+// profile is for loopback or a Unix socket; other hosts go through the proxy.
+func action(op string) bool {
+	return strings.HasPrefix(op, "file-write") || strings.HasPrefix(op, "process-exec") || strings.HasPrefix(op, "network-")
+}
+
+// baselineReport is the report of the baseline's allows: system services,
+// control calls, and processes of the same run, which are no actions.
+func (p *profile) baselineReport() string {
+	if p.actions {
+		return ""
+	}
+	return p.report
 }
 
 func (p *profile) deny(ops, filter string) {
@@ -88,7 +131,7 @@ func Compile(p *policy.Policy, o Options) string {
 	b.WriteString("(deny default" + b.message + ")\n")
 
 	b.section("baseline")
-	writeBaseline(&b.Builder, b.report, b.rule)
+	writeBaseline(&b.Builder, b.baselineReport(), b.rule)
 
 	b.files(p, func(policy.Rule) bool { return true })
 	if p.HiddenHome != nil {

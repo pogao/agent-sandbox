@@ -29,6 +29,7 @@ var commands = map[string]command{
 	"policy suggest":  {suggestUsage, policySuggest},
 	"policy lint":     {lintUsage, policyLint},
 	"trace summary":   {summaryUsage, traceSummary},
+	"log":             {logUsage, logCommand},
 }
 
 // exitCode is an error that sets the exit status without a message.
