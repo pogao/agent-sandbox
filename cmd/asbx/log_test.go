@@ -103,9 +103,11 @@ func TestLogPrintsCraftedNamesHarmlessly(t *testing.T) {
 		var held string
 		data, _ := json.Marshal(name)
 		json.Unmarshal(data, &held)
-		for _, line := range lines[2+2*i : 4+2*i] {
-			if !strings.Contains(line, accesslog.Show(held)) {
-				t.Errorf("line %q does not show %q as %s", line, name, accesslog.Show(held))
+		// The proxy's line shows the name in its target; its method is cut
+		// to 32 bytes.
+		for j, want := range []string{accesslog.Show(held), accesslog.Show(held + ":80")} {
+			if line := lines[2+2*i+j]; !strings.Contains(line, want) {
+				t.Errorf("line %q does not show %q as %s", line, name, want)
 			}
 		}
 	}
