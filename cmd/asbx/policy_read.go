@@ -229,6 +229,9 @@ func policyShow(args []string) error {
 	for _, v := range p.EnvSet {
 		fmt.Printf("env.set %s=%s\n", v.Name, v.Value)
 	}
+	if len(p.EnvCredentials) > 0 {
+		fmt.Printf("env.credentials %s (from asbx's environment, with --allow-paid-models only)\n", strings.Join(p.EnvCredentials, " "))
+	}
 	if k := p.Packages; k != nil {
 		fmt.Println("\ndependencies only through the package proxy; the public registries under packages are denied on every port")
 		for _, eco := range policy.Ecosystems {

@@ -213,9 +213,13 @@ func (h Header) Text() string {
 	case !strings.EqualFold(h.RealHome, h.Home):
 		home, real = Show(event.Homes{RealHome: h.RealHome}.Path(h.Home)), "${realhome}"
 	}
-	return fmt.Sprintf("asbx: log of an %s run at level %s, started %s\nasbx: workspace %s, home %s (the account's: %s), temp %s, policy %s",
+	text := fmt.Sprintf("asbx: log of an %s run at level %s, started %s\nasbx: workspace %s, home %s (the account's: %s), temp %s, policy %s",
 		Show(h.Mode), Show(h.Level), h.Start.Local().Format(time.DateTime+" -0700"),
 		Show(homes.Path(h.Workspace)), home, real, Show(homes.Path(h.Tmp)), Show(h.PolicyHash))
+	if h.AllowPaidModels {
+		text += "\nasbx: given --allow-paid-models: paid model hosts were open where the policy allows them, and env.credentials passed"
+	}
+	return text
 }
 
 // Text tells how the run ended and what the log may lack, with the homes

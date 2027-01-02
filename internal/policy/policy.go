@@ -118,6 +118,9 @@ type Policy struct {
 
 	EnvPass []string // names; a trailing "*" matches any suffix
 	EnvSet  []EnvVar
+	// EnvCredentials are whole names of provider variables that a run given
+	// --allow-paid-models gets from asbx's own environment.
+	EnvCredentials []string
 
 	ThrowawayHome bool
 	CopyIn        []string // absolute source paths in the real home
@@ -185,6 +188,7 @@ func (rv Resolver) Resolve(d *Document) (*Policy, error) {
 		}
 		p.EnvSet = append(p.EnvSet, EnvVar{s.Name.Value, r.value(s.Value)})
 	}
+	p.EnvCredentials = r.credentials(d)
 	for _, c := range d.CopyIn {
 		p.CopyIn = append(p.CopyIn, r.copyIn(c))
 	}

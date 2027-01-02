@@ -61,6 +61,7 @@ func (s *session) openAccessLog(mode backend.Mode, p *policy.Policy, level, poli
 	w, err := accesslog.Create(filepath.Join(s.out, accesslog.FileName), accesslog.Header{
 		Mode: string(mode), Level: level, Start: time.Now(),
 		Home: s.dirs.Home, RealHome: s.dirs.RealHome, Workspace: s.dirs.Workspace, Tmp: s.dirs.Tmp, PolicyHash: policyHash,
+		AllowPaidModels: s.paidOpen,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("the access log cannot be created, so the run does not start: %w", err)

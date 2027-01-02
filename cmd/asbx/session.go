@@ -36,6 +36,8 @@ type session struct {
 	allowWrite, labels, plumbing list
 	anonymous                    bool
 	withheld                     []string // variables the policy keeps from the command
+	// paidOpen is set by asbx run --allow-paid-models (paid.go).
+	paidOpen bool
 
 	dirs   policy.Dirs
 	argv   []string
@@ -167,14 +169,10 @@ func (s *session) cleanup() {
 	}
 }
 
-// providerVars hold credentials or addresses of model providers. No run ever
-// sees them (PLAN.md §12.1).
-var providerVars = []string{
-	"ANTHROPIC_*", "OPENAI_*", "AZURE_OPENAI_*", "GEMINI_*", "GOOGLE_API_KEY", "GOOGLE_GENERATIVE_AI_*",
-	"GOOGLE_APPLICATION_CREDENTIALS", "VERTEX_*", "AWS_*", "OPENROUTER_*", "GROQ_*", "MISTRAL_*",
-	"XAI_*", "DEEPSEEK_*", "COHERE_*", "TOGETHER_*", "FIREWORKS_*", "PERPLEXITY_*", "CEREBRAS_*",
-	"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_*", "GITHUB_TOKEN", "GH_TOKEN", "COPILOT_*", "OPENCODE_API_KEY",
-}
+// providerVars hold credentials or addresses of model providers. No run sees
+// them, except those that env.credentials names in a run given
+// --allow-paid-models (PLAN.md §12.1).
+var providerVars = policy.ProviderVariables
 
 func matchesName(patterns []string, name string) bool {
 	return slices.ContainsFunc(patterns, func(p string) bool {

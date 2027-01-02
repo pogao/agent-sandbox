@@ -21,7 +21,7 @@ import (
 	"github.com/pogao/agent-sandbox/presets"
 )
 
-const runUsage = "run [--policy FILE] [--overlay FILE]... [--package-proxy URL] [--workspace DIR] [--out DIR] [--log denied|actions|all] [--report-allows] [observe's other flags] -- COMMAND"
+const runUsage = "run [--policy FILE] [--overlay FILE]... [--package-proxy URL] [--allow-paid-models] [--workspace DIR] [--out DIR] [--log denied|actions|all] [--report-allows] [observe's other flags] -- COMMAND"
 
 func run(args []string) error {
 	var s session
@@ -33,6 +33,7 @@ func run(args []string) error {
 	reportAllows := fs.Bool("report-allows", false, "")
 	logFlag := fs.String("log", "", "")
 	packageProxy := fs.String("package-proxy", "", "")
+	fs.BoolVar(&s.paidOpen, "allow-paid-models", false, "")
 	argv, err := parse(fs, runUsage, args)
 	if err != nil {
 		return err
@@ -60,8 +61,9 @@ func run(args []string) error {
 	}
 	defer s.cleanup()
 	builtin := doc == nil
+	chose := ""
 	if builtin {
-		if doc, *file, err = builtinPolicy(argv[0], &s, overlays, *packageProxy); err != nil {
+		if doc, *file, chose, err = builtinPolicy(argv[0], &s, overlays, *packageProxy); err != nil {
 			return err
 		}
 	}
@@ -83,6 +85,10 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	if s.paidOpen {
+		fmt.Fprint(os.Stderr, paidStart(p))
+	}
+	fmt.Fprint(os.Stderr, chose)
 	env := policyEnv(p, parentEnv(), gemrcFile(s.dirs))
 	if home != "" {
 		if err := fillHome(p, s.dirs.Home, s.dirs.RealHome); err != nil {
@@ -105,6 +111,7 @@ func run(args []string) error {
 		fmt.Fprintf(os.Stderr, "asbx: %s\n", n)
 	}
 
+	fmt.Fprint(os.Stderr, credentialEnv(p, env, s.paidOpen, os.LookupEnv))
 	s.withheld = withheld(env)
 
 	allow := func(target string) bool {
@@ -121,7 +128,7 @@ func run(args []string) error {
 	if *packageProxy != "" && !builtin { // the built-in default's file holds it
 		hash = hashFiles(hashed, "--package-proxy "+*packageProxy)
 	}
-	t, err := s.execute(backend.Enforce, p, env, netproxy.Config{Allow: allow, AllowLiteral: literal}, nil, level, hash)
+	t, err := s.execute(backend.Enforce, p, env, netproxy.Config{Allow: allow, AllowLiteral: literal, AllowPaid: s.paidOpen}, nil, level, hash)
 	if err != nil {
 		return err
 	}
@@ -142,12 +149,12 @@ func run(args []string) error {
 
 // builtinPolicy loads the built-in default for a command. It writes what it
 // chose to the output directory, which the run may not change, for the report
-// and as a start for a policy file.
-func builtinPolicy(command string, s *session, overlays []string, packageProxy string) (*policy.Document, string, error) {
+// and as a start for a policy file, and returns the line that says so.
+func builtinPolicy(command string, s *session, overlays []string, packageProxy string) (*policy.Document, string, string, error) {
 	names := presets.Default(command, s.dirs.Workspace)
 	doc, err := policy.Loader{Presets: presets.FS}.LoadBuiltin(names, overlays...)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	file := filepath.Join(s.out, "default-policy.yaml")
 	text := fmt.Sprintf("# The built-in default that asbx run chose for %s. To change it, copy this file\n# and pass it with --policy.\nversion: 0\nextends: [%s]\n",
@@ -156,14 +163,13 @@ func builtinPolicy(command string, s *session, overlays []string, packageProxy s
 		text += fmt.Sprintf("# From --package-proxy.\npackages:\n  proxy: '%s'\n", packageProxy)
 	}
 	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	with := "no preset for the agent"
 	if len(names) > 1 {
 		with = strings.Join(names[1:], " and ")
 	}
-	fmt.Fprintf(os.Stderr, "asbx: no --policy, so the built-in default with %s: a throwaway home, and writes only in the workspace. %s holds it\n", with, file)
-	return doc, file, nil
+	return doc, file, fmt.Sprintf("asbx: no --policy, so the built-in default with %s: a throwaway home, and writes only in the workspace. %s holds it\n", with, file), nil
 }
 
 // gitIdentity gives a throwaway home a git identity of its own, unless

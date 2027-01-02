@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -174,6 +175,53 @@ func TestPaidHostsAreAlwaysRefused(t *testing.T) {
 	for _, h := range []string{"opencode.ai", "storage.googleapis.com", "notopenai.com", "s3.amazonaws.com"} {
 		if IsPaidHost(h) {
 			t.Errorf("%s is treated as a paid provider", h)
+		}
+	}
+}
+
+// With AllowPaid, a paid host is decided by the policy like any other: it
+// passes only where Allow says so. The test's "internet" is a local server.
+func TestAllowPaidLeavesThePolicyToDecide(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "reached "+r.Host) }))
+	defer up.Close()
+	allow := func(target string) bool { return target == "api.anthropic.com:80" }
+	p, _ := start(t, up.Listener.Addr().String(), Config{Allow: allow, AllowPaid: true}, nil)
+	if code, body := raw(t, p, "http://api.anthropic.com/"); code != 200 || !strings.Contains(body, "reached api.anthropic.com") {
+		t.Errorf("allowed paid host: status %d %q, want 200", code, body)
+	}
+	if code, _ := raw(t, p, "http://api.openai.com/"); code != 403 {
+		t.Errorf("paid host the policy does not allow: status %d, want 403", code)
+	}
+	if paid := p.Paid(); len(paid) > 0 {
+		t.Errorf("recorded as refused by the cost guard: %v", paid)
+	}
+	want := []event.Record{
+		{RawOp: event.OpProxyConnect, Arg: "api.anthropic.com:80", Verdict: event.Allow, Proc: "proxy", Count: 1},
+		{RawOp: event.OpProxyConnect, Arg: "api.openai.com:80", Verdict: event.Deny, Proc: "proxy", Count: 1},
+	}
+	if got := p.Records(); !slices.Equal(got, want) {
+		t.Errorf("records = %+v, want %+v", got, want)
+	}
+
+	// The same policy without AllowPaid: the guard refuses before the policy
+	// is asked.
+	q, _ := start(t, up.Listener.Addr().String(), Config{Allow: allow}, nil)
+	if code, _ := raw(t, q, "http://api.anthropic.com/"); code != 403 {
+		t.Errorf("without AllowPaid: status %d, want 403", code)
+	}
+	if paid := q.Paid(); !slices.Equal(paid, []string{"api.anthropic.com:80"}) {
+		t.Errorf("without AllowPaid, refused by the cost guard: %v", paid)
+	}
+}
+
+func TestPaidUnder(t *testing.T) {
+	for domain, want := range map[string]bool{
+		"anthropic.com": true, "com": true, "ai": true, "googleapis.com": true, "amazonaws.com": true,
+		"us-east-1.amazonaws.com": true, "aiplatform.googleapis.com": true, "Anthropic.COM.": true,
+		"example.com": false, "github.com": false, "storage.googleapis.com": false, "org": false, "opencode.ai": false,
+	} {
+		if got := PaidUnder(domain); got != want {
+			t.Errorf("PaidUnder(%q) = %v, want %v", domain, got, want)
 		}
 	}
 }
