@@ -23,7 +23,7 @@ type Ecosystem struct {
 	What string
 }
 
-// Ecosystems are the five that pkgwarden serves (docs/package-proxy-plan.md).
+// Ecosystems are the five that pkgwarden serves (docs/policy-reference.md, packages.proxy).
 // The hosts are the defaults of the clients and nothing else; default deny
 // covers the rest.
 var Ecosystems = []Ecosystem{
@@ -249,7 +249,7 @@ func (k *Packages) closedNote(registry string) string {
 }
 
 // ClientEnv gives the variables that point each ecosystem's clients at its
-// URL (docs/package-proxy-plan.md, "The client settings"). gemrc is the file
+// URL (docs/policy-reference.md, packages.proxy). gemrc is the file
 // that GEMRC names; asbx writes it. Cargo has no variable: it needs a file.
 func (k *Packages) ClientEnv(gemrc string) map[string]string {
 	env := map[string]string{}

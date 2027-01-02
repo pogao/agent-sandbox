@@ -295,6 +295,9 @@ ecosystem, `H` its host.
 | gem | `GEMRC`, naming a file that `asbx` writes afresh into `${tmp}` with `B/` as the only source | Through pkgwarden, in the sandbox |
 | cargo | source replacement in `$CARGO_HOME/config.toml`, with `sparse+B`; no variable exists for it | cargo 1.101, through pkgwarden, in the sandbox, with a throwaway home |
 
+Every check above used a package proxy on loopback. One on another machine, and one reached over
+`https`, have not been tried.
+
 With a throwaway home, `asbx` writes `~/.cargo/config.toml` there, unless `CARGO_HOME` lies
 elsewhere or `home.copy_in` brought that file. With the real home it writes nothing, and the line at
 the start of the run says that cargo is not set up. These lines do it, with the URL of the proxy:
@@ -508,7 +511,9 @@ names one. A deny still beats the rule that names the place, and the sensitive l
 To open one for a single run, name it in an `--overlay`.
 
 These places are needed now and then, so they are not on the sensitive list. But a wide grant should
-not open them without anybody deciding.
+not open them without anybody deciding. Nor does macOS keep a run out of the personal ones: it gives
+its privacy permissions to the terminal app, and what runs there inherits them, so under a terminal
+with Full Disk Access only the sandbox keeps an agent out of Mail or Messages.
 
 **Neither read nor written unless named:**
 
@@ -701,6 +706,8 @@ adds at most a few reports of other programs a minute, which are counted as `for
 | `exec.deny` matches a path, not a program | Low | A copy has another path |
 | A refused `access(2)` leaves no trace | Not a hole, but it hides why a program fails | macOS does not log it. A program that checks a file before it opens it, as git does with its settings, just fails. Record the task once with `asbx observe` and give that trace to `suggest` |
 | A directory that holds several projects, such as `~/repos`, is accepted as a workspace, and a run there may write all of them | Medium | Nothing tells a directory of projects from one project. Run from the project itself |
+| A run can rewrite or delete the history of the workspace's repository: its refs and objects under `.git` can be written, and work that is not committed has no copy at all. Version control, the remedy for damage in the workspace that `../PLAN.md` §1.4 names, can go with it | Medium | A commit writes objects and refs. Not tried yet: copying the workspace with APFS copy-on-write (`cp -c -R`) before the run into a place the run cannot write, or recording the refs and a commit of the working tree and denying deletion in `.git/objects` |
+| Files in the workspace that other programs act on later, without a review, stay writable: editor tasks and settings (`.vscode/tasks.json`, `.idea`), `.envrc`, `.devcontainer`, CI workflows (`.github/workflows`), `.pre-commit-config.yaml`, and the instructions an agent reads in its next session (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`). The built-in default keeps only the settings of agents from being changed | Accepted | A list of such names collides with ordinary work on a repository and then erodes (`research-exceptions.md`, lesson 4); `../PLAN.md` §1.4 accepts what an agent writes in the workspace. Review them with the rest of the change, or close one for a project with `filesystem.deny_write` |
 | A process that starts its own session (`setsid`) keeps running after the run | Low | macOS offers no way to find it again. It stays in the sandbox and has lost the proxy. The same goes for background processes of an interactive run |
 | Data can leave through any host the policy allows | Accepted | See `../PLAN.md` §1.4 |
 | With `packages.proxy`, the run can fetch any package hosted on a code host the policy allows straight from that host, past the proxy and its checks: `GOPROXY=direct` or `GOPRIVATE` for every Go module there, `npm install github:owner/repo`, `pip install git+https://...`, a `git:` source in a Gemfile, or any git or tarball URL. Allowing `github.com` to push opens this for everything hosted on GitHub | Medium | The policy language knows hosts, not what is fetched from them. `policy lint` warns about the common code hosts. Allow one only if the task needs it |

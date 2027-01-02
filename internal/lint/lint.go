@@ -126,7 +126,7 @@ func Lint(p *policy.Policy, doc *policy.Document) []Finding {
 // GOPROXY=direct.
 var codeHosts = []string{"github.com", "codeload.github.com", "raw.githubusercontent.com", "objects.githubusercontent.com", "gitlab.com", "bitbucket.org"}
 
-// packages are the findings about a package proxy (docs/package-proxy-plan.md).
+// packages are the findings about a package proxy (docs/policy-reference.md, packages.proxy).
 // A preset that allows a registry the option closes is the ordinary way to use
 // it, and is not reported.
 func (l linter) packages(doc *policy.Document) []Finding {

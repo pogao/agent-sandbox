@@ -19,7 +19,7 @@ import (
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
 
-// The clients of a package proxy (docs/package-proxy-plan.md). The network
+// The clients of a package proxy (docs/policy-reference.md, packages.proxy). The network
 // rule is the guarantee; this is the convenience. A client left alone asks
 // its public registry and is refused.
 

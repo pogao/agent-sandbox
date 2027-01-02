@@ -28,7 +28,7 @@ func loadReal(t *testing.T, text string, overlays ...string) (*Policy, error) {
 
 const withProxy = "version: 0\nextends: [base, toolchain/go, toolchain/node]\npackages:\n  proxy: http://127.0.0.1:18181\n"
 
-// docs/package-proxy-plan.md, unit 1: every public registry is denied, on
+// Every public registry is denied, on
 // every port, whatever a preset allows, and the option is named as the reason.
 // The proxy's host and port are allowed, and sum.golang.org stays as the
 // preset has it.
@@ -52,7 +52,7 @@ func TestPackageProxyClosesTheRegistries(t *testing.T) {
 		}
 	}
 	if hosts != 3*11 {
-		t.Errorf("%d hosts checked, want the 11 of the plan on 3 ports", hosts)
+		t.Errorf("%d hosts checked, want the 11 denied hosts on 3 ports", hosts)
 	}
 	for _, target := range []string{"127.0.0.1:18181", "localhost:18181", "[::1]:18181"} {
 		if d := Decide(p, event.Event{Kind: event.NetConnect, Target: target, Busy: true}); !d.Allow || d.Rule != "packages.proxy 127.0.0.1:18181" {

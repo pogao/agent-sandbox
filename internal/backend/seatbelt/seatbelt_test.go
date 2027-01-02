@@ -130,7 +130,7 @@ func TestParseReport(t *testing.T) {
 }
 
 // A package proxy on loopback may be connected to, not listened on, whatever
-// else opens its port (docs/package-proxy-plan.md).
+// else opens its port (docs/policy-reference.md, packages.proxy).
 func TestCompilePackageProxy(t *testing.T) {
 	got := compile(t, "version: 0\nextends: [base, toolchain/node]\nnetwork: {allow: ['localhost:4873']}\npackages:\n  proxy: http://127.0.0.1:8080\n  registries: {npm: 'http://localhost:4873/', go: 'https://pkgs.example.com/go'}\n", Options{})
 	for _, want := range []string{
