@@ -60,7 +60,7 @@ func (s seatbelt) Run(ctx context.Context, spec backend.Spec) (*backend.Result, 
 		return nil, err
 	}
 
-	log, err := startCollector(opts.Tag)
+	log, err := startCollector(opts.Tag, spec.Report)
 	if err != nil {
 		return nil, cmp.Or(s.Available(), err)
 	}

@@ -27,7 +27,9 @@ import (
 // and a missing number shows that reports were lost in between. Reports arrive
 // in order: of 583,000 on a busy machine, none was more than 1 ms late.
 type collector struct {
-	tag       string
+	tag string
+	// report receives each report as it arrives, with the kernel's time.
+	report    func(time.Time, event.Record)
 	log       *exec.Cmd
 	heart     *exec.Cmd
 	heartIn   io.Closer
@@ -58,8 +60,8 @@ for (1..6000) { select(undef, undef, undef, 0.005); beat(); }`
 // outlive the command to record its last operations.
 var ownGroup = &syscall.SysProcAttr{Setpgid: true}
 
-func startCollector(tag string) (_ *collector, err error) {
-	c := &collector{tag: tag, closed: make(chan struct{}), firstBeat: make(chan struct{}), beats: map[int]bool{}, sent: make(chan int, 1)}
+func startCollector(tag string, report func(time.Time, event.Record)) (_ *collector, err error) {
+	c := &collector{tag: tag, report: report, closed: make(chan struct{}), firstBeat: make(chan struct{}), beats: map[int]bool{}, sent: make(chan int, 1)}
 	c.log = exec.Command("/usr/bin/log", "stream", "--style", "ndjson", "--predicate",
 		fmt.Sprintf(`processID == 0 AND sender == "Sandbox" AND eventMessage CONTAINS "%s"`, tag))
 	c.log.SysProcAttr = ownGroup
@@ -117,6 +119,7 @@ func (c *collector) line(line []byte) {
 	var m struct {
 		EventMessage string `json:"eventMessage"`
 		EventType    string `json:"eventType"`
+		Timestamp    string `json:"timestamp"`
 	}
 	if !bytes.HasPrefix(line, []byte("{")) || json.Unmarshal(line, &m) != nil {
 		return
@@ -126,11 +129,21 @@ func (c *collector) line(line []byte) {
 	if !ok {
 		r = event.Record{RawOp: "unparsed", Arg: body, Verdict: event.Deny, Count: 1}
 	}
+	if !c.keep(m.EventType, r) {
+		return
+	}
+	if c.report != nil {
+		c.report(reportTime(m.Timestamp), r)
+	}
+}
+
+// keep counts heartbeats and gaps, and adds everything else to the record.
+func (c *collector) keep(eventType string, r event.Record) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if m.EventType == "lossEvent" {
+	if eventType == "lossEvent" {
 		c.lossEvents++
-		return
+		return false
 	}
 	if n, ok := strings.CutPrefix(r.Arg, beatPath+c.tag+"-"); ok {
 		i, _ := strconv.Atoi(n)
@@ -139,9 +152,20 @@ func (c *collector) line(line []byte) {
 		}
 		c.beats[i] = true
 		c.maxBeat = max(c.maxBeat, i)
-		return
+		return false
 	}
 	c.agg.add(r)
+	return true
+}
+
+// reportTime reads the time log stream gives a message, such as
+// "2027-01-01 19:45:45.641979-0500". Without one, the report is from now.
+func reportTime(s string) time.Time {
+	t, err := time.Parse("2006-01-02 15:04:05.999999-0700", s)
+	if err != nil {
+		return time.Now()
+	}
+	return t
 }
 
 // collected is everything one run left in the log.

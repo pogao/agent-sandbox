@@ -1,0 +1,184 @@
+package netproxy
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pogao/agent-sandbox/internal/accesslog"
+	"github.com/pogao/agent-sandbox/internal/event"
+)
+
+// entries collects what a proxy logs.
+type entries struct {
+	mu   sync.Mutex
+	list []accesslog.Entry
+}
+
+func (e *entries) add(x accesslog.Entry) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.list = append(e.list, x)
+}
+
+// wait returns the entries once there are n of them.
+func (e *entries) wait(t *testing.T, n int) []accesslog.Entry {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		e.mu.Lock()
+		got := append([]accesslog.Entry(nil), e.list...)
+		e.mu.Unlock()
+		if len(got) >= n {
+			return got
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d entries, want %d: %+v", len(got), n, got)
+		}
+	}
+}
+
+// send sends a request as it is written and returns the status line.
+func send(t *testing.T, p *Proxy, request string) string {
+	t.Helper()
+	c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", p.Port()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	io.WriteString(c, request)
+	line, _ := bufio.NewReader(c).ReadString('\n')
+	return line
+}
+
+const marker = "SECRET-MARKER-7f3a"
+
+// The query and the user information of a URL often carry a token; neither
+// reaches the log in either of the proxy's paths.
+func TestLogHoldsNoQueryOrUserInformation(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "body") }))
+	defer up.Close()
+	var got entries
+	p, _ := start(t, up.Listener.Addr().String(), Config{Log: got.add, Allow: func(target string) bool { return !strings.HasPrefix(target, "denied.") }}, nil)
+
+	requests := []string{
+		"GET http://user:" + marker + "@site.example/a/b%20c?token=" + marker + "#" + marker + " HTTP/1.1\r\nHost: site.example\r\n\r\n",
+		"GET http://site.example/p#" + marker + "?x=" + marker + " HTTP/1.1\r\nHost: site.example\r\n\r\n",
+		"CONNECT user:" + marker + "@site.example:443 HTTP/1.1\r\nHost: site.example:443\r\n\r\n",
+		"GET http://user:" + marker + "@denied.example/x?token=" + marker + " HTTP/1.1\r\nHost: denied.example\r\n\r\n",
+		"CONNECT user:" + marker + "@denied.example:443 HTTP/1.1\r\nHost: denied.example:443\r\n\r\n",
+	}
+	for _, r := range requests {
+		send(t, p, r)
+	}
+	list := got.wait(t, 6)
+	data, _ := json.Marshal(list)
+	if strings.Contains(string(data), marker) {
+		t.Errorf("the log holds the marker:\n%s", data)
+	}
+	first := list[0]
+	if first.Kind != accesslog.KindHTTP || first.URL != "http://site.example:80/a/b%20c" || first.QueryBytes != len("token="+marker+"#"+marker) || first.Method != "GET" || first.Status != 200 {
+		t.Errorf("first request: %+v", first)
+	}
+	if list[1].URL != "http://site.example:80/p" || list[1].QueryBytes != len("x="+marker) {
+		t.Errorf("a fragment is cut with what follows: %+v", list[1])
+	}
+	for _, e := range list {
+		if strings.Contains(e.Target, "user") {
+			t.Errorf("user information in the target: %+v", e)
+		}
+	}
+}
+
+func TestLogPlainHTTP(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+		io.WriteString(w, strings.Repeat("x", 1000))
+	}))
+	defer up.Close()
+	var got entries
+	_, c := start(t, up.Listener.Addr().String(), Config{Log: got.add, Allow: func(target string) bool { return target != "no.example:80" }}, nil)
+	before := time.Now()
+	get(c, "http://Site.Example/x")
+	get(c, "http://no.example/y")
+	get(c, "http://api.anthropic.com/v1")
+	list := got.wait(t, 3)
+	ok, no, paid := list[0], list[1], list[2]
+	if ok.Src != accesslog.Proxy || ok.Kind != accesslog.KindHTTP || ok.Target != "site.example:80" || ok.Verdict != event.Allow || ok.Op != event.OpProxyConnect ||
+		ok.Status != http.StatusTeapot || ok.Received < 1000 || ok.Sent == 0 || ok.Conn != 1 || ok.T.Before(before) {
+		t.Errorf("allowed: %+v", ok)
+	}
+	if no.Verdict != event.Deny || no.Status != http.StatusForbidden || no.Sent != 0 || no.Received != 0 || no.URL != "http://no.example:80/y" || no.Conn != 2 {
+		t.Errorf("denied: %+v", no)
+	}
+	if paid.Verdict != event.Deny || paid.Op != event.OpProxyPaid {
+		t.Errorf("paid: %+v", paid)
+	}
+	for i := 1; i < len(list); i++ {
+		if list[i].T.Before(list[i-1].T) {
+			t.Errorf("entry %d is older than the one before", i)
+		}
+	}
+}
+
+// A tunnel gets a line for the decision, and one when it closes with what went
+// through it, counted exactly.
+func TestLogTunnel(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		io.ReadFull(c, make([]byte, 5))
+		io.WriteString(c, "world!!")
+		c.Close()
+	}()
+	var got entries
+	p, _ := start(t, ln.Addr().String(), Config{Log: got.add, Allow: func(target string) bool { return target != "no.example:443" }}, nil)
+	c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", p.Port()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(c, "CONNECT site.example:443 HTTP/1.1\r\nHost: site.example:443\r\n\r\n")
+	br := bufio.NewReader(c)
+	if line, _ := br.ReadString('\n'); !strings.Contains(line, "200") {
+		t.Fatalf("CONNECT answered %q", line)
+	}
+	br.ReadString('\n')
+	io.WriteString(c, "hello")
+	rest, _ := io.ReadAll(br)
+	c.Close()
+	if string(rest) != "world!!" {
+		t.Fatalf("through the tunnel: %q", rest)
+	}
+	if line := send(t, p, "CONNECT no.example:443 HTTP/1.1\r\nHost: no.example:443\r\n\r\n"); !strings.Contains(line, "403") {
+		t.Fatalf("refused CONNECT answered %q", line)
+	}
+	list := got.wait(t, 3)
+	open, closed, no := list[0], list[1], list[2]
+	if open.Kind != "net.connect" || open.Target != "site.example:443" || open.Verdict != event.Allow || open.Conn != 1 {
+		t.Errorf("open: %+v", open)
+	}
+	if closed.Kind != accesslog.KindClose || closed.Conn != 1 || closed.Target != "site.example:443" || closed.Sent != 5 || closed.Received != 7 || closed.Status != 200 || closed.Verdict != "" {
+		t.Errorf("close: %+v", closed)
+	}
+	if no.Kind != "net.connect" || no.Verdict != event.Deny || no.Conn != 2 {
+		t.Errorf("refused: %+v", no)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := len(got.wait(t, 3)); n != 3 {
+		t.Errorf("a refused tunnel has %d lines, want its decision only", n-2)
+	}
+}

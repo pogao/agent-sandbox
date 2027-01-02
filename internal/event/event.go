@@ -137,11 +137,7 @@ func KindOf(rawOp string) Kind {
 func (t *Trace) Events() []Event {
 	listened := map[int]bool{}
 	for _, r := range t.Records {
-		if KindOf(r.RawOp) == NetListen && r.Verdict == Allow {
-			if p, ok := remotePort(r.Arg); ok && p != 0 {
-				listened[p] = true
-			}
-		}
+		Listened(r, listened)
 	}
 
 	at := map[Key]int{}
@@ -165,6 +161,21 @@ func (t *Trace) Events() []Event {
 	}
 	return out
 }
+
+// Listened adds the port of an allowed listen to ports.
+func Listened(r Record, ports map[int]bool) {
+	if KindOf(r.RawOp) == NetListen && r.Verdict == Allow {
+		if p, ok := remotePort(r.Arg); ok && p != 0 {
+			ports[p] = true
+		}
+	}
+}
+
+// EventOf derives the event of one record while a run goes, from the ports
+// of the header and those the run has listened on so far. Events sees the
+// whole run instead, so a refused connection to a port that the run listens on
+// later reads as "direct:PORT" here and as "localhost:PORT" there.
+func (t *Trace) EventOf(r Record, listened map[int]bool) Event { return t.derive(r, listened) }
 
 func (t *Trace) derive(r Record, listened map[int]bool) Event {
 	e := Event{
