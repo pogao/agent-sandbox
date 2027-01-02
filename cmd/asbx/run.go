@@ -112,14 +112,15 @@ func run(args []string) error {
 	}
 
 	fmt.Fprint(os.Stderr, credentialEnv(p, env, s.paidOpen, os.LookupEnv))
-	codexNotes, err := setUpCodex(p, env, s.paidOpen)
+	// After fillHome, which may then never copy the sign-in of Codex: it is on
+	// the sensitive list until setUpCodex opens it.
+	codexNotes, codexAfter, err := setUpCodex(p, env, s.paidOpen)
 	if err != nil {
 		return err
 	}
-	for _, n := range codexNotes {
+	for _, n := range append(heldNotes(p), codexNotes...) {
 		fmt.Fprintf(os.Stderr, "asbx: %s\n", n)
 	}
-	codexAfter := codexWatch(p, s.paidOpen)
 	s.withheld = withheld(env)
 
 	allow := func(target string) bool {
@@ -330,6 +331,20 @@ func presetHint(p *policy.Policy, t *event.Trace) string {
 		answers += f.Answers
 	}
 	return fmt.Sprintf("presets answer %d of the %d undecided ones, and what the next run would ask. Under extends, add: %s", answers, undecided, strings.Join(names, ", "))
+}
+
+// heldNotes names the links in ${state} that the policy's rules did not
+// follow. Those on the way to the sign-in that asbx keeps for Codex are named
+// by setUpCodex.
+func heldNotes(p *policy.Policy) []string {
+	var out []string
+	kept := p.Dirs.CodexLogin()
+	for _, l := range p.HeldLinks {
+		if !foldedWithin(l, kept) && !foldedWithin(kept, l) {
+			out = append(out, fmt.Sprintf("%s is a link, which an earlier run may have left in a directory of asbx's own; the rules for what lies below it do not follow it, so the run cannot use it", tilde(p.Dirs, l)))
+		}
+	}
+	return out
 }
 
 // tilde writes a path the way a policy would.

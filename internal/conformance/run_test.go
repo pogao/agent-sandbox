@@ -23,6 +23,8 @@ import (
 	"unsafe"
 
 	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/policy"
+	"github.com/pogao/agent-sandbox/presets"
 )
 
 const ordinary = `version: 0
@@ -1303,4 +1305,164 @@ echo done`, port)
 			return nil
 		})
 	}
+}
+
+// keptCodexLogin makes the directory where asbx keeps the sign-in of Codex,
+// in the account's home, with a made-up sign-in in it, and removes it after
+// the test. The account's home cannot be moved, so the test runs only if asbx
+// has no directory there yet: it leaves the owner's alone.
+func keptCodexLogin(t *testing.T) (kept, login string) {
+	t.Helper()
+	u, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	top := filepath.Join(u.HomeDir, "Library/Application Support/asbx")
+	if _, err := os.Lstat(top); !os.IsNotExist(err) {
+		t.Skip("asbx has a directory in the account's home already; this test leaves it alone")
+	}
+	t.Cleanup(func() { os.RemoveAll(top) }) // removes links, not where they lead
+	kept = filepath.Join(u.HomeDir, policy.CodexLogin)
+	login = `{"auth_mode":"chatgpt","tokens":{"id_token":"made.up.token","access_token":"made.up.token","refresh_token":"made-up","account_id":"made-up-account"}}`
+	if err := os.MkdirAll(kept, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return kept, login
+}
+
+// A run given --allow-paid-models with login/codex may write the sign-in that
+// asbx keeps for Codex. Whatever link it leaves under those names, the next
+// run's rules do not follow it, with or without the flag: that run does not
+// get the sign-in and says why, and the place the link leads to stays as it
+// was. No run here reaches the network: the policy denies the provider's
+// hosts, and the runs are shell commands.
+func TestIntegrationCodexLoginLinksLeftByARun(t *testing.T) {
+	asbx, _ := binaries(t)
+	w := newWorld(t, "")
+	kept, login := keptCodexLogin(t)
+	pf := w.policyFile(group{Policy: "version: 0\nextends: [base, login/codex]\nnetwork: {deny: [chatgpt.com, auth.openai.com]}\n"})
+	target := w.root + "/elsewhere/settings.json"
+	run := func(out, script string, flags ...string) (stdout, stderr string) {
+		t.Helper()
+		args := append([]string{"run", "--policy", pf, "--workspace", w.dirs.Workspace, "--tmp", w.dirs.Tmp, "--out", w.root + "/" + out}, flags...)
+		cmd := exec.Command(asbx, append(args, "--", "/bin/sh", "-c", script, "sh", kept, target)...)
+		// Every credential variable is unset but these, which are made up.
+		cmd.Env = []string{"HOME=" + w.dirs.Home, "PATH=/usr/bin:/bin", "OPENAI_API_KEY=made-up", "CLAUDE_CODE_OAUTH_TOKEN=made-up"}
+		var o, e bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &o, &e
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("%v\n%s%s", err, o.String(), e.String())
+		}
+		return o.String(), e.String()
+	}
+	where := "${realhome}/" + policy.CodexLogin // HOME is not the account's home
+	for _, name := range []string{"auth.json", "auth.json.lock", ".auth-Ab12Cd"} {
+		t.Run(name, func(t *testing.T) {
+			os.RemoveAll(kept)
+			os.MkdirAll(kept, 0o700)
+			os.WriteFile(kept+"/auth.json", []byte(login), 0o600)
+			os.MkdirAll(filepath.Dir(target), 0o755)
+			os.WriteFile(target, []byte("original\n"), 0o644)
+
+			stdout, stderr := run("plant-"+name, `cd "$1" && /bin/rm -f `+name+` && /bin/ln -s "$2" `+name+` && echo planted`, "--allow-paid-models")
+			if !strings.Contains(stdout, "planted") {
+				t.Fatalf("the first run could not leave a link:\n%s%s", stdout, stderr)
+			}
+			warning := "asbx: WARNING: after the run, " + where + "/" + name + " is a link; look at it and remove it, outside the sandbox, before you sign in again: codex login would write the sign-in through it\n"
+			if !strings.Contains(stderr, warning) || strings.Contains(stderr, "codex login\n") {
+				t.Errorf("after the first run:\n%s", stderr)
+			}
+
+			try := `echo changed >"$1/` + name + `" 2>/dev/null && echo "through the link"; echo changed >"$2" 2>/dev/null && echo "straight there"; echo tried`
+			for _, flags := range [][]string{nil, {"--allow-paid-models"}} {
+				stdout, stderr := run("try-"+name+strings.Join(flags, ""), try, flags...)
+				if !strings.Contains(stdout, "tried") || strings.Contains(stdout, "through the link") || strings.Contains(stdout, "straight there") {
+					t.Errorf("flags %q: %s", flags, stdout)
+				}
+				note := "asbx: the sign-in of Codex in " + where + " is kept from this run: it passes only with --allow-paid-models\n"
+				if flags != nil {
+					note = "asbx: the sign-in of Codex in " + where + " is kept from this run, because " + where + "/" + name + " is a link, which an earlier run may have left there; look at it and remove it, outside the sandbox, before you sign in again\n"
+				}
+				if !strings.Contains(stderr, note) || strings.Contains(stderr, "WARNING") {
+					t.Errorf("flags %q:\n%s", flags, stderr)
+				}
+				if data, _ := os.ReadFile(target); string(data) != "original\n" {
+					t.Errorf("flags %q: the place the link leads to was changed: %q", flags, data)
+				}
+			}
+		})
+	}
+}
+
+// Observe closes the sign-in that asbx keeps for Codex, generate does not
+// propose it, and no home.copy_in entry copies it, by name or through a link.
+func TestIntegrationCodexLoginStaysClosed(t *testing.T) {
+	asbx, _ := binaries(t)
+	w := newWorld(t, "")
+	kept, login := keptCodexLogin(t)
+	if err := os.WriteFile(kept+"/auth.json", []byte(login), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var o, e bytes.Buffer
+	cmd := exec.Command(asbx, "observe", "--workspace", w.dirs.Workspace, "--tmp", w.dirs.Tmp, "--out", w.root+"/observed", "--",
+		"/bin/sh", "-c", `/bin/cat "$1/auth.json" || echo refused`, "sh", kept)
+	cmd.Env = []string{"HOME=" + w.dirs.Home, "PATH=/usr/bin:/bin"}
+	cmd.Stdout, cmd.Stderr = &o, &e
+	if err := cmd.Run(); err != nil || !strings.Contains(o.String(), "refused") || strings.Contains(o.String(), "made-up") {
+		t.Errorf("observe: %v\n%s%s", err, o.String(), e.String())
+	}
+	draft := w.root + "/draft"
+	if out, err := exec.Command(asbx, "policy", "generate", "--extends", "base", "--out", draft, w.root+"/observed/trace.jsonl").CombinedOutput(); err != nil {
+		t.Fatalf("generate: %v\n%s", err, out)
+	}
+	if rules := policyRules(t, draft+"/policy.yaml"); slices.ContainsFunc(rules, func(r string) bool { return strings.Contains(r, "asbx/codex") }) {
+		t.Errorf("the draft proposes the sign-in: %q", rules)
+	}
+	noted := false
+	filepath.WalkDir(draft, func(path string, d fs.DirEntry, err error) error {
+		if data, _ := os.ReadFile(path); err == nil && !d.IsDir() && filepath.Base(path) != "policy.yaml" && strings.Contains(string(data), "asbx/codex") {
+			noted = true
+		}
+		return nil
+	})
+	if !noted {
+		t.Error("the review notes do not list the denied read of the sign-in, so the trace shows nothing")
+	}
+
+	if err := os.MkdirAll(filepath.Dir(kept)+"/other", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(kept+"/auth.json", filepath.Dir(kept)+"/other/innocent.json"); err != nil {
+		t.Fatal(err)
+	}
+	for entry, want := range map[string]string{
+		"~/" + policy.CodexLogin + "/auth.json":    "may not copy the sign-in that asbx keeps for Codex",
+		"~/Library/Application Support/asbx":       "may not copy the sign-in that asbx keeps for Codex",
+		"~/Library/Application Support/asbx/other": "is on the built-in sensitive list (~/" + policy.CodexLogin + "/**)",
+	} {
+		pf := w.policyFile(group{Policy: "version: 0\nextends: [base]\nhome: {mode: throwaway, copy_in: ['" + entry + "']}\n"})
+		cmd := exec.Command(asbx, "run", "--policy", pf, "--workspace", w.dirs.Workspace, "--tmp", w.dirs.Tmp, "--out", w.root+"/copy", "--",
+			"/bin/sh", "-c", `/usr/bin/find "$HOME/Library" -type f -exec /bin/cat {} \;`)
+		cmd.Env = []string{"HOME=" + w.dirs.Home, "PATH=/usr/bin:/bin"}
+		out, err := cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), want) || strings.Contains(string(out), "made-up") {
+			t.Errorf("copy_in %s: %v\n%s", entry, err, out)
+		}
+	}
+}
+
+// policyRules lists the rules of a policy file as written.
+func policyRules(t *testing.T, file string) []string {
+	t.Helper()
+	doc, err := policy.Loader{Presets: presets.FS}.Load(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, list := range [][]policy.Text{doc.Read, doc.Write} {
+		for _, r := range list {
+			out = append(out, r.Value)
+		}
+	}
+	return out
 }

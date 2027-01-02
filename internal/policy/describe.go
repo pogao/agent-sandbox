@@ -25,6 +25,16 @@ func Describe(p *Policy) string {
 		line("Readable, but never to be changed: %s", deny)
 	}
 	line("Always blocked, whatever the task: SSH keys, cloud and git credentials, browser and password-manager data, shell history, and .env files; also changing shell startup files, launch agents, git hooks, and git config (so git init, git clone, and git config fail).")
+	if len(CodexNamed(p)) > 0 || len(p.EnvCredentials) > 0 {
+		var what []string
+		if len(CodexNamed(p)) > 0 {
+			what = append(what, "the sign-in of Codex in ${realhome}/"+CodexLogin)
+		}
+		if len(p.EnvCredentials) > 0 {
+			what = append(what, "the variables "+strings.Join(p.EnvCredentials, ", "))
+		}
+		line("Only when the owner started this run with --allow-paid-models: %s. Otherwise they are blocked or empty.", strings.Join(what, ", and "))
+	}
 	line("Network hosts you may reach: %s. Everything else is blocked, including direct connections that ignore the HTTP proxy settings.", texts(p.NetAllow, "none"))
 	if k := p.Packages; k != nil {
 		var urls []string

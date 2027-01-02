@@ -125,6 +125,11 @@ type Policy struct {
 	ThrowawayHome bool
 	CopyIn        []string // absolute source paths in the real home
 
+	// HeldLinks are symlinks in asbx's own directories, the sign-in that it
+	// keeps for Codex and ${state}, that the allow rules did not follow: a run
+	// may have left them there to move a rule of the next run elsewhere.
+	HeldLinks []string
+
 	MachLookup []Rule
 	RawSBPL    []Text
 }
@@ -202,6 +207,8 @@ func (rv Resolver) Resolve(d *Document) (*Policy, error) {
 		p.Protected = append(p.Protected, rule.at(append(links, real)...)...)
 	}
 	p.Protected = append(p.Protected, r.links...)
+	slices.Sort(r.held)
+	p.HeldLinks = slices.Compact(r.held)
 	var links, guardLinks []Rule
 	p.Floor, links = floor(rv.Dirs, rv.Canon)
 	p.Guarded, guardLinks = guarded(rv.Dirs, rv.Canon)
@@ -340,6 +347,9 @@ type resolver struct {
 	errs []error
 	// links are the symlinks on the way to denied paths.
 	links []Rule
+	// held are the symlinks in asbx's own directories that an allow rule did
+	// not follow; see heldLinks.
+	held []string
 }
 
 // at returns copies of the rule for other paths.
@@ -413,6 +423,10 @@ func (r *resolver) paths(section string, list []Text, deny bool) []Rule {
 		}
 		rule := Rule{Section: section, Text: t.Value, Origin: t.Origin}
 		real, links := canonPattern(pat, r.Canon)
+		if held := r.heldLinks(pat, links); !deny && len(held) > 0 {
+			real = pat
+			r.held = append(r.held, held...)
+		}
 		out = append(out, rule.at(real)...)
 		if deny {
 			r.links = append(r.links, rule.at(links...)...)
@@ -483,14 +497,21 @@ func (r *resolver) value(t Text) string {
 	return v
 }
 
-// copyIn resolves a home.copy_in entry to a path in the real home.
+// copyIn resolves a home.copy_in entry to a path in the real home. It may not
+// copy the sign-in that asbx keeps for Codex: that reaches a run only through
+// login/codex, with --allow-paid-models.
 func (r *resolver) copyIn(t Text) string {
 	rest, ok := strings.CutPrefix(t.Value, "~/")
 	if !ok || strings.ContainsAny(rest, "*") || strings.Contains(rest, "..") {
 		r.fail(t.Origin, "%q: copy_in entries name one file or directory in the home, as in ~/.gitconfig", t.Value)
 		return ""
 	}
-	return path.Join(r.Dirs.RealHome, rest)
+	src := path.Join(r.Dirs.RealHome, rest)
+	if kept := r.Dirs.CodexLogin(); within(src, kept) || within(kept, src) {
+		r.fail(t.Origin, "%q: home.copy_in may not copy the sign-in that asbx keeps for Codex, nor a directory that holds it; login/codex gives it to a run given --allow-paid-models", t.Value)
+		return ""
+	}
+	return src
 }
 
 func validEnvName(s string) bool {

@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"path"
 	"slices"
 	"strings"
 
@@ -21,11 +22,25 @@ var ProviderVariables = []string{
 // CodexLogin is where asbx keeps the sign-in of Codex for sandboxed runs,
 // below the account's home: the owner signs in there once, outside the
 // sandbox, and asbx links it into a run given --allow-paid-models whose policy
-// opens it (login/codex). Nothing else of Codex's lives there.
+// names it (login/codex). Nothing else of Codex's lives there.
 const CodexLogin = "Library/Application Support/asbx/codex"
+
+// CodexLoginPattern is the entry of the sensitive list for it. It is there in
+// every home of a run, so that a copy in a throwaway home is closed as well,
+// and in observe. Only OpenCodexLogin takes the one in the account's home off.
+const CodexLoginPattern = "~/" + CodexLogin + "/**"
+
+// CodexLoginWhat says what the entry holds.
+const CodexLoginWhat = "the sign-in that asbx keeps for Codex"
 
 // CodexLogin returns the directory of the sign-in that asbx keeps for Codex.
 func (d Dirs) CodexLogin() string { return d.RealHome + "/" + CodexLogin }
+
+// IsCodexLogin reports whether a decision comes from the entry of the
+// sensitive list for the sign-in that asbx keeps for Codex.
+func IsCodexLogin(d Decision) bool {
+	return d.Reason == ByFloor && d.Rule == "floor "+CodexLoginPattern
+}
 
 // CodexNamed lists the rules that name the sign-in that asbx keeps for Codex,
 // or something else in its directory. Only these open it, as only a rule that
@@ -35,11 +50,59 @@ func CodexNamed(p *Policy) []Rule {
 	if p.Dirs.RealHome == "" {
 		return nil
 	}
-	dir := glob.Fold(p.Dirs.CodexLogin())
+	dir := p.Dirs.CodexLogin()
 	var out []Rule
 	for _, r := range slices.Concat(p.Read, p.Write) {
-		if d := glob.Fold(r.Path.Dir()); d == dir || strings.HasPrefix(d, dir+"/") {
+		if within(r.Path.Dir(), dir) {
 			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// OpenCodexLogin takes the sign-in that asbx keeps for Codex, in the account's
+// home, off the sensitive list of this run and puts it on the guarded list
+// instead, so that only the rules that name it open it. Only a run given
+// --allow-paid-models calls it. It leaves the slices it was given alone, so a
+// copy of a policy can be opened without changing the original.
+func (p *Policy) OpenCodexLogin() {
+	dir := p.Dirs.CodexLogin()
+	var floor []FloorRule
+	guarded := slices.Clone(p.Guarded)
+	for _, f := range p.Floor {
+		if f.What == CodexLoginWhat && glob.Fold(f.Path.Dir()) == glob.Fold(dir) {
+			f.Section = "guarded"
+			guarded = append(guarded, f)
+			continue
+		}
+		floor = append(floor, f)
+	}
+	p.Floor, p.Guarded = floor, sortGuarded(guarded)
+}
+
+// heldLinks names the symlinks on the way to an allowed pattern that lie in
+// asbx's own directories: the sign-in that it keeps for Codex, with the
+// directories that lead there from the account's home, and the directory of
+// ${state}. A run may have left them there, so the rule does not follow them:
+// it stays as written, and the kernel, which checks where a link leads, allows
+// nothing through it. lit is the pattern as written.
+func (r *resolver) heldLinks(lit glob.Pattern, links []glob.Pattern) []string {
+	var out []string
+	written := dataVolume(lit.Dir())
+	kept := r.Dirs.CodexLogin()
+	state := ""
+	if s := r.Dirs.State(); s != "" {
+		state = path.Dir(s)
+	}
+	for _, l := range links {
+		at := l.Dir()
+		switch {
+		case r.Dirs.RealHome != "" && within(at, kept),
+			state != "" && within(at, state),
+			// A link above the sign-in, in the account's home, for a rule
+			// written for the sign-in.
+			r.Dirs.RealHome != "" && within(written, kept) && within(kept, at) && within(at, r.Dirs.RealHome) && !within(r.Dirs.RealHome, at):
+			out = append(out, at)
 		}
 	}
 	return out

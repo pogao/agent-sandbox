@@ -47,6 +47,8 @@ func classify(p *policy.Policy, t *event.Trace, search generate.Search, e event.
 		return hidden, ""
 	case d.Allow:
 		return unexpected, ""
+	case policy.IsCodexLogin(d):
+		return onFloor, policy.CodexLoginWhat + ", which only a rule that names it opens, in a run given --allow-paid-models"
 	case d.Reason == policy.ByFloor:
 		return onFloor, ""
 	case d.Reason == policy.ByGuard:

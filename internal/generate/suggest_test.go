@@ -166,6 +166,7 @@ func TestSuggestLeavesDecisionsAlone(t *testing.T) {
 		read ${workspace}/secrets/key | node | denied
 		host telemetry.example.com:443 | proxy | denied
 		read ~/.ssh/id_ed25519 | ssh | denied
+		read ${realhome}/Library/Application Support/asbx/codex/auth.json | codex | denied
 		connect 22 | ssh | denied
 		connect 5432 | psql | denied
 		host 192.0.2.7:443 | proxy | denied
@@ -183,7 +184,7 @@ func TestSuggestLeavesDecisionsAlone(t *testing.T) {
 		t.Errorf("suggested %q, want %q", got, want)
 	}
 	for title, want := range map[string]int{
-		"Denied by a rule": 2, "On the built-in": 2, "Direct": 1, "Loopback ports": 1, "Addresses": 1, "Unix sockets": 1, "System operations": 1,
+		"Denied by a rule": 2, "On the built-in": 3, "Direct": 1, "Loopback ports": 1, "Addresses": 1, "Unix sockets": 1, "System operations": 1,
 		// They fetch addresses named in a certificate, around the proxy.
 		"System services that check certificates": 1,
 	} {

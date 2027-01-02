@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/pogao/agent-sandbox/internal/event"
@@ -150,18 +151,27 @@ func policyExplain(args []string) error {
 	}
 	fmt.Printf("%s  %s %s\n", verdict, kind, shown)
 	var b strings.Builder
-	switch d.Reason {
-	case policy.NotNeeded:
+	switch {
+	case d.Reason == policy.NotNeeded:
 		fmt.Fprintf(&b, "  %s says that programs do without this, and nothing allows it\n  written at %s\n", d.Rule, d.Origin)
-	case policy.ByDefault:
+	case d.Reason == policy.ByDefault:
 		fmt.Fprintln(&b, "  no rule covers this, and what no rule covers is denied")
-	case policy.ByFloor:
+	case policy.IsCodexLogin(d):
+		fmt.Fprintf(&b, "  built-in sensitive list: %s, the sign-in that asbx keeps for Codex. It is closed in observe and in every run without --allow-paid-models.\n", policy.CodexLoginPattern)
+		opened := *p
+		opened.OpenCodexLogin()
+		if o := policy.Decide(&opened, event.Event{Kind: kind, Target: target}); o.Allow {
+			fmt.Fprintf(&b, "  A run given --allow-paid-models allows this: %s\n  written at %s\n", o.Rule, o.Origin)
+		} else {
+			fmt.Fprintf(&b, "  A run given --allow-paid-models does not allow this either: only a rule that names %s opens it, as login/codex does for the sign-in itself.\n", tilde(p.Dirs, p.Dirs.CodexLogin()))
+		}
+	case d.Reason == policy.ByFloor:
 		fmt.Fprintf(&b, "  built-in sensitive list: %s. No policy can allow this.\n", strings.TrimPrefix(d.Rule, "floor "))
-	case policy.ByGuard:
+	case d.Reason == policy.ByGuard:
 		fmt.Fprintf(&b, "  built-in guarded list: %s. Only a rule that names this place allows it.\n", strings.TrimPrefix(d.Rule, "guarded "))
-	case policy.Uncontrolled:
+	case d.Reason == policy.Uncontrolled:
 		fmt.Fprintln(&b, "  not controlled by policies")
-	case policy.NoVocabulary:
+	case d.Reason == policy.NoVocabulary:
 		fmt.Fprintln(&b, "  the policy language cannot express this; the backend's fixed baseline decides")
 	default:
 		fmt.Fprintf(&b, "  %s: %s\n  written at %s\n", d.Reason, d.Rule, d.Origin)
@@ -214,6 +224,7 @@ func policyShow(args []string) error {
 	}
 	fmt.Printf("~ = %s\n${workspace} = %s\n${tmp} = %s\n${state} = %s\n", p.Dirs.Home, p.Dirs.Workspace, p.Dirs.Tmp, p.Dirs.State())
 	section := ""
+	named := policy.CodexNamed(p)
 	for _, r := range append(p.Rules(), p.Protected...) {
 		if r.Section != section {
 			section = r.Section
@@ -222,6 +233,9 @@ func policyShow(args []string) error {
 		real := ""
 		if s := r.Path.String(); s != "" && s != r.Text {
 			real = "= " + s
+		}
+		if slices.ContainsFunc(named, func(n policy.Rule) bool { return n.Origin == r.Origin && n.Text == r.Text && n.Section == r.Section }) {
+			real = strings.TrimSpace(real + " (only in a run given --allow-paid-models)")
 		}
 		fmt.Printf("  %-44s %-24s %s\n", r.Text, r.Origin, real)
 	}
@@ -243,7 +257,14 @@ func policyShow(args []string) error {
 			fmt.Printf("  %-9s %-44s %s\n", eco.Name, u.Value, u.Origin)
 		}
 	}
-	fmt.Printf("\nplus the built-in sensitive list, %d patterns that no rule can override\n", len(p.Floor))
+	kept := 0
+	for _, f := range p.Floor {
+		if f.What == policy.CodexLoginWhat {
+			kept++
+		}
+	}
+	fmt.Printf("\nplus the built-in sensitive list, %d patterns that no rule can override\n", len(p.Floor)-kept)
+	fmt.Printf("and the sign-in that asbx keeps for Codex, %s, which only a run given --allow-paid-models opens, to the rules that name it\n", tilde(p.Dirs, p.Dirs.CodexLogin()))
 	fmt.Printf("and the built-in guarded list, %d patterns that only a rule that names them opens\n", len(p.Guarded))
 	return nil
 }

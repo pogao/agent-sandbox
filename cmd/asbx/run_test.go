@@ -38,6 +38,15 @@ func TestDenialReport(t *testing.T) {
 		}
 	}
 
+	// The end of a run never offers a rule for the sign-in that asbx keeps
+	// for Codex, and says what opens it.
+	kept := &event.Trace{Header: event.Header{Mode: "enforce", Workspace: dirs.Workspace, Home: dirs.Home, RealHome: dirs.RealHome, Tmp: dirs.Tmp, ExitCode: 1},
+		Records: []event.Record{{RawOp: "file-read-data", Arg: dirs.CodexLogin() + "/auth.json", Verdict: event.Deny, Count: 1, Proc: "codex"}}}
+	if got := denialReport(p, kept, "trace.jsonl", "policy.yaml", nil, ""); !strings.Contains(got, "on the built-in sensitive list") ||
+		!strings.Contains(got, "the sign-in that asbx keeps for Codex, which only a rule that names it opens, in a run given --allow-paid-models") || strings.Contains(got, "see what rules would allow") || strings.Contains(got, "nobody has decided") {
+		t.Errorf("a denied read of the kept sign-in:\n%s", got)
+	}
+
 	hidden := &event.Trace{Header: event.Header{Mode: "enforce", Anonymous: true},
 		Records: []event.Record{{RawOp: "file-read-data", Arg: "/Applications", Verdict: event.Deny, Count: 1, Proc: "ls"}}}
 	if got := denialReport(p, hidden, "trace.jsonl", "policy.yaml", nil, ""); !strings.Contains(got, "hidden by --anonymous") || strings.Contains(got, "not covered") {
