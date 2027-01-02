@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -179,6 +180,16 @@ func (e Entry) Text(home string) string {
 	}
 	if e.Differs {
 		b.WriteString("  DIFFERS FROM THE POLICY")
+	}
+	if len(e.Cut) > 0 {
+		names := make([]string, 0, len(e.Cut))
+		for name := range e.Cut {
+			names = append(names, name)
+		}
+		slices.Sort(names)
+		for _, name := range names {
+			fmt.Fprintf(&b, "  (%s cut, %d bytes long)", Show(name), e.Cut[name])
+		}
 	}
 	return b.String()
 }

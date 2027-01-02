@@ -6,7 +6,9 @@
 package accesslog
 
 import (
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pogao/agent-sandbox/internal/event"
 )
@@ -67,4 +69,47 @@ type Entry struct {
 	Sent     int64 `json:"sent,omitempty"`
 	Received int64 `json:"received,omitempty"`
 	MS       int64 `json:"ms,omitempty"`
+
+	// Cut names each field that was longer than an entry keeps, with its
+	// length in bytes; the field holds its beginning.
+	Cut map[string]int `json:"cut,omitempty"`
+}
+
+// What an entry keeps of a string the run chose, in bytes. A host name has at
+// most 253 bytes, so a network target, a host and its port, at most 259; a
+// path handed to the kernel at most 1,024, and the text of a report the
+// kernel cuts at about 1,000.
+const (
+	MaxNetTarget = 259
+	MaxTarget    = 4096
+	MaxURL       = 2048
+	MaxMethod    = 32
+	MaxProc      = 256
+	MaxOp        = 128
+)
+
+// bound cuts what is longer than an entry keeps, and says so in Cut.
+func (e *Entry) bound() {
+	target := MaxTarget
+	if strings.HasPrefix(e.Kind, "net.") {
+		target = MaxNetTarget
+	}
+	for _, f := range []struct {
+		name string
+		s    *string
+		max  int
+	}{{"target", &e.Target, target}, {"url", &e.URL, MaxURL}, {"method", &e.Method, MaxMethod}, {"proc", &e.Proc, MaxProc}, {"op", &e.Op, MaxOp}} {
+		if len(*f.s) <= f.max {
+			continue
+		}
+		if e.Cut == nil {
+			e.Cut = map[string]int{}
+		}
+		e.Cut[f.name] = len(*f.s)
+		end := f.max
+		for end > 0 && !utf8.RuneStart((*f.s)[end]) {
+			end--
+		}
+		*f.s = (*f.s)[:end]
+	}
 }

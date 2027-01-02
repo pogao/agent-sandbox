@@ -260,3 +260,65 @@ func TestEncodeCraftedNames(t *testing.T) {
 		}
 	}
 }
+
+// Escaping takes one pass: a string of many characters to escape costs a few
+// allocations, however many characters there are, not one or more for each.
+func TestEscapeIsLinear(t *testing.T) {
+	line := []byte(`{"target":"` + strings.Repeat("\u0080", 50000) + `"}` + "\n")
+	allocs := testing.AllocsPerRun(3, func() { escapeUnprintable(line) })
+	if allocs > 10 {
+		t.Errorf("%v allocations to escape 50,000 characters", allocs)
+	}
+	if got := string(escapeUnprintable([]byte("{\"a\":\"x\u0080y\U000E0041z\"}\n"))); got != `{"a":"x\u0080y\udb40\udc41z"}`+"\n" {
+		t.Errorf("escaped as %s", got)
+	}
+	if plain := []byte(`{"a":"b"}` + "\n"); &escapeUnprintable(plain)[0] != &plain[0] {
+		t.Error("a line without anything to escape was copied")
+	}
+}
+
+// What the run chose is kept up to a bound: a network target to what a host
+// name and a port can be, a path, a URL, a method, a program's name, and an
+// operation each to a stated length. The entry says what was cut and how long
+// it was, and the attempt stays in the log.
+func TestLongNamesAreCut(t *testing.T) {
+	path := filepath.Join(t.TempDir(), FileName)
+	w, err := Create(path, Header{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := strings.Repeat("\u0080", 500000) + ".example:443" // 1,000,012 bytes
+	w.Add(Entry{Src: Proxy, Kind: "net.connect", Target: host, Verdict: event.Deny, Op: "proxy-connect"})
+	w.Add(Entry{Src: Proxy, Kind: KindHTTP, Target: "a.example:80", Method: strings.Repeat("M", 100), URL: "http://a.example:80/" + strings.Repeat("p", 10000), Verdict: event.Deny})
+	w.Add(Entry{Src: Kernel, Kind: "fs.read", Target: "/" + strings.Repeat("d", 5000), Proc: strings.Repeat("n", 300), Op: strings.Repeat("o", 200), Verdict: event.Deny})
+	w.Add(Entry{Src: Kernel, Kind: "fs.read", Target: "/short", Verdict: event.Deny})
+	w.Close(Footer{})
+	fi, _ := os.Stat(path)
+	if fi.Size() > 20000 {
+		t.Errorf("the log has %d bytes", fi.Size())
+	}
+	var got []Entry
+	data, _ := os.ReadFile(path)
+	for _, row := range strings.Split(strings.TrimSpace(string(data)), "\n")[1:5] {
+		var e Entry
+		if err := json.Unmarshal([]byte(row), &e); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, e)
+	}
+	if len(got[0].Target) > MaxNetTarget || !strings.HasPrefix(host, got[0].Target) || got[0].Cut["target"] != len(host) || got[0].Verdict != event.Deny {
+		t.Errorf("host: %d bytes kept, cut %v", len(got[0].Target), got[0].Cut)
+	}
+	if len(got[1].URL) != MaxURL || got[1].Cut["url"] != 10020 || len(got[1].Method) != MaxMethod || got[1].Cut["method"] != 100 {
+		t.Errorf("request: %+v", got[1].Cut)
+	}
+	if len(got[2].Target) != MaxTarget || got[2].Cut["target"] != 5001 || got[2].Cut["proc"] != 300 || got[2].Cut["op"] != 200 || len(got[2].Proc) != MaxProc || len(got[2].Op) != MaxOp {
+		t.Errorf("path: %+v", got[2].Cut)
+	}
+	if got[3].Cut != nil {
+		t.Errorf("a short name was cut: %+v", got[3])
+	}
+	if !strings.Contains(got[0].Text(""), "(target cut, 1000012 bytes long)") {
+		t.Errorf("the reader does not say what was cut: %s", got[0].Text(""))
+	}
+}

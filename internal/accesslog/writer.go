@@ -158,29 +158,42 @@ func encode(v any) ([]byte, error) {
 	if err := enc.Encode(v); err != nil {
 		return nil, err
 	}
-	line := b.Bytes()
+	return escapeUnprintable(b.Bytes()), nil
+}
+
+// escapeUnprintable writes every character of a line of JSON that is not
+// printable as a \u escape, in one pass. Such a character stands only inside
+// a JSON string, where the escape means the same.
+func escapeUnprintable(line []byte) []byte {
+	var out []byte // made at the first character to escape
+	done := 0      // line[:done] is in out
 	for i := 0; i < len(line); {
 		r, n := utf8.DecodeRune(line[i:])
 		if r == '\n' || unicode.IsPrint(r) {
 			i += n
 			continue
 		}
-		// Such a character stands only inside a JSON string, where \u means
-		// the same.
-		var esc string
-		if r1, r2 := utf16.EncodeRune(r); r1 != unicode.ReplacementChar {
-			esc = fmt.Sprintf(`\u%04x\u%04x`, r1, r2)
-		} else {
-			esc = fmt.Sprintf(`\u%04x`, r)
+		if out == nil {
+			out = make([]byte, 0, len(line)+len(line)/2)
 		}
-		line = append(line[:i:i], append([]byte(esc), line[i+n:]...)...)
-		i += len(esc)
+		out = append(out, line[done:i]...)
+		if r1, r2 := utf16.EncodeRune(r); r1 != unicode.ReplacementChar {
+			out = fmt.Appendf(out, `\u%04x\u%04x`, r1, r2)
+		} else {
+			out = fmt.Appendf(out, `\u%04x`, r)
+		}
+		i += n
+		done = i
 	}
-	return line, nil
+	if out == nil {
+		return line
+	}
+	return append(out, line[done:]...)
 }
 
 // Add queues an entry. It never waits for the disk.
 func (w *Writer) Add(e Entry) {
+	e.bound()
 	line, err := encode(e)
 	if err != nil {
 		return // an Entry always encodes
