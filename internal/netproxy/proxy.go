@@ -226,16 +226,17 @@ func requestEntry(r *http.Request, target string) accesslog.Entry {
 	return accesslog.Entry{Kind: accesslog.KindHTTP, Target: target, Method: r.Method, URL: "http://" + target + sentPath(r.RequestURI), QueryBytes: len(r.URL.RawQuery)}
 }
 
-// sentPath returns the path of an absolute request target as it was sent:
-// what follows the authority, which ends at the first "/" as Go reads it, up
-// to a "?" or "#".
+// sentPath returns the path of an absolute request target as it was sent.
+// The authority ends at the first "/", "?", or "#"; there is a path only if
+// that is a "/", and it ends at the next "?" or "#". Go's reader takes the
+// query first, so a slash in the query never starts a path.
 func sentPath(uri string) string {
 	_, rest, ok := strings.Cut(uri, "://")
 	if !ok {
 		return ""
 	}
-	i := strings.IndexByte(rest, '/')
-	if i < 0 {
+	i := strings.IndexAny(rest, "/?#")
+	if i < 0 || rest[i] != '/' {
 		return ""
 	}
 	rest = rest[i:]

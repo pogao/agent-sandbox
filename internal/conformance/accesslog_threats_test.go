@@ -391,7 +391,9 @@ func TestIntegrationLogHoldsNoSecretOfAURL(t *testing.T) {
 			"GET http://resolves-nowhere.invalid/b?k=$m HTTP/1.1\r\nHost: resolves-nowhere.invalid\r\n\r\n",
 			"CONNECT user:$m\@denied.example:443 HTTP/1.1\r\nHost: denied.example:443\r\n\r\n",
 			"CONNECT resolves-nowhere.invalid:443 HTTP/1.1\r\nHost: resolves-nowhere.invalid:443\r\nProxy-Authorization: Basic $m\r\n\r\n",
-			"GET http://denied.example/$m-in-path-is-logged?q=$m HTTP/1.1\r\nHost: denied.example\r\nCookie: $m\r\n\r\n") {
+			"GET http://denied.example/$m-in-path-is-logged?q=$m HTTP/1.1\r\nHost: denied.example\r\nCookie: $m\r\n\r\n",
+			"GET http://resolves-nowhere.invalid?next=/account/$m HTTP/1.1\r\nHost: resolves-nowhere.invalid\r\n\r\n",
+			"GET http://u:$m\@denied.example?x=/$m HTTP/1.1\r\nHost: denied.example\r\n\r\n") {
 			my $s = IO::Socket::INET->new(PeerAddr => "127.0.0.1", PeerPort => $port) or die "connect: $!";
 			print $s $req; my $line = <$s>; print $line; close $s; }`
 	check := func(level string, wantURLs int, errOut string) {
@@ -429,7 +431,7 @@ func TestIntegrationLogHoldsNoSecretOfAURL(t *testing.T) {
 		check(level, 2, errOut)
 		os.RemoveAll(w.root + "/trace")
 		_, errOut, _ = w.run(asbx, "run", []string{"--policy", pf, "--log", level}, "/usr/bin/perl", "-e", send, marker)
-		check(level, 3, errOut)
+		check(level, 5, errOut)
 	}
 }
 

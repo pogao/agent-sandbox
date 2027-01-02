@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -75,6 +76,14 @@ func TestLogHoldsNoQueryOrUserInformation(t *testing.T) {
 		"GET http://user:" + marker + "@site.example/a/b%20c?token=" + marker + "#" + marker + " HTTP/1.1\r\nHost: site.example\r\n\r\n",
 		"GET http://site.example/p#" + marker + "?x=" + marker + " HTTP/1.1\r\nHost: site.example\r\n\r\n",
 		"GET http://site.example/a%3Fb/c%2Fd%23e?q=" + marker + " HTTP/1.1\r\nHost: site.example\r\n\r\n",
+		// A URL without a path: a slash in its query starts no path.
+		"GET http://site.example?next=/account/" + marker + " HTTP/1.1\r\nHost: site.example\r\n\r\n",
+		"GET http://u:" + marker + "@site.example?x=/" + marker + " HTTP/1.1\r\nHost: site.example\r\n\r\n",
+		"GET http://site.example?token=" + marker + "/after-slash HTTP/1.1\r\nHost: site.example\r\n\r\n",
+		// A fragment where the authority or the path ends, whatever the
+		// proxy answers.
+		"GET http://site.example#" + marker + "/x HTTP/1.1\r\nHost: site.example\r\n\r\n",
+		"GET http://site.example/a#" + marker + "?q/" + marker + " HTTP/1.1\r\nHost: site.example\r\n\r\n",
 		"CONNECT user:" + marker + "@site.example:443 HTTP/1.1\r\nHost: site.example:443\r\n\r\n",
 		"GET http://user:" + marker + "@denied.example/x?token=" + marker + " HTTP/1.1\r\nHost: denied.example\r\n\r\n",
 		"CONNECT user:" + marker + "@denied.example:443 HTTP/1.1\r\nHost: denied.example:443\r\n\r\n",
@@ -82,7 +91,7 @@ func TestLogHoldsNoQueryOrUserInformation(t *testing.T) {
 	for _, r := range requests {
 		send(t, p, r)
 	}
-	list := got.wait(t, 7)
+	list := got.wait(t, 11)
 	data, _ := json.Marshal(list)
 	if strings.Contains(string(data), marker) {
 		t.Errorf("the log holds the marker:\n%s", data)
@@ -98,6 +107,13 @@ func TestLogHoldsNoQueryOrUserInformation(t *testing.T) {
 	// taken for what it stands for.
 	if list[2].URL != "http://site.example:80/a%3Fb/c%2Fd%23e" || list[2].QueryBytes != len("q="+marker) {
 		t.Errorf("escapes in the path: %+v", list[2])
+	}
+	var urls []string
+	for _, e := range list {
+		urls = append(urls, e.URL)
+	}
+	if n := strings.Count(strings.Join(urls, " ")+" ", "http://site.example:80 "); n != 3 || !slices.Contains(urls, "http://site.example:80/a") {
+		t.Errorf("URLs without a path, or with a fragment: %q", urls)
 	}
 	for _, e := range list {
 		if strings.Contains(e.Target, "user") {
@@ -359,5 +375,83 @@ func TestCloseCountsWhatDidNotEnd(t *testing.T) {
 	}
 	if n := p.Running(); n != 1 {
 		t.Errorf("Running says %d, want 1", n)
+	}
+}
+
+// Every way a request target can be written: what is logged, if anything, and
+// that no part of the query, the user information, or a fragment is. want ""
+// means the proxy refuses the request before deciding it, so nothing is
+// logged.
+func TestLogRequestTargetForms(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "body") }))
+	defer up.Close()
+	m := marker
+	for _, c := range []struct{ target, want string }{
+		// No path: the authority ends at "?" or "#", and what follows is not a
+		// path, whatever slashes it holds.
+		{"http://site.example?next=/account/" + m, "http://site.example:80"},
+		{"http://u:" + m + "@site.example?x=/" + m, "http://site.example:80"},
+		{"http://site.example?token=" + m + "/after-slash", "http://site.example:80"},
+		{"http://site.example#" + m + "/x", ""},
+		{"http://site.example#frag/x", ""},
+		{"http://site.example", "http://site.example:80"},
+		{"http://site.example?", "http://site.example:80"},
+		{"http://site.example:8080?q=/" + m, "http://site.example:8080"},
+		// A path, with what may follow it.
+		{"http://site.example/a#" + m + "?q/" + m, "http://site.example:80/a"},
+		{"http://site.example/a#frag?q/z", "http://site.example:80/a"},
+		{"http://site.example/a?b=/" + m + "#" + m, "http://site.example:80/a"},
+		{"http://site.example/", "http://site.example:80/"},
+		{"http://site.example//x", "http://site.example:80//x"},
+		{"http://site.example/a;jsessionid=kept/b", "http://site.example:80/a;jsessionid=kept/b"},
+		{"http://site.example/a%3Fb%23c%2Fd", "http://site.example:80/a%3Fb%23c%2Fd"},
+		{"HTTP://Site.Example/Up", "http://site.example:80/Up"},
+		{"http://[2001:db8::1]:8080/v6?q=/" + m, "http://[2001:db8::1]:8080/v6"},
+		{"http://u:" + m + "@site.example:81/p?q=" + m, "http://site.example:81/p"},
+		// User information that holds "/", "?", or "#" ends the authority
+		// there, as Go reads it: the host is what comes before, and the rest
+		// is a path of that host, or a query, or nothing.
+		{"http://u?" + m + "@site.example/p", "http://u:80"},
+		{"http://site.example:80@other.example/x?" + m, "http://other.example:80/x"},
+		{"http://" + m + "@site.example", "http://site.example:80"},
+		{"http://site.example?#" + m, "http://site.example:80"},
+		{"http://site.example\\" + m + "/x", ""},
+		{"http://site%2Eexample/x", ""},
+		{"http://site.example/%zz", ""},
+		// Refused before a decision.
+		{"/origin-form", ""},
+		{"site.example:80", ""},
+		{"*", ""},
+		{"//site.example/x", ""},
+		{"http:/site.example/x", ""},
+		{"http:site.example/x", ""},
+		{"https://site.example/x", ""},
+		{"ftp://site.example/x", ""},
+		{"http://site.example:0/x", ""},
+		{"http://site.example:99999/x", ""},
+		{"http://:80/x", ""},
+	} {
+		var got entries
+		p, _ := start(t, up.Listener.Addr().String(), Config{Log: got.add}, nil)
+		status := send(t, p, "GET "+c.target+" HTTP/1.1\r\nHost: site.example\r\n\r\n")
+		if c.want == "" {
+			time.Sleep(50 * time.Millisecond)
+		} else {
+			got.wait(t, 1)
+		}
+		got.mu.Lock()
+		list := append([]accesslog.Entry(nil), got.list...)
+		got.mu.Unlock()
+		data, _ := json.Marshal(list)
+		if strings.Contains(string(data), m) {
+			t.Errorf("%s: the log holds the marker: %s", c.target, data)
+		}
+		switch {
+		case c.want == "" && len(list) != 0:
+			t.Errorf("%s (%q): logged %+v, want nothing", c.target, strings.TrimSpace(status), list)
+		case c.want != "" && (len(list) != 1 || list[0].URL != c.want):
+			t.Errorf("%s (%q): logged %+v, want %s", c.target, strings.TrimSpace(status), list, c.want)
+		}
+		p.Close()
 	}
 }
