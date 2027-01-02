@@ -455,3 +455,45 @@ func TestLogRequestTargetForms(t *testing.T) {
 		p.Close()
 	}
 }
+
+// A CONNECT target is a host and a port; whatever else is written with it
+// is not logged.
+func TestLogConnectTargetForms(t *testing.T) {
+	m := marker
+	for _, c := range []struct{ target, want string }{
+		{"site.example:443", "site.example:443"},
+		{"u:" + m + "@site.example:443", "site.example:443"},
+		{"site.example:443?x=/" + m, "site.example:443"},
+		{"site.example:443/" + m + "#" + m, "site.example:443"},
+		{"Site.Example.:8443", "site.example:8443"},
+		{"[2001:db8::1]:443", "[2001:db8::1]:443"},
+		{"site.example", "site.example:443"},
+		{"site.example:0", ""},
+		// Go takes the Host header for a CONNECT to a path.
+		{"/" + m, "x:443"},
+	} {
+		var got entries
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, _ := start(t, ln.Addr().String(), Config{Log: got.add}, nil)
+		status := send(t, p, "CONNECT "+c.target+" HTTP/1.1\r\nHost: x\r\n\r\n")
+		time.Sleep(50 * time.Millisecond)
+		p.Close()
+		ln.Close()
+		got.mu.Lock()
+		list := append([]accesslog.Entry(nil), got.list...)
+		got.mu.Unlock()
+		data, _ := json.Marshal(list)
+		if strings.Contains(string(data), m) {
+			t.Errorf("%s: the log holds the marker: %s", c.target, data)
+		}
+		switch {
+		case c.want == "" && len(list) != 0:
+			t.Errorf("%s (%q): logged %+v, want nothing", c.target, strings.TrimSpace(status), list)
+		case c.want != "" && (len(list) == 0 || list[0].Target != c.want || list[0].URL != ""):
+			t.Errorf("%s (%q): logged %+v, want the target %s", c.target, strings.TrimSpace(status), list, c.want)
+		}
+	}
+}
