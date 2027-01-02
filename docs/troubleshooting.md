@@ -208,11 +208,28 @@ not signed in, `codex login` may have put the login in the keychain: run it agai
 `-c cli_auth_credentials_store=file`.
 
 ```
-asbx: the sign-in of Codex in ${realhome}/Library/Application Support/asbx/codex is kept from this run: ...
+asbx: the sign-in of Codex in ${realhome}/Library/Application Support/asbx/codex is kept from this run: it passes only with --allow-paid-models
 ```
 
-The run was not given `--allow-paid-models`, or no rule of the policy names the sign-in: add
-`login/codex`. A wider rule, such as `${realhome}/Library/**`, does not open it.
+Give the flag. If no such line appears and Codex is not signed in, no rule of the policy names the
+sign-in: add `login/codex`. A wider rule, such as `${realhome}/Library/**`, does not open it.
+
+```
+asbx: the sign-in of Codex in ${realhome}/Library/Application Support/asbx/codex is kept from this run, because ... is a link, which an earlier run may have left there; ...
+asbx: WARNING: after the run, ... is a link; look at it and remove it, outside the sandbox, before you sign in again: ...
+```
+
+Something that a run may write there is a link, a directory, a special file, or a second name for
+the sign-in, or a directory on the way there is a link. Look at what it is and where it leads, remove
+it outside the sandbox, and only then sign in again if the sign-in itself is gone: `codex login`
+writes through a link.
+
+```
+asbx: ${state}/go is a link, which an earlier run may have left in a directory of asbx's own; ...
+```
+
+An earlier run replaced a directory in `${state}` with a link. The rules for it do not follow the
+link, so the run cannot use that directory. Delete the link outside the sandbox.
 
 ```
 asbx: CODEX_HOME is ${state}/codex, outside a throwaway home, so asbx writes no settings for Codex there, ...

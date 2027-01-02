@@ -246,7 +246,8 @@ With `throwaway`, the command gets an empty home that is deleted afterwards, and
 directory, `${state}` included. The real home is hidden, except for rules written with a variable,
 such as `${realhome}`, or `${workspace}` when the workspace lies in it. A rule that spells out a path
 in the real home does not reach it.
-`copy_in` names files to copy over first.
+`copy_in` names files to copy over first. It copies nothing on the sensitive list, through a link
+either, and refuses the sign-in that `asbx` keeps for Codex and any directory that holds it.
 
 ```yaml
 home:
@@ -410,7 +411,11 @@ themselves; see
 - `**` is a whole segment and stands for any number of them. `dir/**` covers `dir` and all below it.
 - Letter case and accent encoding are ignored, as macOS does.
 - Symlinks are resolved in rules and in what the command does. On macOS `/tmp`, `/var` and `/etc`
-  lead into `/private`.
+  lead into `/private`. An allow rule does not follow a link in `asbx`'s own directories, because an
+  earlier run may have left it there: below `~/Library/Caches/asbx`, where `${state}` lies, and in
+  the sign-in that `asbx` keeps for Codex, or on the way to it from the home. The rule stays as
+  written, so it allows nothing through the link, and the run says so. A deny rule still covers both
+  the link and where it leads.
 - YAML needs quotes around an entry that starts with `*`, `{`, `[`, or `&`, and around `~` alone.
 
 A relative path, an unknown variable, `..`, or a trailing `/` is an error.
@@ -510,7 +515,11 @@ Denied in every mode. No policy, preset, or overlay can allow these.
 - phone backups, and wallets: `~/.electrum`, `~/.config/solana`, and those in `~/Library`;
 - shell and tool history, including `~/.local/share/atuin`, `~/.lesshst`, and `~/.viminfo`;
 - every file called `.env`, `.env.local`, or `.env.*.local`. Other names, such as `.env.production`,
-  are often committed, so they stay readable. Deny them if yours hold secrets.
+  are often committed, so they stay readable. Deny them if yours hold secrets;
+- the sign-in that `asbx` keeps for Codex, `~/Library/Application Support/asbx/codex`. It is the one
+  exception: in a run given `asbx run --allow-paid-models` it moves to [the guarded
+  list](#the-guarded-list), so the rules that name it, as `login/codex` does, open it, and only while
+  nothing there could lead elsewhere ([Running agents](running-agents.md#codex)).
 
 **Never connected to:** the sockets of container services (Docker, including every `docker*.sock` and
 Docker Desktop's sockets in `~/.docker/run` and its container, Podman, containerd, Colima, Lima),
@@ -742,7 +751,8 @@ adds at most a few reports of other programs a minute, which are counted as `for
 | A process that starts its own session (`setsid`) keeps running after the run | Low | macOS offers no way to find it again. It stays in the sandbox and has lost the proxy. The same goes for background processes of an interactive run |
 | Data can leave through any host the policy allows | Accepted | See `../PLAN.md` §1.4 |
 | A run given `--allow-paid-models` holds the agent's credential, and can send it, or the work, out through the provider's own host, in a tunnel `asbx` cannot see into, to another account there. Every other allowed host can receive it too | Accepted | The run uses the agent's own login (owner's decision). The proxy adding the key to requests, so that the agent never holds it, is not built. `policy lint` names the other hosts. [Security model](security-model.md#with---allow-paid-models) |
-| A run given `--allow-paid-models` with `login/codex` can replace Codex's sign-in with another account's, so that later runs send their work there | Medium | Codex must be able to renew the sign-in. `asbx` reads the login file after the run and warns when it names another account or is gone. Sign in again outside the sandbox |
+| A run given `--allow-paid-models` with `login/codex` can replace Codex's sign-in with another account's, so that later runs send their work there | Medium | Codex must be able to renew the sign-in. `asbx` reads the login file after the run and warns when its account id or the claims of its tokens name another account or user, or it is gone. A file that copies this account's claims beside another account's renewal token passes: Codex checks no signature and moves to the other account at its next renewal, after which `asbx` warns. Sign in again outside the sandbox |
+| A link that a run leaves where it may write moves a later run's rule whose fixed part passes through it, such as `${workspace}/cache/**` after `cache` became a link, to wherever the link leads, short of the sensitive and guarded lists and deny rules | Medium | Measured in `${state}` with `toolchain/go` and the real home, where it let the next run write anywhere; allow rules no longer follow links in `asbx`'s own directories. Elsewhere a link may be what the owner meant, so the rule follows it; not measured there, it follows from the same code. Keep a rule's fixed part out of places an earlier run could write |
 | `env.set` of a provider variable, such as `ANTHROPIC_API_KEY`, gives the run that value, with or without the flag | Low | A value written in a policy file is not a credential taken from the owner's environment; `env.credentials` refuses the names it takes. Keep keys out of policy files |
 | With `packages.proxy`, the run can fetch any package hosted on a code host the policy allows straight from that host, past the proxy and its checks: `GOPROXY=direct` or `GOPRIVATE` for every Go module there, `npm install github:owner/repo`, `pip install git+https://...`, a `git:` source in a Gemfile, or any git or tarball URL. Allowing `github.com` to push opens this for everything hosted on GitHub | Medium | The policy language knows hosts, not what is fetched from them. `policy lint` warns about the common code hosts. Allow one only if the task needs it |
 | With `packages.proxy`, the names of the packages a run asks for reach the public registries through the proxy, and a Go module path reaches the server it names. A run can send a little data that way | Low | The same limit as `proxy.golang.org` without the option (`../PLAN.md` §1.4) |

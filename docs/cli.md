@@ -307,7 +307,8 @@ and column it came from. KIND is `fs.read`, `fs.write`, `fs.meta`, `net.connect`
 log` writes them. A host without a port gets `:443`. The answer writes paths in `$HOME` as `~`, and,
 if `$HOME` is not the account's home, those in the account's home as `${realhome}`. For `platform`,
 the target is the operation and its argument, such as `"mach-lookup com.apple.trustd.agent"`. Exits
-with 1 on deny.
+with 1 on deny. For the sign-in that `asbx` keeps for Codex, which is on the sensitive list unless a
+run is given `--allow-paid-models`, it also says what such a run would do, and by which rule.
 
 Errors: `unknown kind "X"; use fs.read, fs.write, fs.meta, net.connect, net.listen, proc.exec, or
 platform`; `"./x" is not an absolute path`.
@@ -321,7 +322,8 @@ asbx policy show --policy FILE [--resolved] [--workspace DIR]
 Without `--resolved`, prints the file as written. With it, prints the merged policy: what the
 variables stand for, every rule with its origin and, where a variable was expanded, its value; the
 policy files that protect themselves; `exec.default`; the environment; the package proxy; and the
-sizes of the sensitive and guarded lists.
+sizes of the sensitive and guarded lists. A rule that names the sign-in that `asbx` keeps for Codex
+is marked `(only in a run given --allow-paid-models)`.
 
 ## asbx policy describe
 

@@ -87,8 +87,9 @@ no policy, preset, overlay, or environment variable opens a paid host or lets a 
   holds `"allow_paid_models": true`;
 - the variables that `env.credentials` names pass, from `asbx`'s own environment; without the flag
   they are removed as before, and a line says so;
-- a policy that names the sign-in `asbx` keeps for Codex may open it; without the flag, `asbx`
-  closes that directory for the run.
+- the sign-in that `asbx` keeps for Codex opens to the rules that name it, if nothing there could
+  lead elsewhere. It is on the sensitive list of every other run, and of observe, and no
+  `home.copy_in` copies it.
 
 What this gives up:
 
@@ -101,9 +102,16 @@ What this gives up:
   Every other host the policy allows can receive it too; `asbx policy lint` names them
   (`credential-in-run`).
 - **A run may replace Codex's sign-in** with another account's, so that later runs send their work
-  there. `asbx` reads the login file after such a run, as data, and warns when it names another
-  account than before, or is gone; it cannot tell a renewal that the provider made from one that
-  the run made for the same account.
+  there. `asbx` reads the login file after such a run, as data, and warns when the account id or
+  the claims of its tokens name another account or user than before, or it is gone. A file that
+  copies this account's claims beside another account's renewal token passes, because Codex checks
+  no signature; the work moves to the other account at the next renewal, and `asbx` warns after
+  that run ([Running agents](running-agents.md#codex)).
+- **A run may leave a link where it may write Codex's sign-in**, so that the next sign-in, or a rule
+  of the next run, goes elsewhere. The rules of later runs do not follow links in that directory, or
+  on the way to it from the home, or in `${state}`; a later run with the flag does not get the
+  sign-in while something there could lead elsewhere, and says so; and the run that left it warns
+  you not to sign in again before you remove it.
 - **Nothing limits the cost.** A run may use as much of the subscription as the agent asks for.
 
 `asbx` writes no credential anywhere: not to the trace, the access log, the report, or an error

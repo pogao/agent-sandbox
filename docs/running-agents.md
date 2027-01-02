@@ -248,8 +248,8 @@ refusing every Anthropic host:
   without them it also tried `api.anthropic.com` six times.
 - Interactively, a fresh home shows the welcome screen and checks its connection to
   `api.anthropic.com` before anything else, and asked for `platform.claude.com` too, which
-  `login/claude` does not allow. The screens after that check were not seen, because the
-  measurement cannot reach Anthropic. Under a throwaway home every interactive run is a first start:
+  `login/claude` does not allow. **Interactive Claude Code was not seen past that first connection
+  check**, because the measurement cannot reach Anthropic; print mode was. Under a throwaway home every interactive run is a first start:
   Claude Code keeps what it learned in `~/.claude.json`, which `agent/claude` does not let a run
   write.
 
@@ -287,10 +287,12 @@ home. Before the command starts, `asbx`
 - writes Codex's settings to `config.toml` there, which the run may not change: Codex's own sandbox
   off (`sandbox_mode = "danger-full-access"`), because it would start `sandbox-exec` inside `asbx`'s,
   which macOS refuses; no history; no update check, analytics, metrics, statsig, feedback, plugins,
-  apps, background daemon, or web search; and the workspace trusted, because Codex asks at every start
-  otherwise and cannot save the answer. Give your own settings on Codex's command line after `--`:
-  `codex -m MODEL`, `codex -c key=value`, or the project's `.codex/config.toml`, which a run may not
-  change either;
+  apps, background daemon, or web search; the workspace marked untrusted, so that Codex ignores the
+  project's own `.codex/` settings, hooks, and exec policies, which would override all of these
+  ([below](#the-projects-own-settings)); and the approval mode that Codex uses in a project it trusts
+  (`approval_policy = "on-request"`), because in one it does not, it would ask before nearly every
+  command. Give your own settings on Codex's command line after `--`: `codex -m MODEL` or
+  `codex -c key=value`;
 - with the flag and `login/codex`, links `CODEX_HOME/auth.json` to the kept sign-in. Codex reads the
   login through the link, and renews it through the link too: it writes a temporary `.auth-XXXXXX`
   beside the kept file, renames it over it, and locks `auth.json.lock`. `login/codex` lets the run
@@ -310,9 +312,30 @@ config.toml
 ```
 
 Once you have signed in, that line reads `asbx: the run has the sign-in of Codex in ${realhome}/Library/Application Support/asbx/codex, and may replace it`.
-Without the flag, or in a policy whose only rule for that directory is a wider one, such as
-`${realhome}/Library/**`, `asbx` closes the directory for the run, and says so if it exists. Only a
-rule that names something in it opens it.
+
+The kept directory is on the [sensitive list](policy-reference.md#the-sensitive-list) of every run:
+`asbx observe` cannot read it, `policy suggest`, `policy generate`, and the lines at the end of a run
+never offer a rule for it, and `home.copy_in` never copies it. A run given the flag opens it only to
+the rules that name something in it, as `login/codex` does; a wider one, such as
+`${realhome}/Library/**`, opens nothing there. `asbx policy explain` says both what a run does
+without the flag and what one with it would.
+
+**What a run can leave there.** A run given the flag may write the three names above. Whatever it
+leaves under one of them, a link, a directory, a pipe or other special file, or a second name (a hard
+link) for the sign-in, or a link on the way to the directory from your home, no rule of a later run
+follows it, with or without the flag, and that run does not get the sign-in:
+
+```
+asbx: the sign-in of Codex in ${realhome}/Library/Application Support/asbx/codex is kept from this run, because ${realhome}/Library/Application Support/asbx/codex/auth.json is a link, which an earlier run may have left there; look at it and remove it, outside the sandbox, before you sign in again
+```
+
+The run that left it is told at its end:
+
+```
+asbx: WARNING: after the run, ${realhome}/Library/Application Support/asbx/codex/auth.json is a link; look at it and remove it, outside the sandbox, before you sign in again: codex login would write the sign-in through it
+```
+
+Remove it before you run `codex login`: that writes through a link, to wherever it leads.
 
 **What a run can read of earlier runs.** Under a throwaway home, nothing: Codex keeps its sessions,
 logs, and databases in `CODEX_HOME`, which goes with the home, and of the kept directory the run may
@@ -323,25 +346,55 @@ writes none, and `asbx` writes no settings there.
 
 **A run can replace the sign-in** with another account's, because Codex must be able to renew it.
 Later runs would then send their work to that account. After a run that may write it, `asbx` reads
-the login file as data (a regular file, no link followed, at most 1 MiB), and warns if it names
-another account than before, or is gone:
+the login file as data (a regular file, no link followed, at most 1 MiB) and compares what names the
+account and the user with what it read before the run: the account id that Codex sends, and the
+account, user, and e-mail in the claims of both tokens. It warns when they differ, or the file is
+gone:
 
 ```
-asbx: WARNING: the sign-in of Codex in ${realhome}/Library/Application Support/asbx/codex names another account than before the run; sign in again, outside the sandbox: CODEX_HOME="$HOME/Library/Application Support/asbx/codex" codex login
+asbx: WARNING: the sign-in of Codex in ${realhome}/Library/Application Support/asbx/codex names another account or user than before the run, in its account id or in what its tokens say; sign in again, outside the sandbox: CODEX_HOME="$HOME/Library/Application Support/asbx/codex" codex login
 ```
+
+What that catches: another account's working sign-in put in its place, because the provider checks
+the signatures of the tokens, so their claims name the account they belong to; a file that repeats
+only the old account id, with another account's tokens; and a file that is gone or is no login. What
+it does not catch: a file that copies this account's id and both tokens' claims, with another
+account's renewal token beside them. Codex checks no signature, so it takes that file as this
+account's until it renews the sign-in, when the access token runs out or is refused; from then on the
+work goes to the other account, and `asbx` warns at the end of that run, not before. Nor does it
+notice a copy of the sign-in that the run sent out ([Security model](security-model.md#with---allow-paid-models)).
 
 What was measured with Codex 0.180.0 from npm, a made-up login, and a stand-in on loopback, the
-proxy refusing every OpenAI host: the login is read and renewed through the link; `codex exec` asks
-for no host besides the model's; the interactive Codex reaches the model with the workspace trusted,
-and without that kept asking whether to trust it; it asks for `raw.githubusercontent.com` at every
+proxy refusing every OpenAI host: the login is read and renewed through the link, with the kept
+directory open only to `login/codex`'s rules; `codex exec` asks for no host besides the model's; the
+interactive Codex asks at each start whether to open the folder, offers "Open restricted", which
+saves nothing, opens it at one Enter, asks no more, and reaches the model; it asks for `raw.githubusercontent.com` at every
 start, for an announcement it has no switch for, which is refused; and it logs `failed to install
 system skills` at start, because the run may not write `skills/`. From the source: with a sign-in,
 Codex talks to `chatgpt.com` for the model and the account, and to `auth.openai.com` to renew the
 sign-in. Two runs at once share the sign-in and renew the same one; that was not tried.
 
-Because `asbx` marks the workspace trusted, Codex loads the project's own `.codex/` settings, hooks,
-and skills without asking, as it would after you said yes. Look at them in a repository you did not
-write; the run itself cannot change them.
+### The project's own settings
+
+In a project that Codex trusts, its `.codex/config.toml` overrides the settings that `asbx` writes,
+except the provider's address and headers, which Codex takes from no project. Measured with Codex
+0.180.0 and the stand-in, with a project file that set `sandbox_mode`, analytics, the reasoning
+effort, the provider's address, and a header:
+
+| Workspace | What the requests showed |
+|-----------|--------------------------|
+| trusted | Codex's sandbox `read-only`, analytics on, the project's reasoning effort; its address and header ignored, with a warning |
+| untrusted, as `asbx` writes it now | `asbx`'s settings: sandbox off, analytics off, the default effort |
+| untrusted, with `-c 'projects={"/path/to/project"={trust_level="trusted"}}'` on Codex's command line | the project's settings again |
+
+Web search could not be measured: through a stand-in provider, Codex offered no search tool even
+with `-c web_search=live`. From the source, `web_search` is not among the keys Codex keeps from a
+project, so a trusted project could turn it back on. In an untrusted project, Codex also ignores the
+project's hooks and exec policies; its skills still load.
+
+To use a project's settings for one run, pass them with `-c`, or trust the project on Codex's command
+line as in the last row. The dotted form, `-c 'projects."/path/to/project".trust_level="trusted"'`,
+had no effect in the measurement; from the source, Codex splits the key at every dot.
 
 ## Checking an agent's policy without the agent
 
