@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -163,4 +164,22 @@ func TestLogAnonymous(t *testing.T) {
 	if got := entriesOf(t, path); got[0].By != "--anonymous" || got[0].Differs {
 		t.Errorf("anonymous: %+v", got[0])
 	}
+}
+
+// The cache of decisions is bounded however many distinct names a run uses,
+// and keeps no name longer than an entry keeps.
+func TestDecisionCacheIsBounded(t *testing.T) {
+	l, sb, _ := testLog(t, backend.Enforce, "version: 0\nextends: [base]\n", false)
+	for i := range maxDecided + 10 {
+		l.kernel(time.Now(), event.Record{RawOp: "file-read-data", Arg: fmt.Sprintf("%s/f%d", sb.dirs.Workspace, i), Verdict: event.Deny})
+		if len(l.decided) > maxDecided {
+			t.Fatalf("%d decisions kept", len(l.decided))
+		}
+	}
+	before := len(l.decided)
+	l.proxy(accesslog.Entry{Src: accesslog.Proxy, Kind: "net.connect", Target: strings.Repeat("a", 100000) + ".example:443", Verdict: event.Deny, Op: event.OpProxyConnect})
+	if len(l.decided) != before {
+		t.Error("a long name was kept in the cache")
+	}
+	l.close(&backend.Result{}, nil)
 }

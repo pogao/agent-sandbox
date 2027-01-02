@@ -149,9 +149,19 @@ func (l *accessLog) decide(e event.Event) decision {
 		return d
 	}
 	d := l.judge(e)
+	if len(e.Target) > accesslog.MaxTarget {
+		return d // a name that long is not kept
+	}
+	if len(l.decided) >= maxDecided {
+		clear(l.decided) // and start again
+	}
 	l.decided[key] = d
 	return d
 }
+
+// maxDecided bounds the cache of decisions: with targets of at most 4,096
+// bytes, it holds at most about 40 MB, and much less for ordinary names.
+const maxDecided = 10000
 
 // judge says what decided an event and whether Decide agrees with what
 // happened. Some refusals are not the policy's: those of --anonymous, and
