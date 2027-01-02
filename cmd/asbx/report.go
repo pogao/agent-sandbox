@@ -53,6 +53,8 @@ func classify(p *policy.Policy, t *event.Trace, search generate.Search, e event.
 		return guarded, strings.TrimPrefix(d.Rule, "guarded ")
 	case d.Reason == policy.NotNeeded:
 		return notNeeded, ""
+	case d.Reason == policy.ByDeny && strings.HasPrefix(d.Rule, "filesystem.guard_write "):
+		return ruled, "by " + d.Rule + " at " + d.Origin.String() + "; a write rule that names this file exactly, in an --overlay, opens it"
 	case d.Reason == policy.ByDeny:
 		return ruled, "by " + d.Rule + " at " + d.Origin.String()
 	case search.Only(e):

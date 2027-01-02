@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -53,6 +54,9 @@ type accessLog struct {
 	listened   map[int]bool
 	delay      delays
 	proxyOpen  int // requests of the proxy that had not ended when it closed
+	// watched holds the paths of allowed writes that other programs act on
+	// later, as the kernel reported them, for the run's last line.
+	watched watchedPaths
 }
 
 // openAccessLog creates the log before anything runs. Without it, nothing
@@ -107,6 +111,11 @@ func (l *accessLog) kernel(at time.Time, r event.Record) {
 		entry.Count = r.Count
 	}
 	d.fill(&entry)
+	if entry.Watched {
+		l.mu.Lock()
+		l.watched.add(e.Target)
+		l.mu.Unlock()
+	}
 	l.w.Add(entry)
 }
 
@@ -125,11 +134,11 @@ func (l *accessLog) proxy(entry accesslog.Entry) {
 // decision is what the log says decided an event.
 type decision struct {
 	by, rule, origin string
-	differs          bool
+	differs, watched bool
 }
 
 func (d decision) fill(e *accesslog.Entry) {
-	e.By, e.Rule, e.Origin, e.Differs = d.by, d.rule, d.origin, d.differs
+	e.By, e.Rule, e.Origin, e.Differs, e.Watched = d.by, d.rule, d.origin, d.differs, d.watched
 }
 
 // decisionKey holds everything of an event that Decide looks at, and the
@@ -187,7 +196,7 @@ func (l *accessLog) judge(e event.Event) decision {
 		return decision{by: "local address"}
 	}
 	d := policy.Decide(l.p, e)
-	out := decision{by: by[d.Reason], rule: d.Rule}
+	out := decision{by: by[d.Reason], rule: d.Rule, watched: d.Watched}
 	if d.Origin != (policy.Origin{}) {
 		out.origin = d.Origin.String()
 	}
@@ -245,7 +254,62 @@ func (l *accessLog) close(res *backend.Result, runErr error) string {
 	if c.Dropped > 0 {
 		line += fmt.Sprintf("; %d more were not written, because the log reached its limit", c.Dropped)
 	}
-	return line + "\n"
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return line + "\n" + l.watched.line(l.p.Dirs, filepath.Dir(l.w.Path()))
+}
+
+// watchedPaths are the distinct paths of watched writes, up to a limit.
+type watchedPaths struct {
+	paths map[string]bool
+	order []string
+	more  bool // a path beyond the limit came
+}
+
+// maxWatched bounds the paths kept for the last line; the log has them all.
+const maxWatched = 1000
+
+func (w *watchedPaths) add(target string) {
+	switch {
+	case w.paths[target]:
+	case len(w.order) >= maxWatched:
+		w.more = true
+	default:
+		if w.paths == nil {
+			w.paths = map[string]bool{}
+		}
+		w.paths[target] = true
+		w.order = append(w.order, target)
+	}
+}
+
+// line names the watched paths, built from the kernel's reports alone: asbx
+// opens no file of the workspace for it. Every name is shown so that it does
+// nothing to a terminal.
+func (w *watchedPaths) line(d policy.Dirs, dir string) string {
+	n := len(w.order)
+	if n == 0 {
+		return ""
+	}
+	const most = 10
+	names := make([]string, 0, min(n, most))
+	for _, t := range w.order[:min(n, most)] {
+		short := d.Short(t)
+		if rest, ok := strings.CutPrefix(short, "${workspace}/"); ok {
+			short = rest
+		}
+		names = append(names, accesslog.Show(short))
+	}
+	count, files, text := strconv.Itoa(n), "files", strings.Join(names, ", ")
+	switch {
+	case w.more:
+		count, text = "more than "+count, text+", and more"
+	case n > len(names):
+		text += fmt.Sprintf(", and %d more", n-len(names))
+	case n == 1:
+		files = "file"
+	}
+	return fmt.Sprintf("asbx: the run changed %s %s that other programs act on later: %s; asbx log --watched %s lists them\n", count, files, text, accesslog.Show(dir))
 }
 
 // closeProxy closes the proxy, which waits a while for the last lines of the

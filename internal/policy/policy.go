@@ -62,7 +62,7 @@ func (r Rule) String() string { return r.Section + " " + r.Text }
 
 // Rules lists every rule that somebody wrote, section by section.
 func (p *Policy) Rules() []Rule {
-	return slices.Concat(p.Read, p.Write, p.Deny, p.DenyWrite, p.NotNeeded, p.NetAllow, p.NetDeny, p.ExecAllow, p.ExecDeny, p.MachLookup, p.MachNotNeeded)
+	return slices.Concat(p.Read, p.Write, p.Deny, p.DenyWrite, p.GuardWrite, p.Watch, p.NotNeeded, p.NetAllow, p.NetDeny, p.ExecAllow, p.ExecDeny, p.MachLookup, p.MachNotNeeded)
 }
 
 // FloorRule is an entry of the built-in sensitive list.
@@ -72,6 +72,9 @@ type FloorRule struct {
 	WriteOnly bool
 	// What says what the places of a guarded entry hold.
 	What string
+	// Exact places open only to a rule that names one path, with no
+	// wildcard: that path opens and nothing else does (filesystem.guard_write).
+	Exact bool
 }
 
 // Policy is a fully resolved policy: what Decide and the backends consume.
@@ -82,6 +85,13 @@ type Policy struct {
 	Read, Write, Deny []Rule
 	// DenyWrite paths may be read but not changed.
 	DenyWrite []Rule
+	// GuardWrite paths may be read, and changed only where a write rule names
+	// one path exactly. Each is also a place of Guarded, with Exact set.
+	GuardWrite []Rule
+	// Watch paths may be written as the other rules say. Other programs act
+	// on them later, so every allowed write to one is reported, at every level
+	// of the log; see Watches.
+	Watch []Rule
 	// NotNeeded paths and MachNotNeeded services are asked for by programs that
 	// do without them. They stay denied, unless a rule allows them.
 	NotNeeded, MachNotNeeded []Rule
@@ -153,6 +163,8 @@ func (rv Resolver) Resolve(d *Document) (*Policy, error) {
 		Write:            r.paths("filesystem.write", d.Write, false),
 		Deny:             r.paths("filesystem.deny", d.Deny, true),
 		DenyWrite:        r.paths("filesystem.deny_write", d.DenyWrite, true),
+		GuardWrite:       r.paths("filesystem.guard_write", d.GuardWrite, true),
+		Watch:            r.paths("filesystem.watch_write", d.WatchWrite, false),
 		NotNeeded:        r.paths("filesystem.not_needed", d.NotNeeded, false),
 		NetAllow:         r.hosts("network.allow", d.NetAllow),
 		NetDeny:          r.hosts("network.deny", d.NetDeny),
@@ -210,6 +222,12 @@ func (rv Resolver) Resolve(d *Document) (*Policy, error) {
 	}
 	if err := checkWorkspace(rv.Dirs, p.Floor, p.Guarded); err != nil {
 		return nil, err
+	}
+	// After every built-in place: Seatbelt lets the last rule win, and a rule
+	// that names a path exactly names every place that holds it, so the
+	// profile agrees with Decide whichever of these comes first.
+	for _, g := range p.GuardWrite {
+		p.Guarded = append(p.Guarded, FloorRule{Rule: g, WriteOnly: true, Exact: true, What: RunLater})
 	}
 	p.Protected = dedupe(append(p.Protected, links...))
 	if p.ThrowawayHome && rv.Dirs.RealHome != rv.Dirs.Home {

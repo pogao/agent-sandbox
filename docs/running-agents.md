@@ -36,7 +36,15 @@ workspace picks none at all.
 - writing in the workspace, `${workspace}/**`;
 - `deny_write` for the files in the workspace that agents act on in later runs, whichever agent runs
   now: `.mcp.json`, `.claude/`, `opencode.json*`, `.opencode/`, `.codex/`, `.gemini/`, `.cursor/`, and
-  `.vscode/mcp.json`.
+  `.vscode/mcp.json`;
+- `guard_write` for the files that editors and other tools act on by themselves, anywhere in the
+  workspace: `.vscode/`, `.idea/`, `*.code-workspace`, `.envrc`, `.husky/`,
+  `.pre-commit-config.yaml`, `.devcontainer/`, and `.devcontainer.json`. To let one run change one
+  of them, name the file exactly in an overlay, as `filesystem: {write: ["${workspace}/.vscode/settings.json"]}`;
+- `watch_write` for build files, CI workflows, and the instructions an agent reads in its next
+  session, such as `Makefile`, `package.json`, `.github/workflows/`, `AGENTS.md`, and `CLAUDE.md`.
+  They stay writable; the run's last line names those it changed, and `asbx log --watched` lists
+  them. Read them before you run `make`, push, or start the agent again.
 
 It reaches no host beyond what its presets allow. The first line of the run names what was chosen,
 and `default-policy.yaml` in the output directory holds it.

@@ -315,14 +315,4 @@ func presetHint(p *policy.Policy, t *event.Trace) string {
 }
 
 // tilde writes a path the way a policy would.
-func tilde(d policy.Dirs, target string) string {
-	for _, v := range []struct{ dir, name string }{{d.Workspace, "${workspace}"}, {d.Tmp, "${tmp}"}, {d.State(), "${state}"}, {d.Home, "~"}, {d.RealHome, "${realhome}"}} {
-		if v.dir == "" {
-			continue
-		}
-		if rest, ok := strings.CutPrefix(target, v.dir); ok && (rest == "" || rest[0] == '/') {
-			return v.name + rest
-		}
-	}
-	return target
-}
+func tilde(d policy.Dirs, target string) string { return d.Short(target) }

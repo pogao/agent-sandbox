@@ -59,6 +59,11 @@ type profile struct {
 	report    string // the same plus "(with report)" on allows, when asked for
 	// actions puts report only on the allows of actions; see Options.
 	actions bool
+	// watch holds the patterns of filesystem.watch_write. Every allow of
+	// writes that can meet one is followed by the same allow for the writes
+	// it grants there, with a report, so that the last rule to match such a
+	// write reports it at every level; see watched.
+	watch []glob.Pattern
 	// rule is the message on every deny that makes an exception to an allow.
 	// It must differ from message: when a port deny has the same action as the
 	// blanket deny under it, the profile compiler merges the two for about
@@ -103,6 +108,59 @@ func (p *profile) allow(ops, filter string) {
 	}
 }
 
+// allowPath allows operations on the paths of a pattern, and reports the
+// writes among them that policy.Policy.Watches names.
+func (p *profile) allowPath(ops string, pat glob.Pattern) {
+	p.allow(ops, pathFilters(pat))
+	p.watched(ops, pat)
+}
+
+// watched follows an allow with the report of the writes it grants on the
+// watched paths it can meet, outside the directories where nothing is
+// watched. It grants nothing the allow did not.
+func (p *profile) watched(ops string, pat glob.Pattern) {
+	var writes []string
+	for _, op := range strings.Fields(ops) {
+		if strings.HasPrefix(op, "file-write") {
+			writes = append(writes, op)
+		}
+	}
+	var watch []string
+	for _, w := range p.watch {
+		if meets(pat, w) {
+			watch = append(watch, pathFilters(w))
+		}
+	}
+	if len(writes) == 0 || len(watch) == 0 {
+		return
+	}
+	fmt.Fprintf(p, "(allow %s (require-all (require-any %s) (require-any %s)", strings.Join(writes, " "), pathFilters(pat), strings.Join(watch, " "))
+	for _, dir := range policy.Unwatched {
+		fmt.Fprintf(p, " (require-not (regex %s))", quote("/"+regexLiteral(dir)+"/"))
+	}
+	fmt.Fprintf(p, ") (with report)%s)\n", p.message)
+}
+
+// meets says whether two patterns may cover a path in common: a literal path
+// that the other covers, or two whose leading directories lie one in the
+// other. It may say yes wrongly, never no.
+func meets(a, w glob.Pattern) bool {
+	if a.Literal() {
+		return w.Match(a.String())
+	}
+	if w.Literal() {
+		return a.Match(w.String())
+	}
+	da, dw := glob.Fold(a.Dir()), glob.Fold(w.Dir())
+	inside := func(x, y string) bool { return x == y || y == "/" || strings.HasPrefix(x, y+"/") }
+	return inside(da, dw) || inside(dw, da)
+}
+
+// regexLiteral escapes a name for a regular expression.
+func regexLiteral(s string) string {
+	return strings.NewReplacer(".", `\.`).Replace(s)
+}
+
 // action says whether an operation changes, creates, or removes a file, starts
 // a program, or listens or connects on this machine. Every network allow of a
 // profile is for loopback or a Unix socket; other hosts go through the proxy.
@@ -128,6 +186,9 @@ func (p *profile) deny(ops, filter string) {
 // suite checks that.
 func Compile(p *policy.Policy, o Options) string {
 	b := newProfile(o)
+	for _, r := range p.Watch {
+		b.watch = append(b.watch, r.Path)
+	}
 	b.WriteString("(deny default" + b.message + ")\n")
 
 	b.section("baseline")
@@ -145,12 +206,12 @@ func Compile(p *policy.Policy, o Options) string {
 	// back an allow for file-write-create.
 	for _, r := range p.ListDirs {
 		if policy.Decide(p, event.Event{Kind: event.FSRead, Target: r.Path.Dir()}).Allow {
-			b.allow("file-read-data", pathFilters(r.Path))
+			b.allowPath("file-read-data", r.Path)
 		}
 	}
 	for _, r := range p.MakeDirs {
 		if policy.Decide(p, event.Event{Kind: event.FSWrite, RawOp: event.OpCreate, Target: r.Path.Dir()}).Allow {
-			b.allow(event.OpCreate, pathFilters(r.Path))
+			b.allowPath(event.OpCreate, r.Path)
 		}
 	}
 
@@ -200,13 +261,13 @@ func (b *profile) guarded(p *policy.Policy) {
 		if !g.WriteOnly {
 			for _, r := range p.Read {
 				if names(r) {
-					b.allow(readOps, pathFilters(r.Path))
+					b.allowPath(readOps, r.Path)
 				}
 			}
 		}
 		for _, r := range p.Write {
 			if names(r) {
-				b.allow(readOps+" "+writeOps, pathFilters(r.Path))
+				b.allowPath(readOps+" "+writeOps, r.Path)
 			}
 		}
 	}
@@ -216,13 +277,13 @@ func (b *profile) files(p *policy.Policy, include func(policy.Rule) bool) {
 	b.section("filesystem.read")
 	for _, r := range p.Read {
 		if include(r) {
-			b.allow(readOps, pathFilters(r.Path))
+			b.allowPath(readOps, r.Path)
 		}
 	}
 	b.section("filesystem.write")
 	for _, r := range p.Write {
 		if include(r) {
-			b.allow(readOps+" "+writeOps, pathFilters(r.Path))
+			b.allowPath(readOps+" "+writeOps, r.Path)
 		}
 	}
 }

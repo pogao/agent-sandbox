@@ -5,7 +5,10 @@ does not allow is denied. `asbx run --policy FILE -- COMMAND` enforces it.
 
 Without `--policy`, `asbx run` uses the preset `default` and says so in one line. It gives the
 command a throwaway home with a git identity of its own, lets it write only in the workspace, and
-keeps it from the settings in the workspace that agents act on later, whichever agent runs. To
+keeps it from the settings in the workspace that agents act on later, whichever agent runs, and
+from the files there that editors and other tools act on by themselves (`filesystem.guard_write`).
+When the run ends, it names the build files, CI workflows, and agent instructions that the run
+changed (`filesystem.watch_write`). To
 that it adds the preset of the agent that the command names, and `toolchain/homebrew` if the
 program lies there. Only the command counts: nothing in the workspace picks a preset, and a
 program in the workspace picks none. The run writes what it chose to `default-policy.yaml` in its
@@ -74,7 +77,8 @@ presets. That takes about five failed runs, because a program stops at the first
 5. **A wildcard does not open a guarded place.** The places on [the guarded list](#the-guarded-list)
    open only to a rule that names them, such as `~/.config/gh/**`, and not to `~/.config/**` or
    `~/**`. This is the one exception to rule 2: an allow that only spans a guarded place is denied
-   there, even though no deny was written.
+   there, even though no deny was written. A place of `filesystem.guard_write` is stricter: only a
+   rule that names one file there exactly, with no wildcard, opens that file.
 6. **A run cannot change its own policy files, its own trace, or the `asbx` program.**
 7. **File names, sizes and times are visible everywhere.** Only contents are controlled.
 8. **A file rule covers the way there.** The directories that lead to a path of a rule can be listed,
@@ -156,6 +160,39 @@ filesystem:
   deny_write: ["${workspace}/.github/**"]
   not_needed: ["~/Library/Preferences/mytool.plist"]
 ```
+
+### `filesystem.guard_write`, `filesystem.watch_write`
+
+`guard_write` lists files that other programs act on by themselves, later, such as an editor's
+tasks. They can be read, but not changed, unless a write rule names one of them exactly, with no
+wildcard: that rule opens the one file, and the directories that lead to it, and nothing beside
+it. So an overlay can open one file for one run, which it cannot do for `deny_write`, since deny
+beats allow. A deny and the sensitive list still beat the rule that names the file. `policy lint`
+warns about every rule that opens one.
+
+`watch_write` lists files whose changes the owner should see, such as build files and the
+instructions an agent reads in its next session. It allows nothing and blocks nothing. A write
+that another rule allows there is logged at every level, marked `watched`, and the run's last
+line names the files changed. Nothing is watched inside a `.git` or `node_modules` directory:
+git and package managers write those names there all the time.
+
+```yaml
+filesystem:
+  write: ["${workspace}/**", "${workspace}/.vscode/settings.json"]
+  guard_write: ["${workspace}/**/.vscode/**"]
+  watch_write: ["${workspace}/**/Makefile"]
+```
+
+Here the run may change `.vscode/settings.json`, but not `.vscode/tasks.json`, and every change to
+a `Makefile` is reported.
+
+The built-in default guards, anywhere in the workspace: `.vscode`, `.idea`, `*.code-workspace`,
+`.envrc`, `.husky`, `.pre-commit-config.yaml`, `.devcontainer`, and `.devcontainer.json`. It
+watches, anywhere in the workspace: `Makefile`, `package.json`, `.npmrc`, `.yarnrc.yml`,
+`.cargo/config.toml`, `.cargo/config`, `.bazelrc`, `.tool-versions`, `.mise.toml`, `.gitmodules`,
+`.gitattributes`, `.github/workflows`, `.gitlab-ci.yml`, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`,
+`.cursorrules`, `.github/copilot-instructions.md`, and `HEAD`, which a bare repository made
+without a `.git` needs.
 
 ### `network.allow`, `network.deny`
 
@@ -564,17 +601,19 @@ each report of the kernel and for each request through the proxy, in the order t
 with its own time. The trace stays as it was, a merged set for the policy tools; the log is for
 people. The run ends with a line that says where the log is, how many entries it has, and how many
 are denials, and counts the lines where the sandbox did not do what the policy says (there should
-be none; please report one).
+be none; please report one). If the run changed files of `filesystem.watch_write`, one more line
+names up to ten of them, each as `asbx log` prints it, and how many there were.
 
 ```
-asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--hosts] DIR|FILE
+asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--watched] [--hosts] DIR|FILE
 ```
 
 `asbx log` prints one entry to a line: the time, `DENY` or `allow`, the kind, the target, the
 program and its process, and what decided. It writes the homes as a policy does, `~` for the run's
 home and, after a run with a throwaway home, `${realhome}` for the account's, the longer first, in
 every path and rule it prints; the file keeps the full paths. `--kind fs` and `--kind net` stand
-for every kind of file or network access. `--hosts` prints one row per host, with the connections
+for every kind of file or network access. `--watched` keeps only the changes to files of
+`filesystem.watch_write`. `--hosts` prints one row per host, with the connections
 allowed and denied and the bytes sent and received, of the connections the filter selects; a tunnel
 without a closing line is named as such, not counted as no bytes. `--follow` prints entries as they
 come, until the run ends. The reader says so when the log has no footer, when its last line is cut
@@ -598,7 +637,8 @@ the trace, and the kernel refuses a hard link to a file the run may not write. L
   event (`rule`, `sensitive list`, `guarded list`, `not needed`, `no rule`, `not controlled`, or
   `baseline`; `--anonymous` and `local address` for refusals that are not the policy's; in observe
   mode only what every mode denies is named, and the rest of its refusals say `observe`);
-  `differs` when Decide disagrees with what happened; `proc`, `pid`, `op`, and `count` (the kernel
+  `differs` when Decide disagrees with what happened; `watched` for an allowed change to a file of
+  `filesystem.watch_write`, which is logged at every level; `proc`, `pid`, `op`, and `count` (the kernel
   merges repeats) for the kernel; `conn`, `method`, `url`, `query_bytes`, `status`, `sent`,
   `received`, and `ms` for the proxy. A connection through the proxy has a `net.connect` line when
   it is decided and a `net.close` line with its bytes when it ends; a plain `http` request has one
@@ -612,7 +652,7 @@ the trace, and the kernel refuses a hard link to a file the run may not write. L
   program's name, and 128 of an operation. What is longer is cut at the start of a character, and
   `cut` names each field that was cut with its length in bytes, as `{"target": 80012}`; the entry
   stays, with its verdict.
-- The last line is the footer: `end`, `exit_code`, `lines`, `denied`, `differs`, the heartbeats sent
+- The last line is the footer: `end`, `exit_code`, `lines`, `denied`, `differs`, `watched`, the heartbeats sent
   and lost, how late the kernel's reports arrived (`kernel_delay_ms`, median and longest), `dropped`,
   `foreign` (reports of other programs that held the run's tag inside a name, or named a path in
   one of the run's directories: they are left out), `unparsed`, `cut_reports`, `proxy_open` (see
@@ -706,7 +746,7 @@ adds at most a few reports of other programs a minute, which are counted as `for
 | Gap | Severity | Why it stays |
 |-----|----------|--------------|
 | With a deny such as `${workspace}/*/secret` or `${workspace}/**/*.pem`, a directory that the wildcard stands for can be renamed to a place the deny does not cover, and the file read there | Low | Preventing it would forbid removing any file beside that directory. `policy lint` warns. Name the directory, or start the pattern with `/**/` |
-| An agent can build a git repository in an ordinary directory, such as `docs/`, without a `.git`. Git takes it for a bare one, and `git status` there, outside the sandbox, runs a command from its config. Many shell prompts call git by themselves | Medium | `HEAD`, `config`, and `objects` are ordinary names, and agents and Go keep such repositories themselves. Run `git config --global safe.bareRepository explicit` once, outside the sandbox. Git then ignores them |
+| An agent can build a git repository in an ordinary directory, such as `docs/`, without a `.git`. Git takes it for a bare one, and `git status` there, outside the sandbox, runs a command from its config. Many shell prompts call git by themselves | Medium | `HEAD`, `config`, and `objects` are ordinary names, and agents and Go keep such repositories themselves. Under the built-in default, a `HEAD` written outside `.git` is named when the run ends (`filesystem.watch_write`). Run `git config --global safe.bareRepository explicit` once, outside the sandbox. Git then ignores them |
 | The hooks and config of a git submodule whose name holds a slash (`.git/modules/a/b`) can be replaced by moving its directory away and back, if the submodule was added during the run | Low | Those that exist when the run starts are guarded. Git replaces its own files there in the same way, and the kernel does not say which is a directory |
 | A `.env` that is a symlink to a file with another name can be read, if it lies more than one level below the workspace or was made during the run | Low | The kernel reports the resolved name. A run looks for such links when it starts. Deny the real file |
 | `localhost:*` does not cover ports that were in use when the run started, but does cover a service that starts later | Low | Seatbelt cannot tell whose port it is |
@@ -721,7 +761,10 @@ adds at most a few reports of other programs a minute, which are counted as `for
 | A refused `access(2)` leaves no trace | Not a hole, but it hides why a program fails | macOS does not log it. A program that checks a file before it opens it, as git does with its settings, just fails. Record the task once with `asbx observe` and give that trace to `suggest` |
 | A directory that holds several projects, such as `~/repos`, is accepted as a workspace, and a run there may write all of them | Medium | Nothing tells a directory of projects from one project. Run from the project itself |
 | A run can rewrite or delete the history of the workspace's repository: its refs and objects under `.git` can be written, and work that is not committed has no copy at all. Version control, the remedy for damage in the workspace that `../PLAN.md` §1.4 names, can go with it | Medium | A commit writes objects and refs. Not tried yet: copying the workspace with APFS copy-on-write (`cp -c -R`) before the run into a place the run cannot write, or recording the refs and a commit of the working tree and denying deletion in `.git/objects` |
-| Files in the workspace that other programs act on later, without a review, stay writable: editor tasks and settings (`.vscode/tasks.json`, `.idea`), `.envrc`, `.devcontainer`, CI workflows (`.github/workflows`), `.pre-commit-config.yaml`, and the instructions an agent reads in its next session (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`). The built-in default keeps only the settings of agents from being changed | Accepted | A list of such names collides with ordinary work on a repository and then erodes (`research-exceptions.md`, lesson 4); `../PLAN.md` §1.4 accepts what an agent writes in the workspace. Review them with the rest of the change, or close one for a project with `filesystem.deny_write` |
+| The instructions an agent reads in its next session (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.github/copilot-instructions.md`), build files, and CI workflows stay writable under the built-in default. Their changes are logged and named when the run ends, not refused | Accepted | Changing them is ordinary work on a repository. Review the files the run names, or close one for a project with `filesystem.deny_write` |
+| The built-in default guards editor, direnv, hook-manager, and dev-container files only in the workspace. A run can make such a file in `${tmp}` inside a new directory and move that directory into the workspace below its top level, as `sub/new/.envrc`. At the top level the move is refused, since the guard covers the directory itself. Watched files moved in that way are not named either | Low | The kernel judges a rename by its two names, not by what the directory holds. A guard for every path would break Go's module cache, whose zips hold such files. Look for these names in the change |
+| A change to a watched file is reported only when the kernel reports it. So a write under a path of more than about 940 bytes, whose report the kernel cuts, is not marked `watched`, and observe marks nothing, since its policy has no list | Low | See the cut reports of the log |
+| Nothing is watched inside `.git` or `node_modules` | Limit | Git writes `HEAD` and package managers write `package.json` there on every run. `.git/hooks` is on the sensitive list |
 | A process that starts its own session (`setsid`) keeps running after the run | Low | macOS offers no way to find it again. It stays in the sandbox and has lost the proxy. The same goes for background processes of an interactive run |
 | Data can leave through any host the policy allows | Accepted | See `../PLAN.md` §1.4 |
 | With `packages.proxy`, the run can fetch any package hosted on a code host the policy allows straight from that host, past the proxy and its checks: `GOPROXY=direct` or `GOPRIVATE` for every Go module there, `npm install github:owner/repo`, `pip install git+https://...`, a `git:` source in a Gemfile, or any git or tarball URL. Allowing `github.com` to push opens this for everything hosted on GitHub | Medium | The policy language knows hosts, not what is fetched from them. `policy lint` warns about the common code hosts. Allow one only if the task needs it |

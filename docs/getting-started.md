@@ -42,7 +42,7 @@ Check that it runs:
 ```
 $ asbx help
 usage:
-  asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--hosts] DIR|FILE
+  asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--watched] [--hosts] DIR|FILE
   asbx observe [--workspace DIR] [--allow-write PATH]... [--out DIR] ...
   ...
 ```

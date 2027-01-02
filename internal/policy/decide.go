@@ -43,6 +43,9 @@ type Decision struct {
 	Origin Origin
 	// Note explains a decision that the rule's text alone does not.
 	Note string
+	// Watched marks an allowed write to a path of filesystem.watch_write,
+	// which every level of the log reports.
+	Watched bool
 }
 
 // Decide is the definition of what a policy means. Deny beats allow, the floor
@@ -53,7 +56,9 @@ func Decide(p *Policy, e event.Event) Decision {
 	case event.FSMeta, event.Plumbing:
 		return Decision{Allow: true, Reason: Uncontrolled}
 	case event.FSRead, event.FSWrite:
-		return p.decideFile(e)
+		d := p.decideFile(e)
+		d.Watched = d.Allow && e.Kind == event.FSWrite && p.Watches(e.Target)
+		return d
 	case event.ProcExec:
 		return p.decideExec(e)
 	case event.NetConnect, event.NetListen:
@@ -162,6 +167,11 @@ func (p *Policy) decideFile(e event.Event) Decision {
 	}
 	if len(guards) > 0 {
 		g := guards[len(guards)-1]
+		if g.Exact {
+			d := by(ByDeny, g.Rule)
+			d.Note = "other programs act on this file later; a write rule that names it exactly, with no wildcard, opens it and nothing else, such as " + p.Dirs.Short(e.Target) + " in an --overlay"
+			return d
+		}
 		d := by(ByGuard, g.Rule)
 		d.Note = "on the built-in guarded list (" + g.What + "): a wider rule does not open it, only one that names it, such as " + g.Text
 		return d
@@ -172,6 +182,43 @@ func (p *Policy) decideFile(e event.Event) Decision {
 		return d
 	}
 	return Decision{Reason: ByDefault}
+}
+
+// Watches reports whether a write to a path is reported at every level of the
+// log: a pattern of filesystem.watch_write covers it, and it does not lie in a
+// directory of Unwatched. The compiler gives the same test to the kernel.
+func (p *Policy) Watches(target string) bool {
+	if len(p.Watch) == 0 {
+		return false
+	}
+	folded := glob.Fold(target)
+	for _, dir := range Unwatched {
+		if strings.Contains(folded, "/"+dir+"/") {
+			return false
+		}
+	}
+	_, ok := firstPath(p.Watch, glob.NewPath(target))
+	return ok
+}
+
+// Unwatched directories are managed by programs that write the names of
+// filesystem.watch_write there in ordinary work, and their contents run or
+// take effect as a whole: git writes HEAD on every commit, and npm a
+// package.json for every package it installs.
+var Unwatched = []string{".git", "node_modules"}
+
+// Short writes a path the way a policy would, with the run's own directories
+// as variables.
+func (d Dirs) Short(target string) string {
+	for _, v := range []struct{ dir, name string }{{d.Workspace, "${workspace}"}, {d.Tmp, "${tmp}"}, {d.State(), "${state}"}, {d.Home, "~"}, {d.RealHome, "${realhome}"}} {
+		if v.dir == "" {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(target, v.dir); ok && (rest == "" || rest[0] == '/') {
+			return v.name + rest
+		}
+	}
+	return target
 }
 
 // guards returns the guarded places that hold a path, for the given access,

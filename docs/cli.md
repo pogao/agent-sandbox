@@ -10,7 +10,7 @@ Every command and flag of `asbx`, checked against the usage text and the flag de
 
 ```
 usage:
-  asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--hosts] DIR|FILE
+  asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--watched] [--hosts] DIR|FILE
   asbx observe [--workspace DIR] [--allow-write PATH]... [--out DIR] [--tmp DIR] [--agent NAME] [--agent-version V] [--driver NAME] [--label K=V]... [--plumbing-port N]... [--anonymous] -- COMMAND
   asbx policy check --policy FILE [--invariants FILE|builtin] [--json] [--workspace DIR] TRACE...
   asbx policy compile --policy FILE [--overlay FILE]... [--workspace DIR] [--log denied|actions|all]
@@ -85,7 +85,9 @@ Before the command starts, it checks the workspace (see
 [Troubleshooting](troubleshooting.md#the-run-refuses-the-workspace)), protects the policy files, the
 output directory, and the `asbx` program, denies the control sockets that the environment names and
 the terminals of other windows, and prepares a throwaway home if the policy asks for one. After the
-command ends, it prints the report of denials and the line with the access log's path.
+command ends, it prints the report of denials and the line with the access log's path, and, if the
+command changed files of `filesystem.watch_write`, a line that names them (see [The access
+log](access-log.md#files-that-other-programs-act-on-later)).
 
 Errors: `missing the command to run; put it after "--"`; `exec: "NAME": executable file not found in
 $PATH`; `workspace DIR does not exist`, `is not a directory`, or `cannot be read: permission
@@ -114,7 +116,7 @@ when the trace may be incomplete because the kernel dropped reports.
 ## asbx log
 
 ```
-asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--hosts] DIR|FILE
+asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--watched] [--hosts] DIR|FILE
 ```
 
 Prints an access log, one entry to a line. The argument is a run's output directory (the file
@@ -128,6 +130,7 @@ holds no account name; the file keeps the full paths. See [The access log](acces
 | `--verdict allow\|deny` | Only entries with that verdict. Lines without a verdict, such as `net.close`, are left out |
 | `--kind KIND` | Only entries of that kind. `fs` stands for every file kind, `net` for every network kind. Repeatable |
 | `--proc NAME` | Only entries of the program with exactly that name. Proxy entries have no program |
+| `--watched` | Only the allowed changes to files of `filesystem.watch_write`, which other programs act on later |
 | `--hosts` | One row per host instead of entries: connections allowed and denied, bytes sent and received, of the entries the filter selects. Does not go with `--follow` |
 
 Errors: `--verdict "X": want allow or deny`; "--hosts sums up a whole log, so it does not go with

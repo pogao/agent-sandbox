@@ -183,6 +183,9 @@ func (e Entry) Text(h event.Homes) string {
 			fmt.Fprintf(&b, " at %s", Show(e.Origin))
 		}
 	}
+	if e.Watched {
+		b.WriteString("  WATCHED: other programs act on this file later")
+	}
 	if e.Differs {
 		b.WriteString("  DIFFERS FROM THE POLICY")
 	}
@@ -225,6 +228,9 @@ func (f Footer) Text(h event.Homes) string {
 	fmt.Fprintf(&b, "asbx: ended %s with exit code %d; %d entries, %d of them denied", f.End.Local().Format(time.DateTime+" -0700"), f.ExitCode, f.Lines, f.Denied)
 	if f.Differs > 0 {
 		fmt.Fprintf(&b, "; %d where the sandbox did not do what the policy says", f.Differs)
+	}
+	if f.Watched > 0 {
+		fmt.Fprintf(&b, "; %d changes of files that other programs act on later (--watched lists them)", f.Watched)
 	}
 	if f.Heartbeats > 0 || f.HeartbeatsLost > 0 {
 		fmt.Fprintf(&b, "\nasbx: heartbeats: %d sent, %d lost", f.Heartbeats, f.HeartbeatsLost)

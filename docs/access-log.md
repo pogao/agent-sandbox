@@ -21,7 +21,7 @@ It is JSON Lines:
 - each entry has a time, a source (`kernel` or `proxy`), a kind, a target, and a verdict, and where
   they apply what decided it (`by`, `rule`, `origin`), the program and its process id, the operation,
   and a count of merged repeats; proxy entries have a connection number, bytes, a status, and a
-  duration;
+  duration; an allowed change to a file of `filesystem.watch_write` has `"watched": true`;
 - the last line is a footer: the end time, the exit code, counts, the heartbeats sent and lost, how
   late the kernel's reports came, and why the log may be incomplete.
 
@@ -97,9 +97,33 @@ $ asbx log --kind net ../out/refusals
   file or network kind.
 - `--verdict allow` or `--verdict deny` keeps one verdict.
 - `--proc NAME` keeps one program, by its exact name.
+- `--watched` keeps the changes to files that other programs act on later (below).
 - `--follow` prints entries as they come, until the run ends. Start it in another terminal while a run
   goes.
 - `--hosts` sums up the network instead of listing entries.
+
+### Files that other programs act on later
+
+Some files in the workspace are acted on later by a program outside the sandbox: `make` reads a
+`Makefile`, CI runs a workflow, and the next agent session reads `AGENTS.md` or `CLAUDE.md`. The
+built-in default lets the run change them and lists them in `filesystem.watch_write`; see [the
+reference](policy-reference.md#filesystemguard_write-filesystemwatch_write) for the list. An allowed
+change to one is logged at every level, even at `denied`, marked `WATCHED`, and the run ends with a
+line that names them:
+
+```
+asbx: the run changed 2 files that other programs act on later: Makefile, sub/AGENTS.md; asbx log --watched ../out/run lists them
+$ asbx log --watched ../out/run
+...
+09:15:08.252  allow  fs.write     /private/tmp/demo/Makefile  sh[98700]  (file-write-create)  by rule: "filesystem.write ${workspace}/**" at preset:default:12:7  WATCHED: other programs act on this file later
+09:15:08.253  allow  fs.write     /private/tmp/demo/sub/AGENTS.md  sh[98700]  (file-write-create)  by rule: "filesystem.write ${workspace}/**" at preset:default:12:7  WATCHED: other programs act on this file later
+asbx: ended ... with exit code 0; 2 entries, 0 of them denied; 2 changes of files that other programs act on later (--watched lists them)
+```
+
+Read those files before you run `make`, push, or start the agent again. Both the line and `asbx log`
+take the names from the kernel's reports, never by opening a file of the workspace, and quote a name
+as the entries do. The line names up to ten files; `asbx log --watched` lists them all. Nothing is
+watched inside `.git` or `node_modules`, and observe marks nothing, since its policy is empty.
 
 ## The network in the log
 

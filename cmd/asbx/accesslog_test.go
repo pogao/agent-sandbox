@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/pogao/agent-sandbox/internal/accesslog"
 	"github.com/pogao/agent-sandbox/internal/backend"
@@ -317,5 +318,47 @@ func TestLogNamesNothingForReportsNotRead(t *testing.T) {
 	}
 	if got[2].By == "" {
 		t.Errorf("a report that was read names what decided it: %+v", got[2])
+	}
+}
+
+// The run's last line about watched files names each path as asbx log would,
+// whatever it holds, says how many there are, and stays one line.
+func TestWatchedLine(t *testing.T) {
+	d := policy.Dirs{Workspace: "/w/proj", Home: "/h", RealHome: "/h", Tmp: "/t"}
+	var w watchedPaths
+	if got := w.line(d, "/o"); got != "" {
+		t.Errorf("nothing watched: %q", got)
+	}
+	names := []string{"Makefile", "a/AGENTS.md", "new\nline/CLAUDE.md", "esc\x1b[2J/Makefile", "bidi\u202egnp/AGENTS.md", "del\x7f/package.json", "cr\r/Makefile"}
+	for _, n := range names {
+		w.add(d.Workspace + "/" + n)
+		w.add(d.Workspace + "/" + n) // once each
+	}
+	w.add("/t/build/Makefile")
+	got := w.line(d, "/o/run 1")
+	if strings.Count(got, "\n") != 1 || !strings.HasSuffix(got, "\n") {
+		t.Fatalf("not one line: %q", got)
+	}
+	for _, r := range strings.TrimSuffix(got, "\n") {
+		if !unicode.IsPrint(r) {
+			t.Errorf("the line holds %q: %q", r, got)
+		}
+	}
+	for _, want := range []string{"asbx: the run changed 8 files that other programs act on later: Makefile, a/AGENTS.md, ", `"new\nline/CLAUDE.md"`, `"esc\x1b[2J/Makefile"`,
+		`"bidi\u202egnp/AGENTS.md"`, `"del\x7f/package.json"`, `"cr\r/Makefile"`, "${tmp}/build/Makefile", `; asbx log --watched "/o/run 1" lists them`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the line lacks %s: %s", want, got)
+		}
+	}
+	for i := 0; i < maxWatched+5; i++ {
+		w.add(fmt.Sprintf("%s/m%d/Makefile", d.Workspace, i))
+	}
+	if got := w.line(d, "/o"); !strings.Contains(got, "changed more than 1000 files") || !strings.Contains(got, "m1/Makefile, and more;") || strings.Contains(got, "m2/") {
+		t.Errorf("many: %s", got)
+	}
+	var one watchedPaths
+	one.add("/w/proj/AGENTS.md")
+	if got := one.line(d, "/o"); got != "asbx: the run changed 1 file that other programs act on later: AGENTS.md; asbx log --watched /o lists them\n" {
+		t.Errorf("one: %q", got)
 	}
 }

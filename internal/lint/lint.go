@@ -62,6 +62,20 @@ const (
 	ClientEnv     = "client-env"     // with a package proxy, env.set of a variable that points a client
 )
 
+// opensGuardWrite returns the place of filesystem.guard_write that a write
+// rule names, and so opens.
+func (l linter) opensGuardWrite(r policy.Rule) (policy.FloorRule, bool) {
+	if r.Section != "filesystem.write" {
+		return policy.FloorRule{}, false
+	}
+	for _, g := range l.p.Guarded {
+		if g.Exact && l.p.Names(r, g) {
+			return g, true
+		}
+	}
+	return policy.FloorRule{}, false
+}
+
 // Finding is one thing to act on or to count.
 type Finding struct {
 	Severity Severity
@@ -97,6 +111,11 @@ func Lint(p *policy.Policy, doc *policy.Document) []Finding {
 		}
 		if msg := l.redundant(i); msg != "" {
 			out = append(out, finding(Info, Redundant, r, msg))
+		}
+	}
+	for _, r := range l.allow {
+		if g, ok := l.opensGuardWrite(r); ok && !isPreset(r.Origin) {
+			out = append(out, finding(Warning, RunsLater, r, fmt.Sprintf("opens a file that other programs act on later, which %s at %s keeps from wider rules. Name it in an --overlay for the run that needs it", g.Rule, g.Origin)))
 		}
 	}
 	for _, r := range slices.Concat(l.p.Deny, l.p.DenyWrite) {
@@ -568,6 +587,12 @@ func (l linter) allowCovers(a, b policy.Rule) bool {
 	}
 	if l.p.HiddenHome != nil && b.ReachesHiddenHome() && !a.ReachesHiddenHome() {
 		return false
+	}
+	// A rule that opens a guarded place is not covered by one that does not.
+	for _, g := range l.p.Guarded {
+		if (!g.WriteOnly || b.Section == "filesystem.write") && g.Path.Covers(b.Path) && l.p.Names(b, g) && !l.p.Names(a, g) {
+			return false
+		}
 	}
 	return a.Path.Covers(b.Path)
 }

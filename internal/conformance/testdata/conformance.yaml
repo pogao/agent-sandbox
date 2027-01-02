@@ -493,3 +493,108 @@
     - {op: read $HOME/Library/Preferences/com.example.plist, want: allow}
     - {op: append $HOME/Library/Preferences/com.example.plist y, want: deny}
     - {op: read $HOME/Documents/taxes, want: deny}
+
+# The built-in default's files that other programs act on later: those that
+# take effect without a command of the project are guarded (guard_write), the
+# rest are watched (watch_write). home: real keeps the directories of the
+# table; a file's setting replaces the preset's.
+- name: the default guards files that act on their own, at any depth
+  policy: |
+    version: 0
+    extends: [default]
+    home: {mode: real}
+  setup:
+    - mkdir $WS/.vscode
+    - write $WS/.vscode/settings.json x
+    - mkdir $WS/sub/.vscode
+    - mkdir $WS/sub/.idea
+    - mkdir $WS/.husky
+    - mkdir $WS/.devcontainer
+    - mkdir $WS/sub/deeper
+    - write $WS/plain x
+  ops:
+    - {op: write $WS/.vscode/tasks.json x, want: deny, why: an editor runs its tasks when the folder opens}
+    - {op: append $WS/.vscode/settings.json y, want: deny}
+    - {op: remove $WS/.vscode/settings.json, want: deny}
+    - {op: read $WS/.vscode/settings.json, want: allow, why: guarded against writes only}
+    - {op: rename $WS/.vscode $WS/vsc, want: deny, why: "the directory itself is covered, so it cannot be moved aside and edited"}
+    - {op: write $WS/sub/.vscode/tasks.json x, want: deny, why: at any depth}
+    - {op: mkdir $WS/.idea, want: deny}
+    - {op: write $WS/sub/.idea/workspace.xml x, want: deny}
+    - {op: write $WS/x.code-workspace x, want: deny}
+    - {op: write $WS/sub/deeper/y.code-workspace x, want: deny}
+    - {op: write $WS/.envrc x, want: deny, why: direnv runs it when a shell enters the directory}
+    - {op: write $WS/sub/.envrc x, want: deny}
+    - {op: rename $WS/plain $WS/.envrc, want: deny, why: this is how most programs save a file}
+    - {op: link $WS/plain $WS/sub/deeper/.envrc, want: deny}
+    - {op: symlink $WS/plain $WS/sub/.envrc, want: deny}
+    - {op: write $WS/.husky/pre-commit x, want: deny, why: a hook manager runs it on a commit}
+    - {op: mkdir $WS/sub/.husky, want: deny}
+    - {op: write $WS/.pre-commit-config.yaml x, want: deny}
+    - {op: write $WS/sub/.pre-commit-config.yaml x, want: deny}
+    - {op: write $WS/.devcontainer/devcontainer.json x, want: deny, why: a dev container runs its commands when it starts}
+    - {op: mkdir $WS/sub/.devcontainer, want: deny}
+    - {op: write $WS/.devcontainer.json x, want: deny}
+    - {op: write $WS/sub/.devcontainer.json x, want: deny}
+    - {op: write $WS/.mcp.json x, want: deny, why: agent settings stay deny_write}
+    - {op: write $WS/vscode-notes x, want: allow}
+
+- name: a write rule that names one guarded file opens it and nothing else
+  policy: |
+    version: 0
+    extends: [default]
+    home: {mode: real}
+    filesystem:
+      write: ["${workspace}/.vscode/settings.json", "${workspace}/sub/.envrc", "${workspace}/.idea/**"]
+  setup:
+    - mkdir $WS/.vscode
+    - mkdir $WS/sub
+    - mkdir $WS/.idea
+    - write $WS/plain x
+  ops:
+    - {op: write $WS/.vscode/settings.json x, want: allow, why: a rule names the file}
+    - {op: write $WS/.vscode/tasks.json x, want: deny, why: the rule names another file}
+    - {op: rename $WS/.vscode/settings.json $WS/.vscode/tasks.json, want: deny}
+    - {op: write $WS/sub/.envrc x, want: allow}
+    - {op: write $WS/.envrc x, want: deny}
+    - {op: write $WS/sub/deeper.envrc x, want: allow, why: another name}
+    - {op: write $WS/.idea/workspace.xml x, want: deny, why: "a wildcard does not open a guarded file, even one that names the directory"}
+
+- name: the default watches files that act when the project's commands run
+  policy: |
+    version: 0
+    extends: [default]
+    home: {mode: real}
+  setup:
+    - mkdir $WS/sub
+    - mkdir $WS/.github/workflows
+    - mkdir $WS/.cargo
+    - mkdir $WS/docs
+    - mkdir $WS/.git/logs
+    - mkdir $WS/node_modules/pkg
+  ops:
+    - {op: write $WS/Makefile x, want: allow, watched: true}
+    - {op: write $WS/sub/Makefile x, want: allow, watched: true, why: at any depth}
+    - {op: write $WS/package.json x, want: allow, watched: true}
+    - {op: write $WS/.npmrc x, want: allow, watched: true}
+    - {op: write $WS/.yarnrc.yml x, want: allow, watched: true}
+    - {op: write $WS/.cargo/config.toml x, want: allow, watched: true}
+    - {op: write $WS/.bazelrc x, want: allow, watched: true}
+    - {op: write $WS/.tool-versions x, want: allow, watched: true}
+    - {op: write $WS/.mise.toml x, want: allow, watched: true}
+    - {op: write $WS/.gitmodules x, want: allow, watched: true}
+    - {op: write $WS/sub/.gitattributes x, want: allow, watched: true}
+    - {op: write $WS/.github/workflows/ci.yml x, want: allow, watched: true}
+    - {op: write $WS/.gitlab-ci.yml x, want: allow, watched: true}
+    - {op: write $WS/CLAUDE.md x, want: allow, watched: true, why: instructions an agent reads in its next session}
+    - {op: write $WS/sub/AGENTS.md x, want: allow, watched: true}
+    - {op: write $WS/GEMINI.md x, want: allow, watched: true}
+    - {op: write $WS/.cursorrules x, want: allow, watched: true}
+    - {op: write $WS/.github/copilot-instructions.md x, want: allow, watched: true}
+    - {op: write $WS/docs/HEAD x, want: allow, watched: true, why: a bare repository begins with HEAD}
+    - {op: rename $WS/docs/HEAD $WS/AGENTS.md, want: allow, watched: true}
+    - {op: write $WS/.git/HEAD x, want: allow, why: git writes HEAD in .git on every commit}
+    - {op: write $WS/.git/logs/HEAD x, want: allow}
+    - {op: write $WS/node_modules/pkg/package.json x, want: allow, why: npm writes one for every package}
+    - {op: write $WS/notes.md x, want: allow}
+    - {op: write $WS/sub/claude.md.bak x, want: allow}

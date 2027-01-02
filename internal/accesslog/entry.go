@@ -46,6 +46,9 @@ type Entry struct {
 	Rule    string `json:"rule,omitempty"`
 	Origin  string `json:"origin,omitempty"`
 	Differs bool   `json:"differs,omitempty"`
+	// Watched marks an allowed write to a path that other programs act on
+	// later (filesystem.watch_write), which every level reports.
+	Watched bool `json:"watched,omitempty"`
 
 	Proc string `json:"proc,omitempty"`
 	PID  int    `json:"pid,omitempty"`

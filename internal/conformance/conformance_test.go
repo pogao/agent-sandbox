@@ -16,6 +16,7 @@ import (
 
 	"github.com/goccy/go-yaml"
 
+	"github.com/pogao/agent-sandbox/internal/accesslog"
 	"github.com/pogao/agent-sandbox/internal/event"
 	"github.com/pogao/agent-sandbox/internal/policy"
 	"github.com/pogao/agent-sandbox/presets"
@@ -36,6 +37,9 @@ type opCase struct {
 	// Events replaces the events derived from Op; empty means Decide has
 	// nothing to say about it.
 	Events *[]string `yaml:"events"`
+	// Watched says that the allowed write is reported at every level of the
+	// log (filesystem.watch_write); without it, no write of the operation is.
+	Watched bool `yaml:"watched"`
 }
 
 func loadTable(t *testing.T) []group {
@@ -259,14 +263,22 @@ func TestDecide(t *testing.T) {
 				if len(evs) == 0 {
 					continue
 				}
-				got, by := "allow", ""
+				got, by, watched := "allow", "", false
 				for _, e := range evs {
-					if d := policy.Decide(p, e); !d.Allow {
+					d := policy.Decide(p, e)
+					if !d.Allow {
 						got, by = "deny", string(e.Kind)+" "+e.Target+": "+string(d.Reason)+" "+d.Rule
 					}
+					watched = watched || d.Watched
 				}
 				if got != c.Want {
 					t.Errorf("%s: Decide says %s, want %s  %s %s", c.Op, got, c.Want, by, c.Why)
+				}
+				if c.Watched && c.Want != "allow" {
+					t.Fatalf("%s: only an allowed write can be watched", c.Op)
+				}
+				if watched != c.Watched {
+					t.Errorf("%s: Decide says watched=%v, want %v  %s", c.Op, watched, c.Watched, c.Why)
 				}
 			}
 		})
@@ -368,7 +380,32 @@ func agreesWithDecide(t *testing.T, logFlags ...string) {
 					t.Errorf("trace: %s %s (%s) was %s, but Decide says allow=%v by %s %s", e.Kind, e.Target, e.RawOp, e.Verdict, d.Allow, d.Reason, d.Rule)
 				}
 			}
-			logAgreesWithTrace(t, w, tr)
+			logAgreesWithTrace(t, w, tr, p)
+			watchedInLog(t, w, g, p)
 		})
+	}
+}
+
+// watchedInLog checks that every write the table marks as watched is in the
+// log, with the mark, whatever the level.
+func watchedInLog(t *testing.T, w *world, g group, p *policy.Policy) {
+	t.Helper()
+	lf := readLog(t, w.root+"/trace/"+accesslog.FileName)
+	for _, c := range g.Ops {
+		if !c.Watched {
+			continue
+		}
+		found := false
+		for _, e := range w.events(c) {
+			if e.Kind != event.FSWrite || !policy.Decide(p, e).Watched {
+				continue
+			}
+			for _, l := range lf.entries {
+				found = found || l.Kind == string(event.FSWrite) && l.Target == e.Target && l.Verdict == event.Allow && l.Watched
+			}
+		}
+		if !found {
+			t.Errorf("%s: no watched entry in the log at level %s  %s", c.Op, lf.header.Level, c.Why)
+		}
 	}
 }

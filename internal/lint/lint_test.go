@@ -410,3 +410,24 @@ func TestControlSocketsAgreeWithPolicy(t *testing.T) {
 		}
 	}
 }
+
+// A rule that names a file of filesystem.guard_write opens it, and lint says
+// so; a wider rule opens nothing there, and is no cause for a warning.
+func TestRuleThatOpensAGuardedFile(t *testing.T) {
+	const guard = "filesystem:\n  guard_write: ['${workspace}/**/.envrc']\n  write: ['${workspace}/**'"
+	has := func(fs []Finding, rule string) bool {
+		return slices.ContainsFunc(fs, func(f Finding) bool {
+			return f.Check == RunsLater && f.Severity == Warning && f.Rule == rule && strings.Contains(f.Message, "filesystem.guard_write ${workspace}/**/.envrc")
+		})
+	}
+	fs := lintText(t, guard+", '${workspace}/sub/.envrc']\n")
+	if !has(fs, "filesystem.write ${workspace}/sub/.envrc") {
+		t.Errorf("no warning: %+v", fs)
+	}
+	if slices.ContainsFunc(fs, func(f Finding) bool { return f.Check == Redundant }) {
+		t.Errorf("the rule that opens the file is called redundant: %+v", fs)
+	}
+	if fs := lintText(t, guard+"]\n"); slices.ContainsFunc(fs, func(f Finding) bool { return f.Check == RunsLater }) {
+		t.Errorf("a warning without a rule that opens the file: %+v", fs)
+	}
+}

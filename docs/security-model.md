@@ -23,7 +23,7 @@ whatever it was told.
 |-------------------|----------------------------|-----|
 | Secrets: keys, tokens, credentials, shell history | Reading them | The [sensitive list](concepts.md#the-sensitive-list-no-rule-can-open), which no policy can open; the guarded list for credentials a task sometimes needs |
 | The machine outside the workspace | Writing or deleting files; persistence through shell startup files, launch agents, scheduled jobs | Deny by default; the sensitive list forbids writing shell startup files and `~/Library/LaunchAgents`; starting jobs through launchd is denied |
-| Code that runs later, outside the sandbox | Planting git hooks or git config | The sensitive list; the directory that `core.hooksPath` names is protected when the run starts; the guarded list covers programs on `PATH`, package stores, and editor and agent settings; the default preset keeps agent settings in the workspace read-only |
+| Code that runs later, outside the sandbox | Planting git hooks or git config | The sensitive list; the directory that `core.hooksPath` names is protected when the run starts; the guarded list covers programs on `PATH`, package stores, and editor and agent settings; the default preset keeps agent settings in the workspace read-only, refuses changes to editor, direnv, hook-manager, and dev-container files anywhere in the workspace, and names the build files, CI workflows, and agent instructions that the run changed |
 | Other processes and apps | Signalling or controlling them; getting the system to start something unsandboxed | Signals only within the run; information about other processes denied; `open`, Apple events, and launchd jobs denied; the terminals of other windows denied |
 | The network position | Reaching hosts that are not listed, the local network, other loopback services, name lookups that carry data, powerful local sockets | The proxy checks every host; the kernel allows no other connection to another machine; loopback only to listed ports; the resolver's socket is not allowed; control sockets are on the sensitive list |
 | The policy | Editing it, or loading one that nobody chose | The policy files, the output directory, and the `asbx` program are write-protected for the run; nothing in the workspace is loaded as policy |
@@ -35,7 +35,11 @@ whatever it was told.
   registry is also a way out. A list of hosts narrows exfiltration; it does not prevent it.
 - **The agent may do anything inside the workspace,** including writing build files, scripts, CI
   workflows, and instruction files that a person or another tool will use later. Its output needs
-  review like any other code, and version control is the remedy for damage.
+  review like any other code, and version control is the remedy for damage. The built-in default
+  narrows this in two ways: files that editors and other tools act on by themselves, such as
+  `.vscode/tasks.json` and `.envrc`, cannot be changed unless a rule names the file, and the run's
+  last line names the build files, CI workflows, and instructions it changed, so that you know
+  what to read first.
 - **File names, sizes, and times leak** everywhere, because metadata is not controlled.
 - **A determined adversary who knows this tool,** and flaws in Seatbelt or the kernel, are out of
   scope.
@@ -100,7 +104,8 @@ through; **Limit** is a thing the mechanism cannot see; **Accepted** is a limit 
 | A process that starts its own session (`setsid`) keeps running after the run, still sandboxed but without the proxy. The same goes for background processes of an interactive run | Low | [Known gaps](policy-reference.md#known-gaps) |
 | A rule such as `~/.local/**` lets a run change the Pythons that uv installed, which run later outside the sandbox. No preset allows it, and `lint` warns | Low | [Known gaps](policy-reference.md#known-gaps) |
 | Data can leave through any host the policy allows | Accepted | [Above](#what-it-is-meant-to-stop) |
-| Files that other programs act on later stay writable in the workspace, such as `.vscode/tasks.json`, `.envrc`, `.github/workflows`, `AGENTS.md`, and `CLAUDE.md`. Only the agent settings the default names are read-only | Accepted | `asbx policy explain` under the default |
+| Build files, CI workflows, and the instructions an agent reads in its next session (`AGENTS.md`, `CLAUDE.md`) stay writable in the workspace. The built-in default names those that changed when the run ends | Accepted | `asbx log --watched` |
+| Editor, direnv, hook-manager, and dev-container files are guarded only in the workspace; one built in `${tmp}` inside a new directory can be moved in below the top level | Low | [Known gaps](policy-reference.md#known-gaps) |
 | Apple's `python3` and `ruby` cannot check the certificate of a host whose root is missing from the out-of-date `/etc/ssl/cert.pem`, and no program can check one from an authority that only your keychains trust. The system's check fetches addresses named in the certificate, around the proxy, so it stays denied; the report says so | Not a hole | [Troubleshooting](troubleshooting.md#a-program-cannot-check-a-tls-certificate) |
 | A refused `access(2)` leaves no trace, so a program that checks a file before opening it just fails | Not a hole | [Known gaps](policy-reference.md#known-gaps) |
 | In observe mode a git worktree cannot commit | Not a hole | [Known gaps](policy-reference.md#known-gaps) |

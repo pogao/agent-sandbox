@@ -15,7 +15,7 @@ import (
 	"github.com/pogao/agent-sandbox/internal/event"
 )
 
-const logUsage = "log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--hosts] DIR|FILE"
+const logUsage = "log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--watched] [--hosts] DIR|FILE"
 
 // followEvery is how often --follow looks for more.
 var followEvery = 200 * time.Millisecond
@@ -25,10 +25,12 @@ type logFilter struct {
 	verdict string
 	kinds   []string
 	proc    string
+	// watched keeps only the writes to files that other programs act on later.
+	watched bool
 }
 
 func (f logFilter) keep(e *accesslog.Entry) bool {
-	if f.verdict != "" && string(e.Verdict) != f.verdict {
+	if f.verdict != "" && string(e.Verdict) != f.verdict || f.watched && !e.Watched {
 		return false
 	}
 	if f.proc != "" && e.Proc != f.proc {
@@ -50,6 +52,7 @@ func logCommand(args []string) error {
 	var kinds list
 	fs.Var(&kinds, "kind", "")
 	proc := fs.String("proc", "", "")
+	watched := fs.Bool("watched", false, "")
 	hosts := fs.Bool("hosts", false, "")
 	paths, err := parse(fs, logUsage, args)
 	if err != nil {
@@ -75,7 +78,7 @@ func logCommand(args []string) error {
 	defer f.Close()
 	out := bufio.NewWriter(os.Stdout)
 	defer out.Flush()
-	return printLog(out, f, logFilter{*verdict, kinds, *proc}, *follow, *hosts)
+	return printLog(out, f, logFilter{*verdict, kinds, *proc, *watched}, *follow, *hosts)
 }
 
 // printLog prints a log, or follows it until its footer. Nothing of the run is

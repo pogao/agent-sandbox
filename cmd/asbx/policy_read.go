@@ -241,7 +241,7 @@ func policyShow(args []string) error {
 		}
 	}
 	fmt.Printf("\nplus the built-in sensitive list, %d patterns that no rule can override\n", len(p.Floor))
-	fmt.Printf("and the built-in guarded list, %d patterns that only a rule that names them opens\n", len(p.Guarded))
+	fmt.Printf("and the built-in guarded list, %d patterns that only a rule that names them opens\n", len(p.Guarded)-len(p.GuardWrite))
 	return nil
 }
 

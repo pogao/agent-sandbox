@@ -101,6 +101,11 @@ The point is that a wide grant should not open such a place without somebody dec
 warns about every rule that names one, and `generate` and `suggest` never propose one. The list is in
 [the reference](policy-reference.md#the-guarded-list).
 
+A policy can add places of its own with `filesystem.guard_write`, which work the same way for
+writing, except that only a rule naming one file exactly, with no wildcard, opens it. The built-in
+default puts editor, direnv, hook-manager, and dev-container files there
+([reference](policy-reference.md#filesystemguard_write-filesystemwatch_write)).
+
 ### Control sockets
 
 Some local services act for whoever connects to them: the Docker daemon, ssh and gpg agents,
