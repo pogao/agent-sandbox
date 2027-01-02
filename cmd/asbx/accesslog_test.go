@@ -276,7 +276,7 @@ func TestLogCountsOpenProxyRequests(t *testing.T) {
 	rows := strings.Split(strings.TrimSpace(string(data)), "\n")
 	var f accesslog.Footer
 	json.Unmarshal([]byte(rows[len(rows)-1]), &f)
-	if f.ProxyOpen != 2 || !strings.Contains(f.Text(), "2 requests of the proxy had not ended") {
+	if f.ProxyOpen != 2 || !strings.Contains(f.Text(event.Homes{}), "2 requests of the proxy had not ended") {
 		t.Errorf("footer: %+v", f)
 	}
 }
@@ -311,7 +311,7 @@ func TestLogNamesNothingForReportsNotRead(t *testing.T) {
 		if e.By != "" || e.Rule != "" || e.Origin != "" || e.Differs {
 			t.Errorf("%s: %+v", e.Op, e)
 		}
-		if text := e.Text(""); strings.Contains(text, " by ") {
+		if text := e.Text(event.Homes{}); strings.Contains(text, " by ") {
 			t.Errorf("asbx log: %s", text)
 		}
 	}

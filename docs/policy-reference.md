@@ -219,7 +219,9 @@ the like. Most of the services are never connected to, whatever the policy says,
 tells the agent where the service is.
 
 `asbx` adds the proxy variables, `NODE_USE_ENV_PROXY`, `TMPDIR`, and `TMPPREFIX` by itself. The last one
-is where zsh keeps here-documents.
+is where zsh keeps here-documents. It also sets `SSL_CERT_FILE` and `GIT_SSL_CAINFO` to
+`${tmp}/asbx-roots.pem`, a file of the roots the system trusts, unless the policy sets or passes them;
+see [Troubleshooting](troubleshooting.md#a-program-cannot-check-a-tls-certificate).
 
 ### `home.mode`, `home.copy_in`
 
@@ -370,14 +372,21 @@ platform:
       (allow ipc-posix-shm-read-data (ipc-posix-name "apple.shm.notification_center"))
 ```
 
-Do not list `com.apple.trustd.agent`, although Go programs ask it to check TLS certificates. It can be
-made to fetch an address named in a certificate, which goes around the proxy. For Go 1.27 or later,
-set `SSL_CERT_FILE` instead, as `toolchain/go` does. curl, git, Node, and Python do without it.
+Do not list `com.apple.trustd.agent` or `com.apple.TrustEvaluationAgent`, although programs ask them
+to check TLS certificates: Go without `SSL_CERT_FILE` asks the first, and Apple's curl, git,
+`python3`, and `ruby` ask the second when their own check fails. Given a certificate, they fetch the
+addresses named in it, outside the sandbox and around the proxy: on macOS 27.2.1, a certificate
+served from inside the sandbox had trustd request the address on example.com that it named. `policy lint` warns about
+them, and `suggest` never proposes them. `asbx` gives every run a file of the system's roots instead
+(`SSL_CERT_FILE` and `GIT_SSL_CAINFO`), with which curl, git, Go 1.27 or later, and uv check by
+themselves; see
+[Troubleshooting](troubleshooting.md#a-program-cannot-check-a-tls-certificate).
 
 ## Path patterns
 
 - A pattern starts with `/`, `~`, or a variable: `${workspace}`, `${tmp}`, `${state}`, `${realhome}`.
-- `${tmp}` is empty at the start of each run. `${state}` stays from one run to the next. It is a
+- `${tmp}` is a fresh directory for each run. At the start it holds only what `asbx` puts there,
+  such as `asbx-roots.pem`, the roots the system trusts. `${state}` stays from one run to the next. It is a
   directory for this workspace below `~/Library/Caches/asbx`, meant for caches that only sandboxed
   runs use. Delete it whenever you like. Go makes its modules read-only, so use `chmod -R u+w` first.
 - `*` stands for any characters inside one path segment, a leading dot included.
@@ -423,8 +432,8 @@ outside instead.
 uv asks the first Python on `PATH` and stops if it cannot read it. Add `toolchain/homebrew` for
 Homebrew's, `toolchain/apple` for `/usr/bin/python3`, or a read of
 `/Library/Frameworks/Python.framework/**` for python.org's. The preset sets
-`UV_PYTHON_DOWNLOADS=never`, so uv never downloads one, and `SSL_CERT_FILE`, without which uv 0.14
-asks a system service to check certificates. uv 0.8.15 stops with a panic before its first request
+`UV_PYTHON_DOWNLOADS=never`, so uv never downloads one. Without `SSL_CERT_FILE`, which `asbx` sets in
+every run, uv 0.14 asks a system service to check certificates. uv 0.8.15 stops with a panic before its first request
 when it cannot reach `com.apple.SystemConfiguration.configd`; uv 0.14.0 does without it. That service
 also tells the run the DNS servers, the search domains, and the names of the networks, so the preset
 does not grant it. For uv 0.8, grant it in an overlay, or use a newer uv:
@@ -561,8 +570,10 @@ be none; please report one).
 asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--hosts] DIR|FILE
 ```
 
-`asbx log` prints one entry to a line: the time, `DENY` or `allow`, the kind, the target with `~`
-for the home, the program and its process, and what decided. `--kind fs` and `--kind net` stand
+`asbx log` prints one entry to a line: the time, `DENY` or `allow`, the kind, the target, the
+program and its process, and what decided. It writes the homes as a policy does, `~` for the run's
+home and, after a run with a throwaway home, `${realhome}` for the account's, the longer first, in
+every path and rule it prints; the file keeps the full paths. `--kind fs` and `--kind net` stand
 for every kind of file or network access. `--hosts` prints one row per host, with the connections
 allowed and denied and the bytes sent and received, of the connections the filter selects; a tunnel
 without a closing line is named as such, not counted as no bytes. `--follow` prints entries as they
@@ -706,6 +717,7 @@ adds at most a few reports of other programs a minute, which are counted as `for
 | A run can read the host name | Low | Programs read it when they start, through `sysctl` |
 | A port opened under a `localhost` rule may be bound to all interfaces | Low | Seatbelt does not distinguish them. An outside client could open a connection in a test, but no data arrived |
 | `exec.deny` matches a path, not a program | Low | A copy has another path |
+| Apple's `/usr/bin/python3` and `/usr/bin/ruby` cannot check the certificate of a host whose root is missing from `/etc/ssl/cert.pem`, OpenBSD's list of 2021 on macOS 27.2.1; nor can any program check one from an authority that only the owner's keychains trust | Not a hole | Their TLS library ignores `SSL_CERT_FILE`, and the service they then ask fetches addresses named in the certificate, around the proxy. The run's file holds the system's built-in roots only. The report names the refusal; [Troubleshooting](troubleshooting.md#a-program-cannot-check-a-tls-certificate) has the options |
 | A refused `access(2)` leaves no trace | Not a hole, but it hides why a program fails | macOS does not log it. A program that checks a file before it opens it, as git does with its settings, just fails. Record the task once with `asbx observe` and give that trace to `suggest` |
 | A directory that holds several projects, such as `~/repos`, is accepted as a workspace, and a run there may write all of them | Medium | Nothing tells a directory of projects from one project. Run from the project itself |
 | A run can rewrite or delete the history of the workspace's repository: its refs and objects under `.git` can be written, and work that is not committed has no copy at all. Version control, the remedy for damage in the workspace that `../PLAN.md` §1.4 names, can go with it | Medium | A commit writes objects and refs. Not tried yet: copying the workspace with APFS copy-on-write (`cp -c -R`) before the run into a place the run cannot write, or recording the refs and a commit of the working tree and denying deletion in `.git/objects` |

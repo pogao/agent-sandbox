@@ -87,7 +87,7 @@ Four needs did not fit at first. None took the escape hatch:
 
 | Need | What did not work | What did |
 |---|---|---|
-| Go checks TLS certificates through the service `com.apple.trustd.agent` | Allowing the service, which can be made to fetch any address and so goes around the proxy | `SSL_CERT_FILE` under `env.set`. Go 1.27 then checks by itself |
+| Go checks TLS certificates through the service `com.apple.trustd.agent` | Allowing the service, which can be made to fetch any address and so goes around the proxy | `SSL_CERT_FILE` under `env.set`. Go 1.27 then checks by itself. Since then `asbx` sets it in every run, to a file of the system's roots, because `/etc/ssl/cert.pem` is out of date (Part 1, item 8) |
 | An agent must read its settings but not change them, because a later run acts on them | `deny`, which stops reading too | A new key, `filesystem.deny_write` |
 | zsh keeps here-documents in `/tmp` | Opening `/tmp`, which every program shares | `asbx` sets `TMPPREFIX` in every run |
 | `/usr/bin/git`, `make`, and `cc` are stubs that look for Xcode | Allowing all of Xcode, which then fails on its license check | `DEVELOPER_DIR` and one read rule |
@@ -862,12 +862,25 @@ port rules, and nested sandboxes, all described below.
 6. **Renaming a parent directory escapes a path deny** unless the parents are pinned as well.
 7. **Sandboxes do not nest.** Of ten outer profiles, only the two that restrict nothing let a second
    `sandbox-exec` start. An agent must have its own sandbox switched off.
-8. **TLS checks can need a hole.** Go programs verify certificates through the Mach service
-   `com.apple.trustd.agent`. That service fetches addresses named inside certificates, outside the
-   sandbox (inferred from its purpose and from sandbox-runtime's documentation, not tested). It is
-   therefore not in the baseline. `SSL_CERT_FILE` makes Go do without it. `/usr/bin/curl`, git over
-   HTTPS, Node, and Python 3 worked without it under the final presets. The spike had listed curl
-   among the programs that need it. That was wrong.
+8. **TLS checks can need a hole, and the hole fetches.** Go without `SSL_CERT_FILE` checks
+   certificates through trustd (`com.apple.trustd.agent`). Apple's curl, git, `python3`, and `ruby`,
+   and Homebrew's git, first check against `/etc/ssl/cert.pem`, and when that fails they ask
+   `com.apple.TrustEvaluationAgent`, which asks trustd. Given a certificate, trustd fetches the "CA
+   Issuers" address named in it, outside the sandbox and around the proxy. Measured on macOS 27.2.1:
+   a test certificate with that address on example.com, served from inside the sandbox on a loopback
+   port. With `com.apple.TrustEvaluationAgent` granted, Apple's curl in the same sandbox made trustd
+   request it, and the access log had nothing. Granting trustd to a Go program did the same. With either
+   service refused, nothing was requested. Neither is in the baseline. OCSP and CRL addresses were
+   not tried, because the chain never completed without installing a root, and trustd itself skips
+   loopback addresses.
+   The first version of this finding said that `/usr/bin/curl` and git over HTTPS worked without
+   the service. They did then, for the hosts tried, whose roots are in `/etc/ssl/cert.pem`; that
+   file is OpenBSD's list of 2021 and lacks, for one, the root that example.com's certificate led
+   to in January 2027, so curl and git failed there. Pointing `SSL_CERT_FILE` at the same file did
+   not help. What helps is a file of the roots the system trusts: `asbx` now exports one for every
+   run and names it in `SSL_CERT_FILE` and `GIT_SSL_CAINFO`. Apple's curl, Apple's and Homebrew's
+   git, Go, and uv then check by themselves. Apple's `python3` and `ruby` ignore the variable and
+   still fail for such a host.
 9. **Some refusals leave no report at all.** A refused `access(2)` fails and is not logged. A
    recording helps, because it allows the access and the read that follows is reported.
 

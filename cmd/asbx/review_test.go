@@ -184,3 +184,35 @@ func TestReviewCheckSaysWhenATraceIsIncomplete(t *testing.T) {
 		t.Errorf("exit 0 and no warning; output was %q", out)
 	}
 }
+
+// explain reads ~ and ${realhome} as asbx log writes them, and answers with
+// the homes short, so that its answer can be pasted without the account's
+// name.
+func TestExplainWritesHomesShort(t *testing.T) {
+	s := newSandbox(t)
+	t.Setenv("HOME", s.dirs.Home) // ~ is then another home than the account's
+	t.Setenv("TMPDIR", s.dirs.Tmp)
+	real, err := accountHome()
+	s.must(err)
+	file := s.write(s.dirs.Home+"/policies/p.yaml", "version: 0\nextends: [base]\nfilesystem: {read: ['${realhome}/notes/**'], write: ['~/**']}\n")
+	for _, c := range []struct {
+		target string
+		code   int
+		want   []string
+	}{
+		{"${realhome}/notes/a.txt", 0, []string{"allow  fs.read ${realhome}/notes/a.txt\n", "  allow rule: filesystem.read ${realhome}/notes/**\n", "  written at ~/policies/p.yaml:3:21\n"}},
+		{real + "/notes/a.txt", 0, []string{"allow  fs.read ${realhome}/notes/a.txt\n"}},
+		{"~/x", 0, []string{"allow  fs.read ~/x\n", "  allow rule: filesystem.write ~/**\n"}},
+		{real + "/.ssh/id_ed25519", 1, []string{"deny  fs.read ${realhome}/.ssh/id_ed25519\n", "  built-in sensitive list: ~/.ssh/**."}},
+	} {
+		out, code := output(t, policyExplain, "--policy", file, "--workspace", s.dirs.Workspace, "fs.read", c.target)
+		for _, want := range c.want {
+			if code != c.code || !strings.Contains(out, want) {
+				t.Errorf("%s: exit %d, want %d and %q in\n%s", c.target, code, c.code, want, out)
+			}
+		}
+		if strings.Contains(out, real) || strings.Contains(out, s.dirs.Home) {
+			t.Errorf("%s: a home is written out:\n%s", c.target, out)
+		}
+	}
+}

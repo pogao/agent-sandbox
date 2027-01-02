@@ -27,8 +27,16 @@ func newFlags() *flag.FlagSet {
 	return fs
 }
 
+// parsing, when set, is given every flag set that parse reads and the usage
+// text that goes with it, so that a test can hold each command's flags
+// against its usage text.
+var parsing func(fs *flag.FlagSet, usage string)
+
 // parse reads flags that may appear before or after the arguments, up to "--".
 func parse(fs *flag.FlagSet, usage string, args []string) ([]string, error) {
+	if parsing != nil {
+		parsing(fs, usage)
+	}
 	var rest []string
 	for {
 		if err := fs.Parse(args); err != nil {
@@ -83,9 +91,11 @@ func currentDirs(workspace string) (policy.Dirs, error) {
 	return policy.Dirs{Home: home, RealHome: real, Workspace: canon(ws), Tmp: canon(os.TempDir())}, nil
 }
 
+var errRequired = errors.New("--policy FILE is required")
+
 func loadDocument(file string, overlays ...string) (*policy.Document, error) {
 	if file == "" {
-		return nil, errors.New("--policy FILE is required")
+		return nil, errRequired
 	}
 	return policy.Loader{Presets: presets.FS}.Load(file, overlays...)
 }

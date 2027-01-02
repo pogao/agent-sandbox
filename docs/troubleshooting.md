@@ -23,16 +23,23 @@ list", for `~/.config` or `~/Library`). The fix is the same each time: `cd` into
 `--workspace` with the project's directory. A directory that holds several projects, such as
 `~/repos`, is accepted, and a run there may write all of them; avoid that.
 
-## "fork/exec /usr/bin/sandbox-exec: no such file or directory"
+## The workspace or the temporary directory does not exist
 
 ```
 $ asbx run --workspace /private/tmp/nonexistent --policy ../shell.yaml --out ../out/ws3 -- true
-asbx: 0 entries in the access log, 0 of them denied: /private/tmp/out/ws3/access.jsonl
-asbx: fork/exec /usr/bin/sandbox-exec: no such file or directory
+asbx: workspace /private/tmp/nonexistent does not exist
 ```
 
-The message names `sandbox-exec`, but the missing directory is the workspace. Check the path you gave
-to `--workspace`.
+`run` and `observe` check the workspace, and the directory given with `--tmp`, before they make or
+start anything: each must exist, be a directory, and be one you can read and enter, and `--tmp` one
+you can write. The message names the path and says which of these fails ("does not exist", "is not
+a directory", "cannot be read: permission denied", "cannot be written: permission denied"). A
+relative path is taken from the current directory. An `--out` that cannot be made is named the same
+way: `--out DIR cannot be made: ...`.
+
+The offline commands (`policy explain`, `policy compile`, `policy lint`, `policy show`, and
+`policy check --invariants`) only put the path of `--workspace` in for `${workspace}`, so there the
+directory need not exist.
 
 ## The command fails, and the report lists nothing
 
@@ -51,38 +58,69 @@ does. A program that checks a file before it opens it leaves no trace of the ref
   too" counts operations that the fixed baseline denies. `asbx log --kind platform DIR` lists them;
   most programs do without them. See the next section for one that matters.
 
-## curl and git fail with "SSL certificate problem"
+## A program cannot check a TLS certificate
 
-Apple's `/usr/bin/curl`, and a git that uses the system's TLS, fail over `https` in the sandbox, even
-to a host the policy allows:
+The report of the run names the program and the service it was refused:
 
 ```
-$ cat ../curl.yaml
+$ cat ../py.yaml
 version: 0
-extends: [base]
+extends: [base, toolchain/apple]
 filesystem:
   write: ["${workspace}/**"]
 network:
   allow: [example.com]
-$ asbx run --policy ../curl.yaml --out ../out/curl -- /usr/bin/curl -sS -o /dev/null https://example.com/
-curl: (60) SSL certificate problem: unable to get local issuer certificate
+$ asbx run --policy ../py.yaml --out ../out/py -- /usr/bin/python3 -c 'import urllib.request; urllib.request.urlopen("https://example.com/")'
 ...
-$ asbx log --kind platform ../out/curl
+urllib.error.URLError: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1129)>
 ...
-23:44:45.836  DENY   platform     "mach-lookup com.apple.TrustEvaluationAgent"  curl[37784]  (mach-lookup)  by baseline
+asbx: Python could not check a TLS certificate: the sandbox refused com.apple.TrustEvaluationAgent, the system's check, because it fetches the addresses named in a certificate, around the proxy. "A program cannot check a TLS certificate" in docs/troubleshooting.md says what to do
 ...
 ```
 
-They ask the system service `com.apple.TrustEvaluationAgent` to check the certificate, and the
-baseline denies it. Git from Homebrew failed the same way, in its helper `git-remote-http`, under a
-policy with `toolchain/git`. Setting `SSL_CERT_FILE` for curl, or `GIT_SSL_CAINFO` for git, did not
-help. This was seen on one machine with macOS 27.2.1.
+**Why.** Apple's `curl`, `git`, `python3`, and `ruby`, and Homebrew's git, which uses Apple's curl
+library, check a certificate against `/etc/ssl/cert.pem`. On macOS 27.2.1 that file is OpenBSD's
+list of 2021, and it lacks newer roots, such as the SSL.com root of 2022 that example.com's
+certificate led to in January 2027. When their own check fails, these programs ask the system service
+`com.apple.TrustEvaluationAgent`, which passes the certificate on to trustd. Go without
+`SSL_CERT_FILE`, and programs that use Apple's Security framework, ask trustd
+(`com.apple.trustd.agent`) directly.
 
-Clients with their own certificate handling worked in the same sandbox: Node's `fetch` and Python's
-`urllib`, both from Homebrew. The reference says the same of Go 1.27 or later with `SSL_CERT_FILE`
-set, as `toolchain/go` does.
+**Why the sandbox refuses them.** Given a certificate, trustd fetches the addresses it names, from
+outside the sandbox, past the proxy and the access log. Measured on macOS 27.2.1: a server in the
+sandbox, on a loopback port the policy allowed, presented a certificate whose "CA Issuers" address
+was on `http://example.com/`, with a path chosen for the test, and `/usr/bin/curl` in the same
+sandbox connected to it. With `com.apple.TrustEvaluationAgent` granted, trustd requested that address
+and example.com answered; the proxy saw nothing. With the service refused, nothing was requested.
+Granting trustd to a Go program did the same. Anything a run can put in a path, it can send this way.
+So no preset grants these services, and `asbx policy suggest` does not offer them.
 
-An overlay that grants the service made both work:
+**What `asbx` does instead.** Every run gets a file of the roots the system trusts,
+`${tmp}/asbx-roots.pem`, exported when the run starts from
+`/System/Library/Keychains/SystemRootCertificates.keychain`, and `SSL_CERT_FILE` and
+`GIT_SSL_CAINFO` name it, unless the policy sets or passes them. Then Apple's curl 8.7.1, Apple's
+and Homebrew's git, Go 1.27.5, and uv 0.8.15 check by themselves and never ask the service (each
+measured against example.com on macOS 27.2.1; with `SSL_CERT_FILE=/etc/ssl/cert.pem`, as the Go and
+uv presets used to set, Go and uv failed there). Node and Homebrew's Python have lists of their own and worked
+before. If the file cannot be made, the run says so when it starts.
+
+**What still fails, and what to do:**
+
+- **Apple's `/usr/bin/python3` and `/usr/bin/ruby`,** whose TLS library ignores `SSL_CERT_FILE`, with a
+  host whose root is missing from `/etc/ssl/cert.pem`. Use Homebrew's, or give the program the file
+  (`ssl.create_default_context(cafile=os.environ["SSL_CERT_FILE"])` in Python, `ca_file` in Ruby's
+  `Net::HTTP`).
+- **A certificate from an authority that only your keychains trust,** such as a company's own, or the
+  one a network that inspects TLS presents. The file holds the system's built-in roots only. Make a
+  file with the roots you need, let the run read it, and set `SSL_CERT_FILE` and `GIT_SSL_CAINFO` to it
+  under `env.set`; a value the policy sets wins.
+- **A program that uses Apple's Security framework,** such as one built on Swift's `URLSession`; it
+  asks trustd whatever the variables say. Do that step outside the sandbox.
+
+`SSL_CERT_FILE=/etc/ssl/cert.pem`, `--cacert /etc/ssl/cert.pem`, or `GIT_SSL_CAINFO` pointing there do
+not help: that is the same old list.
+
+**Granting the service yourself.** An overlay makes Apple's programs work as they do outside:
 
 ```
 $ cat ../trust-ov.yaml
@@ -90,13 +128,10 @@ version: 0
 platform:
   macos:
     mach_lookup: [com.apple.TrustEvaluationAgent]
-$ asbx run --policy ../curl.yaml --overlay ../trust-ov.yaml --out ../out/curl2 -- /usr/bin/curl -sS -o /dev/null -w '%{http_code}\n' https://example.com/
-200
 ```
 
-Whether that service has the problem the reference describes for `com.apple.trustd.agent` (that it can
-be made to fetch an address named in a certificate, around the proxy) has not been examined. Until it
-has, prefer a client that does not need it.
+Use it only for a run that you would let reach any host: the run can then send data to any address,
+past the proxy, and the access log does not show it. `policy lint` warns about it.
 
 ## Writing to /tmp is denied
 

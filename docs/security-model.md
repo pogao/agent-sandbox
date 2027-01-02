@@ -101,6 +101,7 @@ through; **Limit** is a thing the mechanism cannot see; **Accepted** is a limit 
 | A rule such as `~/.local/**` lets a run change the Pythons that uv installed, which run later outside the sandbox. No preset allows it, and `lint` warns | Low | [Known gaps](policy-reference.md#known-gaps) |
 | Data can leave through any host the policy allows | Accepted | [Above](#what-it-is-meant-to-stop) |
 | Files that other programs act on later stay writable in the workspace, such as `.vscode/tasks.json`, `.envrc`, `.github/workflows`, `AGENTS.md`, and `CLAUDE.md`. Only the agent settings the default names are read-only | Accepted | `asbx policy explain` under the default |
+| Apple's `python3` and `ruby` cannot check the certificate of a host whose root is missing from the out-of-date `/etc/ssl/cert.pem`, and no program can check one from an authority that only your keychains trust. The system's check fetches addresses named in the certificate, around the proxy, so it stays denied; the report says so | Not a hole | [Troubleshooting](troubleshooting.md#a-program-cannot-check-a-tls-certificate) |
 | A refused `access(2)` leaves no trace, so a program that checks a file before opening it just fails | Not a hole | [Known gaps](policy-reference.md#known-gaps) |
 | In observe mode a git worktree cannot commit | Not a hole | [Known gaps](policy-reference.md#known-gaps) |
 | `uv cache clean` and `uv cache prune` fail in the sandbox, as does uv with a cache outside `${state}` and `${tmp}` | Not a hole | [Known gaps](policy-reference.md#known-gaps) |

@@ -21,11 +21,11 @@ env:
     GOCACHE: ${state}/go-build
     # A program that is installed for every project stays a decision.
     GOBIN: ~/go/bin
-    # Otherwise Go asks a system service to check certificates. The sandbox
-    # denies that service, because it can be made to fetch any address.
-    # Needs Go 1.27 or later.
-    SSL_CERT_FILE: /etc/ssl/cert.pem
 platform:
   macos:
     not_needed:
+      # Go 1.27 or later checks certificates by itself against SSL_CERT_FILE,
+      # which asbx gives every run: a file of the roots the system trusts.
+      # Without it Go asks this service, which the sandbox denies because it
+      # fetches the addresses named in a certificate, around the proxy.
       - com.apple.trustd.agent

@@ -122,13 +122,18 @@ func prose(s string) string {
 	return strings.ReplaceAll(q[1:len(q)-1], `\"`, `"`)
 }
 
-// Text is one entry on one line, with ~ for the home.
-func (e Entry) Text(home string) string {
-	if home != "" && home != "/" {
-		if rest, ok := strings.CutPrefix(e.Target, home); ok && (rest == "" || rest[0] == '/') {
-			e.Target = "~" + rest
-		}
+// Homes are the homes of the run, which the reader writes short.
+func (h Header) Homes() event.Homes { return event.Homes{Home: h.Home, RealHome: h.RealHome} }
+
+// Text is one entry on one line, with the homes written short: ~ for the
+// run's, ${realhome} for the account's when the run had another.
+func (e Entry) Text(h event.Homes) string {
+	if e.Kind == string(event.Platform) { // an operation and its argument, or a whole report
+		e.Target = h.Text(e.Target)
+	} else {
+		e.Target = h.Path(e.Target)
 	}
+	e.Rule, e.Origin = h.Text(e.Rule), h.Text(e.Origin)
 	var b strings.Builder
 	b.WriteString(e.T.Local().Format("15:04:05.000"))
 	verdict := "-"
@@ -194,15 +199,28 @@ func (e Entry) Text(home string) string {
 	return b.String()
 }
 
-// Text tells what run the log is of.
+// Text tells what run the log is of. The account's home is not written out:
+// it is ~ when the run had it as its home, and ${realhome} when not.
 func (h Header) Text() string {
+	homes := h.Homes()
+	home, real := "~", "~"
+	if h.Home == "" {
+		home = Show(h.Home)
+	}
+	switch {
+	case h.RealHome == "":
+		real = Show(h.RealHome)
+	case !strings.EqualFold(h.RealHome, h.Home):
+		home, real = Show(event.Homes{RealHome: h.RealHome}.Path(h.Home)), "${realhome}"
+	}
 	return fmt.Sprintf("asbx: log of an %s run at level %s, started %s\nasbx: workspace %s, home %s (the account's: %s), temp %s, policy %s",
 		Show(h.Mode), Show(h.Level), h.Start.Local().Format(time.DateTime+" -0700"),
-		Show(h.Workspace), Show(h.Home), Show(h.RealHome), Show(h.Tmp), Show(h.PolicyHash))
+		Show(homes.Path(h.Workspace)), home, real, Show(homes.Path(h.Tmp)), Show(h.PolicyHash))
 }
 
-// Text tells how the run ended and what the log may lack.
-func (f Footer) Text() string {
+// Text tells how the run ended and what the log may lack, with the homes
+// written short.
+func (f Footer) Text(h event.Homes) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "asbx: ended %s with exit code %d; %d entries, %d of them denied", f.End.Local().Format(time.DateTime+" -0700"), f.ExitCode, f.Lines, f.Denied)
 	if f.Differs > 0 {
@@ -233,7 +251,7 @@ func (f Footer) Text() string {
 		b.WriteString("\nasbx: " + ProxyOpenText(f.ProxyOpen))
 	}
 	if f.Incomplete != "" {
-		fmt.Fprintf(&b, "\nasbx: incomplete: %s", prose(f.Incomplete))
+		fmt.Fprintf(&b, "\nasbx: incomplete: %s", prose(h.Text(f.Incomplete)))
 	}
 	return b.String()
 }
@@ -264,9 +282,10 @@ func ProxyOpenText(n int) string {
 	return fmt.Sprintf("%d requests of the proxy had not ended when the log was closed, so their last lines and their bytes are missing", n)
 }
 
-// BadText tells of a line that is not part of a log, without printing it.
-func (it Item) BadText() string {
-	s := string(it.Bad)
+// BadText tells of a line that is not part of a log, without printing it,
+// with the homes written short.
+func (it Item) BadText(h event.Homes) string {
+	s := h.Text(string(it.Bad))
 	if len(s) > 200 {
 		s = s[:200] + "..."
 	}

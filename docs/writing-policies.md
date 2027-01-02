@@ -365,7 +365,6 @@ env.pass PATH HOME USER LOGNAME SHELL TERM COLORTERM LANG LC_* TZ TMPDIR
 env.set GOPATH=~/Library/Caches/asbx/demo-go-1bc62e81c2a2/go
 env.set GOCACHE=~/Library/Caches/asbx/demo-go-1bc62e81c2a2/go-build
 env.set GOBIN=~/go/bin
-env.set SSL_CERT_FILE=/etc/ssl/cert.pem
 
 plus the built-in sensitive list, 98 patterns that no rule can override
 and the built-in guarded list, 122 patterns that only a rule that names them opens

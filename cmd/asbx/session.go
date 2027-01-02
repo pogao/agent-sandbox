@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/netip"
 	"net/url"
@@ -91,11 +92,24 @@ func (s *session) prepare(argv []string) (err error) {
 	if s.dirs, err = currentDirs(s.workspace); err != nil {
 		return err
 	}
+	// The command starts in the workspace. Nothing is made or started before
+	// the directories the run is given are checked.
+	if err := checkDir("workspace", s.dirs.Workspace, false); err != nil {
+		return err
+	}
+	if s.tmp != "" {
+		if s.tmp, err = filepath.Abs(s.tmp); err != nil {
+			return err
+		}
+		if err := checkDir("--tmp", s.tmp, true); err != nil {
+			return err
+		}
+	}
 	if s.out == "" {
 		s.out = filepath.Join("runs", time.Now().Format("20060102-150405"))
 	}
 	if err := os.MkdirAll(s.out, 0o755); err != nil {
-		return err
+		return fmt.Errorf("--out %s cannot be made: %w", s.out, err)
 	}
 	if s.out, err = filepath.Abs(s.out); err != nil {
 		return err
@@ -109,6 +123,41 @@ func (s *session) prepare(argv []string) (err error) {
 		s.ownTmp = true
 	}
 	s.dirs.Tmp = canon(s.tmp)
+	return nil
+}
+
+// Permissions for access(2), the same on macOS and Linux.
+const (
+	mayWrite = 2
+	mayRead  = 4
+	mayEnter = 1
+)
+
+// checkDir refuses a directory the run is given that is missing, is not a
+// directory, or that this account cannot read, enter, and, if write is set,
+// write. The kernel's own error would name sandbox-exec instead.
+func checkDir(what, dir string, write bool) error {
+	fi, err := os.Stat(dir)
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		err = pathErr.Err
+	}
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("%s %s does not exist", what, dir)
+	case err != nil:
+		return fmt.Errorf("%s %s cannot be read: %w", what, dir, err)
+	case !fi.IsDir():
+		return fmt.Errorf("%s %s is not a directory", what, dir)
+	}
+	if err := syscall.Access(dir, mayRead|mayEnter); err != nil {
+		return fmt.Errorf("%s %s cannot be read: %w", what, dir, err)
+	}
+	if write {
+		if err := syscall.Access(dir, mayWrite); err != nil {
+			return fmt.Errorf("%s %s cannot be written: %w", what, dir, err)
+		}
+	}
 	return nil
 }
 
@@ -227,6 +276,11 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 		s.busy = slices.DeleteFunc(busy, func(p int) bool { return slices.Contains(ports, p) })
 	}
 	alog.ports(ports, s.busy, opensPorts)
+	if file, err := writeRoots(s.dirs.Tmp); err != nil {
+		fmt.Fprintf(os.Stderr, "asbx: no file of the system's trusted roots for the run (%v), so curl, git, and Go may fail to check TLS certificates\n", err)
+	} else if mode == backend.Observe || policy.Decide(p, event.Event{Kind: event.FSRead, Target: file}).Allow {
+		pointAtRoots(env, file)
+	}
 	list, names := envList(runtimeEnv(env, s.dirs, proxy.Port(), p.Packages.RunProxyVars()...))
 	select {
 	case sig := <-signals:

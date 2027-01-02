@@ -318,7 +318,7 @@ func TestLongNamesAreCut(t *testing.T) {
 	if got[3].Cut != nil {
 		t.Errorf("a short name was cut: %+v", got[3])
 	}
-	if !strings.Contains(got[0].Text(""), "(target cut, 1000012 bytes long)") {
-		t.Errorf("the reader does not say what was cut: %s", got[0].Text(""))
+	if !strings.Contains(got[0].Text(event.Homes{}), "(target cut, 1000012 bytes long)") {
+		t.Errorf("the reader does not say what was cut: %s", got[0].Text(event.Homes{}))
 	}
 }

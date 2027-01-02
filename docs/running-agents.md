@@ -97,7 +97,7 @@ with the file and line each comes from.
 | `toolchain/homebrew` | Programs installed by Homebrew on Apple silicon | Reading `/opt/homebrew/**`, except `/opt/homebrew/var/**`, which is denied |
 | `toolchain/apple` | Apple's `git`, `make`, `cc`, and `python3` from the command line tools | Reading `/Library/Developer/CommandLineTools/**`; `DEVELOPER_DIR` pointing there |
 | `toolchain/git` | Git with your settings | Reading `~/.gitconfig` |
-| `toolchain/go` | Go and the public module proxy | Module and build stores in `${state}`; `proxy.golang.org`, `sum.golang.org`; `SSL_CERT_FILE` so that Go does not ask a system service to check certificates |
+| `toolchain/go` | Go and the public module proxy | Module and build stores in `${state}`; `proxy.golang.org`, `sum.golang.org` |
 | `toolchain/node` | Node.js and the public npm registry | An npm cache in `${state}`; `registry.npmjs.org`; `localhost:*` for tests that start a server |
 | `toolchain/uv` | uv and the public Python index | A uv cache in `${state}`; `pypi.org`, `files.pythonhosted.org`; no Python downloads. It also needs the preset for where its Python lives |
 
@@ -120,7 +120,10 @@ Under `asbx run`, the command gets only what the policy names:
 4. what `asbx` adds for the run: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and their lowercase forms,
    all `http://127.0.0.1:PORT` of the run's proxy; `NO_PROXY=localhost,127.0.0.1,::1` and its
    lowercase form; `NODE_USE_ENV_PROXY=1`, without which Node's own `fetch` ignores the proxy;
-   `TMPDIR`, the run's temporary directory; and `TMPPREFIX`, where zsh keeps here-documents;
+   `TMPDIR`, the run's temporary directory; `TMPPREFIX`, where zsh keeps here-documents; and, unless
+   the policy sets or passes them, `SSL_CERT_FILE` and `GIT_SSL_CAINFO`, which name a file of the
+   roots the system trusts, so that curl, git, Go, and uv check certificates by themselves
+   ([why](troubleshooting.md#a-program-cannot-check-a-tls-certificate));
 5. with a throwaway home, `HOME` and `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`,
    `XDG_CACHE_HOME` point into it, unless `env.set` says otherwise.
 

@@ -26,11 +26,17 @@ A wider rule does not open these; only one that names the place does. They hold 
 - write ~/Library/Caches/go-build/f7/5befacfa503e8f09b2446e7ed5fb04605334778e69032163b821443ba165b01a-a: ~/Library/Caches/go-build/**  [1 event in 1 of 2 traces by go]
 - write ~/Library/Caches/go-build/trim.txt: ~/Library/Caches/go-build/**  [2 events in 2 of 2 traces by go]
 
+## System services that check certificates
+
+Nothing is proposed for these, on purpose. A program asked the system to check a TLS certificate, because the roots that asbx gives the run in SSL_CERT_FILE and GIT_SSL_CAINFO did not cover it, or because the program does not read them. These services fetch the addresses named in a certificate, outside the sandbox and around the proxy, so a run that makes its own certificate could send data anywhere. docs/troubleshooting.md, "A program cannot check a TLS certificate", has the options.
+
+- mach-lookup com.apple.trustd.agent  [2 events in 2 of 2 traces by opencode]
+
 ## System operations the policy language cannot express
 
 The backend's fixed baseline does not cover these. Most programs do without them, so try the draft first. If the run fails for lack of a Mach service, platform.macos.mach_lookup can name it; every use of that is worth a finding.
 
-- mach-lookup com.apple.SystemConfiguration.configd, com.apple.trustd.agent  [4 events in 2 of 2 traces by opencode]
+- mach-lookup com.apple.SystemConfiguration.configd  [2 events in 2 of 2 traces by opencode]
 
 ## Entries that reach beyond what was seen
 

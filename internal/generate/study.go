@@ -269,6 +269,7 @@ const (
 	address
 	socket
 	searched
+	trustService
 	platformOp
 	unresolved
 )
@@ -287,6 +288,9 @@ func (s *study) sort(a *access, p *policy.Policy) (t topic, detail string) {
 	case a.RawOp == event.OpProxyLocal:
 		return localName, ""
 	case d.Reason == policy.NoVocabulary:
+		if a.RawOp == "mach-lookup" && slices.Contains(policy.TrustServices, strings.TrimPrefix(a.Target, "mach-lookup ")) {
+			return trustService, ""
+		}
 		if s.Baseline != nil && s.Baseline(a.RawOp, strings.TrimPrefix(strings.TrimPrefix(a.Target, a.RawOp), " ")) {
 			return covered, ""
 		}
