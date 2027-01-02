@@ -33,8 +33,10 @@ scripted stand-in for a model.
 - **Nothing in the workspace decides the policy.** `asbx run` uses only the files named on its
   command line, and a run cannot change its own policy files, its trace and log, or `asbx`.
 - **The network by host name.** Every connection to another machine goes through a proxy that
-  `asbx` starts, which allows only the hosts the policy lists. Names that lead to this machine or
-  the local network are refused unless the policy lists the address.
+  `asbx` starts, which allows only the hosts the policy lists, and requires the TLS handshake of a
+  tunnel to name its host, so an allowed host's address does not lead to another site served
+  there. Names that lead to this machine or the local network are refused unless the policy lists
+  the address.
 - **Other processes.** Starting or scripting apps and submitting launchd jobs fail, and the
   terminals of other windows open at the start are denied.
 

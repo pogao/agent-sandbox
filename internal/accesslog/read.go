@@ -189,6 +189,12 @@ func (e Entry) Text(h event.Homes) string {
 	if e.Receiver != "" {
 		fmt.Fprintf(&b, "  RECEIVER: %s, where anyone with an account can receive what is sent", prose(e.Receiver))
 	}
+	if e.Handshake != "" {
+		fmt.Fprintf(&b, "  handshake: %s", prose(e.Handshake))
+		if e.ServerName != "" {
+			fmt.Fprintf(&b, ", naming %s", strconv.Quote(e.ServerName))
+		}
+	}
 	if e.Differs {
 		b.WriteString("  DIFFERS FROM THE POLICY")
 	}

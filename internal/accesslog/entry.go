@@ -52,6 +52,10 @@ type Entry struct {
 	// Receiver is the kind of a host where anyone with an account can
 	// receive what is sent, for a connection of observe mode.
 	Receiver string `json:"receiver,omitempty"`
+	// Handshake says why the proxy refused a tunnel's TLS handshake, and
+	// ServerName is the host that the handshake named, if any.
+	Handshake  string `json:"handshake,omitempty"`
+	ServerName string `json:"server_name,omitempty"`
 
 	Proc string `json:"proc,omitempty"`
 	PID  int    `json:"pid,omitempty"`
@@ -92,6 +96,8 @@ const (
 	MaxMethod    = 32
 	MaxProc      = 256
 	MaxOp        = 128
+	// A server name, as sent, is at most 65,535 bytes; a host name at most 253.
+	MaxServerName = 255
 )
 
 // bound cuts what is longer than an entry keeps, and says so in Cut.
@@ -104,7 +110,7 @@ func (e *Entry) bound() {
 		name string
 		s    *string
 		max  int
-	}{{"target", &e.Target, target}, {"url", &e.URL, MaxURL}, {"method", &e.Method, MaxMethod}, {"proc", &e.Proc, MaxProc}, {"op", &e.Op, MaxOp}} {
+	}{{"target", &e.Target, target}, {"url", &e.URL, MaxURL}, {"method", &e.Method, MaxMethod}, {"proc", &e.Proc, MaxProc}, {"op", &e.Op, MaxOp}, {"server_name", &e.ServerName, MaxServerName}} {
 		if len(*f.s) <= f.max {
 			continue
 		}

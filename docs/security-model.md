@@ -25,7 +25,7 @@ whatever it was told.
 | The machine outside the workspace | Writing or deleting files; persistence through shell startup files, launch agents, scheduled jobs | Deny by default; the sensitive list forbids writing shell startup files and `~/Library/LaunchAgents`; starting jobs through launchd is denied |
 | Code that runs later, outside the sandbox | Planting git hooks or git config | The sensitive list; the directory that `core.hooksPath` names is protected when the run starts; the guarded list covers programs on `PATH`, package stores, and editor and agent settings; the default preset keeps agent settings in the workspace read-only, refuses changes to editor, direnv, hook-manager, and dev-container files anywhere in the workspace, and names the build files, CI workflows, and agent instructions that the run changed |
 | Other processes and apps | Signalling or controlling them; getting the system to start something unsandboxed | Signals only within the run; information about other processes denied; `open`, Apple events, and launchd jobs denied; the terminals of other windows denied |
-| The network position | Reaching hosts that are not listed, the local network, other loopback services, name lookups that carry data, powerful local sockets | The proxy checks every host; the kernel allows no other connection to another machine; loopback only to listed ports; the resolver's socket is not allowed; control sockets are on the sensitive list |
+| The network position | Reaching hosts that are not listed, the local network, other loopback services, name lookups that carry data, powerful local sockets, and other sites served from the address of a listed host | The proxy checks every host, and that the TLS handshake of a tunnel names it; the kernel allows no other connection to another machine; loopback only to listed ports; the resolver's socket is not allowed; control sockets are on the sensitive list |
 | The policy | Editing it, or loading one that nobody chose | The policy files, the output directory, and the `asbx` program are write-protected for the run; nothing in the workspace is loaded as policy |
 | Money | Calls to paid model providers | The proxy refuses them in every mode, and their credentials never reach the command ([below](#money-paid-model-providers)) |
 
@@ -150,8 +150,11 @@ Details in [The access log](access-log.md#what-the-log-cannot-tell-you).
 
 ### Other limits to know
 
-- **No TLS inspection.** The proxy decides by host and port. It cannot see what is sent to an
-  allowed host over `https`.
+- **No TLS inspection.** The proxy decides by host and port, and reads only the first message of
+  TLS, to check that it names the host ([the handshake
+  check](policy-reference.md#the-handshake-check)). It cannot see what is sent to an allowed host
+  over `https`, nor a `Host` header inside TLS that names another site of the same server. It
+  refuses an encrypted client hello, which browsers send by default.
 - **Metadata is visible everywhere.** A run can list names and read sizes and times of files it may
   not read.
 - **Other programs on your machine are not sandboxed.** A file the agent writes in the workspace is

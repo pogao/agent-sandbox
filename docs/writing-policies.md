@@ -403,7 +403,7 @@ Package and build caches are private to this sandbox. Leave the variables alone 
 Files you may read as well: /opt/homebrew/**, ${workspace}/**, ~/Library/Application Support/go/env
 Never accessible: /opt/homebrew/var/**
 Always blocked, whatever the task: SSH keys, cloud and git credentials, browser and password-manager data, shell history, and .env files; also changing shell startup files, launch agents, git hooks, and git config (so git init, git clone, and git config fail).
-Network hosts you may reach: proxy.golang.org, sum.golang.org. Everything else is blocked, including direct connections that ignore the HTTP proxy settings.
+Network hosts you may reach: proxy.golang.org, sum.golang.org. Everything else is blocked, including direct connections that ignore the HTTP proxy settings. A TLS connection must name the host it was opened to.
 Temporary files belong in $TMPDIR, not /tmp.
 ```
 

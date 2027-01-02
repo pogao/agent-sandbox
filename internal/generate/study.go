@@ -264,6 +264,7 @@ const (
 	ruled
 	paidHost
 	localName
+	handshake
 	directConnection
 	busyPort
 	address
@@ -287,6 +288,8 @@ func (s *study) sort(a *access, p *policy.Policy) (t topic, detail string) {
 		return paidHost, ""
 	case a.RawOp == event.OpProxyLocal:
 		return localName, ""
+	case a.RawOp == event.OpProxyHandshake:
+		return handshake, ""
 	case d.Reason == policy.NoVocabulary:
 		if a.RawOp == "mach-lookup" && slices.Contains(policy.TrustServices, strings.TrimPrefix(a.Target, "mach-lookup ")) {
 			return trustService, ""

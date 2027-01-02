@@ -45,6 +45,8 @@ var topics = []struct {
 		"Something outside the sandbox was already listening here, such as a database or another agent. Options: list the port as localhost:PORT if the task needs that very service, which lets the agent do whatever the service allows; start a private copy inside the run; or leave it blocked."},
 	{localName, "Public names that lead to this machine or the local network",
 		"The proxy refuses these, because a name can be made to point anywhere. If the machine itself is meant, list its address or localhost:PORT."},
+	{handshake, "Tunnels whose handshake did not name their host",
+		"The proxy refused these after it had allowed the host, because the TLS handshake named another host, named none, or was not TLS: an address often serves many sites, and the handshake picks one. No rule opens another site this way; if the task needs it, allow it by name. A host whose port 443 carries something other than TLS goes under network.not_tls. asbx log --verdict deny shows what each handshake named."},
 	{address, "Addresses instead of host names",
 		"An address says nothing about who is behind it, and it may belong to somebody else tomorrow. Options: find the host name and use that, list the literal address if it is yours, or leave it blocked."},
 	{socket, "Unix sockets",

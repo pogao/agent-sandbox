@@ -194,7 +194,7 @@ watches, anywhere in the workspace: `Makefile`, `package.json`, `.npmrc`, `.yarn
 `.cursorrules`, `.github/copilot-instructions.md`, and `HEAD`, which a bare repository made
 without a `.git` needs.
 
-### `network.allow`, `network.deny`
+### `network.allow`, `network.deny`, `network.not_tls`
 
 | Entry | Meaning |
 |-------|---------|
@@ -216,6 +216,30 @@ network:
 All traffic to other machines goes through a proxy that `asbx` starts. A program that ignores
 `HTTPS_PROXY` cannot reach them, whatever the policy says. A name that resolves to this machine or
 a network this machine is on is refused, unless the policy lists the address itself.
+
+<a id="the-handshake-check"></a>An address often serves many sites, and the TLS handshake says
+which one the client wants. So the proxy reads the first message of every tunnel to port 443 of a
+host name, the ClientHello, before it lets the client's bytes through, and requires the server name
+in it to be the host of the tunnel, with the case of its letters and one trailing dot not counted.
+It refuses the tunnel if the handshake names another host or none, if what comes is not TLS, if the
+hello is malformed, has more than one name or a repeated extension, or is larger than 64 KiB, and if
+it does not come whole within 30 seconds. It also refuses a hello with an encrypted inner hello
+(ECH), whose real name it cannot read. The host's own bytes reach the client at once, so a protocol
+where the server speaks first still works; only the client's wait. On other ports, and for the hosts
+of `network.not_tls`, the proxy reads a handshake only if the client begins with one, and then
+refuses another name and an encrypted hello, but not a missing name. A tunnel to an address that
+the policy lists itself is not read: there is no name to compare. A refused tunnel gets a TLS
+alert, `access denied`, and its log line says why and what the handshake named.
+
+`network.not_tls` lists hosts whose port 443 carries something other than TLS, such as
+`ssh.github.com` for ssh over port 443. Each entry is one host name, with or without `:443`; no
+wildcard, address, or other port. It allows nothing by itself: the host must be allowed too.
+
+```yaml
+network:
+  allow: [github.com, ssh.github.com]
+  not_tls: [ssh.github.com]
+```
 
 `policy lint` calls these an error: `*` in front of a domain under which anybody can get a name,
 such as `*.github.io`, `*.vercel.app`, `*.amazonaws.com`, or `*.co.uk`; `localhost:2375`, the Docker
@@ -635,10 +659,13 @@ the trace, and the kernel refuses a hard link to a file the run may not write. L
 - Each entry has `t`, `src` (`kernel` or `proxy`), `kind`, `target`, and `verdict`, and, where
   they apply: `by`, `rule`, and `origin`, which are what `asbx policy explain` would name for the
   event (`rule`, `sensitive list`, `guarded list`, `not needed`, `no rule`, `not controlled`, or
-  `baseline`; `--anonymous` and `local address` for refusals that are not the policy's; in observe
+  `baseline`; `--anonymous`, `local address`, and `handshake check` for refusals that are not the
+  policy's; in observe
   mode only what every mode denies and the guarded list are named, and the rest of its refusals say
   `observe`); `receiver`, in observe mode, for a connection to a host where anyone with an account
-  can receive data, with the kind of host;
+  can receive data, with the kind of host; `handshake` and `server_name` for a tunnel whose TLS
+  handshake the proxy refused (op `proxy-handshake-refused`): why, and the name it carried, cut at
+  255 bytes;
   `differs` when Decide disagrees with what happened; `watched` for an allowed change to a file of
   `filesystem.watch_write`, which is logged at every level; `proc`, `pid`, `op`, and `count` (the kernel
   merges repeats) for the kernel; `conn`, `method`, `url`, `query_bytes`, `status`, `sent`,
@@ -730,6 +757,9 @@ adds at most a few reports of other programs a minute, which are counted as `for
 | Gap | Severity | Why it stays |
 |-----|----------|--------------|
 | For `https`, the log has the host, the time, and the bytes, not the URL | Limit | Looking inside TLS would need a certificate authority in the sandbox |
+| A request whose `Host` header, inside TLS, names another site than the handshake is not seen: the proxy reads only the handshake. A server that serves both sites on one certificate, as some content delivery networks do, may answer for the other one | Medium | Seeing it would need a certificate authority in the sandbox |
+| Chromium and Firefox send an encrypted client hello by default, a decoy one where the site has none, and the proxy refuses it, so a browser in the sandbox fails on every https site | Limit | Looked up, not measured. A decoy cannot be told from a real one; start Chromium with `--disable-features=EncryptedClientHello` |
+| On other ports than 443, and for the hosts of `network.not_tls`, what a client sends other than a TLS handshake is not read: a plain http request in a tunnel can name any site in its `Host` header | Low | The host is still one the policy allows by name |
 | At the default level, allowed file operations and allowed loopback connections are not logged | Limit | Use `--log actions` or `all` |
 | The kernel can drop reports in bursts. The footer says how many heartbeats were lost, and that does not catch every loss; the proxy's lines are exact | Low | See the trace's completeness above |
 | The kernel cuts a report at 1,011 characters and ends it with `<…>`; the run's tag, which comes last, goes with the cut. So an operation on a path of more than about 940 bytes (fewer with a long program name), allowed or denied, is in neither the trace nor the log as itself. A run can make paths that long wherever it may write, and so hide what it does there, including an attempt on a denied or guarded place under the workspace. Under the workspace, `${tmp}`, `${state}`, and the directories observe may write to, such a report is still seen: `asbx` also asks the system log for the kernel's reports that name a path there, in any case (a directory whose name holds a control character is left out), and one without the tag that is as long as the kernel's limit, ends in `<…>`, and begins like a report is logged whole, as a denial with the op `cut`, and counted in the footer (`cut_reports`), in the run's last line, and in the trace's `incomplete`. It is not read further, so it never passes for an allow, and it is not added to the trace, since another program working in the same directories could have caused it. Elsewhere, as under another directory a policy lets the run write to, the operation is lost | Medium | The kernel does it. Under the other places a run may write, asking for their reports too would work the same way; `TestIntegrationKnownGapLongPath` notices when the kernel changes |

@@ -167,7 +167,7 @@ var by = map[policy.Reason]string{
 func (l *accessLog) decide(e event.Event) decision {
 	key := decisionKey{e.Kind, e.Target, e.Busy, "", e.Verdict}
 	switch e.RawOp { // the operations Decide tells apart
-	case event.OpUnlink, event.OpCreate, event.OpProxyPaid, event.OpProxyLocal:
+	case event.OpUnlink, event.OpCreate, event.OpProxyPaid, event.OpProxyLocal, event.OpProxyHandshake:
 		key.op = e.RawOp
 	}
 	if d, ok := l.decided[key]; ok {
@@ -200,6 +200,8 @@ func (l *accessLog) judge(e event.Event) decision {
 		return decision{by: "--anonymous"}
 	case e.RawOp == event.OpProxyLocal:
 		return decision{by: "local address"}
+	case e.RawOp == event.OpProxyHandshake:
+		return decision{by: "handshake check"}
 	}
 	d := policy.Decide(l.p, e)
 	out := decision{by: by[d.Reason], rule: d.Rule, watched: d.Watched}

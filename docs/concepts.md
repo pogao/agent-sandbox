@@ -210,7 +210,9 @@ host and port against `network.allow` and `network.deny` and refuses the rest wi
   machine is attached to, unless the policy lists the address itself;
 - connects to the address it checked, so a second name lookup cannot give a different answer.
 
-For `https` the proxy sees only the host and port of the tunnel. It does not look inside TLS, so it
+For `https` the proxy sees only the host and port of the tunnel, and the name of the site in the
+first message of TLS, which must be that host ([the handshake
+check](policy-reference.md#the-handshake-check)). It does not look further inside TLS, so it
 cannot see or filter URLs, headers, or bodies of encrypted traffic. A program that ignores the proxy
 variables cannot reach other machines at all, whatever the policy says: the kernel refuses its
 connection.

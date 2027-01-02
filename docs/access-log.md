@@ -67,9 +67,11 @@ Each entry reads, left to right:
 
 The `by` values are: `rule` (a rule of the policy or a preset, or one of `asbx`'s own protections),
 `sensitive list`, `guarded list`, `not needed`, `no rule`, `not controlled`, and `baseline` (a
-system operation the fixed baseline decides). Two more name refusals that are not the policy's:
-`--anonymous`, and `local address` for a name the proxy refused because it leads to this machine or
-the local network. In observe mode only what every mode denies, and the guarded list, are named; the
+system operation the fixed baseline decides). Three more name refusals that are not the policy's:
+`--anonymous`; `handshake check` for a tunnel whose TLS handshake named another host, named none, or
+was not TLS (see [the handshake check](policy-reference.md#the-handshake-check)), where the line
+ends with why and the name the handshake carried; and `local address` for a name the proxy refused
+because it leads to this machine or the local network. In observe mode only what every mode denies, and the guarded list, are named; the
 rest of its refusals say `observe`. In observe mode a connection to a host where anyone with an
 account can receive data, such as a paste site or a code host, carries `receiver` with the kind of
 host, and `asbx log` marks it `RECEIVER`.
@@ -166,7 +168,8 @@ What this shows:
 
 - An `https` connection is a tunnel. The log has a `net.connect` line when it is decided and a
   `net.close` line with the bytes when it ends. The status 200 is the proxy's answer to the tunnel
-  request, not the page's. The URL is not there: the proxy does not look inside TLS.
+  request, not the page's. The URL is not there: the proxy reads only the first message of TLS,
+  for the name of the site, which must be the host of the tunnel.
 - A plain `http` request is one `net.http` line with the method, the URL, the page's status, and the
   bytes. The query is dropped and only its length kept (`query of 9 bytes`), so `token=abc` is not in
   the log. The path is kept as sent: a token in the path is in the log.

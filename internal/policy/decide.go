@@ -280,6 +280,9 @@ func (p *Policy) decideNet(e event.Event) Decision {
 		return Decision{Reason: ByFloor, Rule: "floor paid model providers", Origin: Origin{File: "built-in cost guard"}}
 	case event.OpProxyLocal:
 		return Decision{Reason: ByDefault, Note: "this name leads to this machine or the local network; list the address itself if that is meant"}
+	case event.OpProxyHandshake:
+		return Decision{Reason: ByFloor, Rule: "floor a tunnel carries what its host name says", Origin: Origin{File: "built-in handshake check"},
+			Note: "the TLS handshake named another host, named none, or was not TLS; allow the other host by name, or list a host whose port 443 carries something other than TLS under network.not_tls"}
 	}
 	if path, ok := strings.CutPrefix(e.Target, "unix:"); ok {
 		if r, ok := firstPath(p.Sockets, glob.NewPath(path)); ok {

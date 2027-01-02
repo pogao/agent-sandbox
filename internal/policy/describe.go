@@ -31,7 +31,10 @@ func Describe(p *Policy) string {
 		line("Changes to these are reported to the owner when the run ends, because other programs act on them later: %s", watch)
 	}
 	line("Always blocked, whatever the task: SSH keys, cloud and git credentials, browser and password-manager data, shell history, and .env files; also changing shell startup files, launch agents, git hooks, and git config (so git init, git clone, and git config fail).")
-	line("Network hosts you may reach: %s. Everything else is blocked, including direct connections that ignore the HTTP proxy settings.", texts(p.NetAllow, "none"))
+	line("Network hosts you may reach: %s. Everything else is blocked, including direct connections that ignore the HTTP proxy settings. A TLS connection must name the host it was opened to.", texts(p.NetAllow, "none"))
+	if notTLS := texts(p.NotTLS, ""); notTLS != "" {
+		line("These hosts may carry something other than TLS on port 443: %s", notTLS)
+	}
 	if k := p.Packages; k != nil {
 		var urls []string
 		for _, eco := range Ecosystems {

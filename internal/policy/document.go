@@ -57,6 +57,7 @@ type Document struct {
 	WatchWrite          []Text
 	NotNeeded           []Text
 	NetAllow, NetDeny   []Text
+	NetNotTLS           []Text
 	ExecDefault         Text
 	ExecAllow, ExecDeny []Text
 	EnvPass             []Text
@@ -95,7 +96,7 @@ func (d *Document) Lists() []List {
 		{"filesystem.read", &d.Read}, {"filesystem.write", &d.Write},
 		{"filesystem.deny", &d.Deny}, {"filesystem.deny_write", &d.DenyWrite},
 		{"filesystem.guard_write", &d.GuardWrite}, {"filesystem.watch_write", &d.WatchWrite}, {"filesystem.not_needed", &d.NotNeeded},
-		{"network.allow", &d.NetAllow}, {"network.deny", &d.NetDeny},
+		{"network.allow", &d.NetAllow}, {"network.deny", &d.NetDeny}, {"network.not_tls", &d.NetNotTLS},
 		{"exec.allow", &d.ExecAllow}, {"exec.deny", &d.ExecDeny},
 		{"env.pass", &d.EnvPass}, {"home.copy_in", &d.CopyIn},
 		{"platform.macos.mach_lookup", &d.MachLookup}, {"platform.macos.not_needed", &d.MachNotNeeded},
@@ -230,7 +231,7 @@ func (p *docParser) top(body ast.Node) error {
 			"watch_write": p.list(&d.WatchWrite),
 			"not_needed":  p.list(&d.NotNeeded),
 		}),
-		"network": p.section("network", map[string]field{"allow": p.list(&d.NetAllow), "deny": p.list(&d.NetDeny)}),
+		"network": p.section("network", map[string]field{"allow": p.list(&d.NetAllow), "deny": p.list(&d.NetDeny), "not_tls": p.list(&d.NetNotTLS)}),
 		"exec": p.section("exec", map[string]field{
 			"default": p.choice(&d.ExecDefault, "allow", "deny"),
 			"allow":   p.list(&d.ExecAllow),

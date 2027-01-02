@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net/netip"
 	"path"
 	"regexp"
 	"slices"
@@ -62,7 +63,7 @@ func (r Rule) String() string { return r.Section + " " + r.Text }
 
 // Rules lists every rule that somebody wrote, section by section.
 func (p *Policy) Rules() []Rule {
-	return slices.Concat(p.Read, p.Write, p.Deny, p.DenyWrite, p.GuardWrite, p.Watch, p.NotNeeded, p.NetAllow, p.NetDeny, p.ExecAllow, p.ExecDeny, p.MachLookup, p.MachNotNeeded)
+	return slices.Concat(p.Read, p.Write, p.Deny, p.DenyWrite, p.GuardWrite, p.Watch, p.NotNeeded, p.NetAllow, p.NetDeny, p.NotTLS, p.ExecAllow, p.ExecDeny, p.MachLookup, p.MachNotNeeded)
 }
 
 // FloorRule is an entry of the built-in sensitive list.
@@ -122,6 +123,10 @@ type Policy struct {
 	// is one: ConnectOnly allows, and denies in RegistrySection.
 	NetAllow, NetDeny []Rule
 	Packages          *Packages
+	// NotTLS hosts may carry something other than TLS on port 443. Every
+	// other tunnel to port 443 of a host name must begin with a TLS
+	// handshake that names that host; the proxy checks it.
+	NotTLS []Rule
 
 	ExecDefaultAllow    bool
 	ExecAllow, ExecDeny []Rule
@@ -168,6 +173,7 @@ func (rv Resolver) Resolve(d *Document) (*Policy, error) {
 		NotNeeded:        r.paths("filesystem.not_needed", d.NotNeeded, false),
 		NetAllow:         r.hosts("network.allow", d.NetAllow),
 		NetDeny:          r.hosts("network.deny", d.NetDeny),
+		NotTLS:           r.notTLS(d.NetNotTLS),
 		ExecDefaultAllow: d.ExecDefault.Value == "allow",
 		ExecAllow:        r.paths("exec.allow", d.ExecAllow, false),
 		ExecDeny:         r.paths("exec.deny", d.ExecDeny, true),
@@ -478,6 +484,35 @@ func (r *resolver) hosts(section string, list []Text) []Rule {
 		out = append(out, Rule{Section: section, Text: t.Value, Origin: t.Origin, Host: h})
 	}
 	return out
+}
+
+// notTLS resolves network.not_tls: host names, each alone, as the proxy
+// compares them with the host of a tunnel to port 443.
+func (r *resolver) notTLS(list []Text) []Rule {
+	var out []Rule
+	for _, t := range list {
+		h, err := ParseHost(t.Value)
+		switch {
+		case err != nil:
+			r.fail(t.Origin, "%q: %v", t.Value, err)
+		case h.port != defaultPort || h.host == "*" || strings.HasPrefix(h.host, ".") || h.host == "localhost" || isAddr(h.host):
+			r.fail(t.Origin, "%q: network.not_tls names one host name, whose port 443 carries something other than TLS, as in ssh.github.com; no wildcard, address, or other port, where the proxy does not require TLS anyway", t.Value)
+		default:
+			out = append(out, Rule{Section: "network.not_tls", Text: t.Value, Origin: t.Origin, Host: h})
+		}
+	}
+	return out
+}
+
+func isAddr(host string) bool {
+	_, err := netip.ParseAddr(host)
+	return err == nil
+}
+
+// NotTLSHost reports whether network.not_tls lists a host, written as the
+// proxy writes it: lower case, without a trailing dot.
+func (p *Policy) NotTLSHost(host string) bool {
+	return slices.ContainsFunc(p.NotTLS, func(r Rule) bool { return r.Host.host == canonHost(host) })
 }
 
 // value expands variables inside an env.set value, where they may appear

@@ -101,10 +101,11 @@ func TestLogSaysWhatDecided(t *testing.T) {
 	l.proxy(accesslog.Entry{Src: accesslog.Proxy, Kind: accesslog.KindHTTP, Target: "other.example:80", Verdict: event.Deny, Op: event.OpProxyConnect, Conn: 2})
 	l.proxy(accesslog.Entry{Src: accesslog.Proxy, Kind: "net.connect", Target: "api.openai.com:443", Verdict: event.Deny, Op: event.OpProxyPaid, Conn: 3})
 	l.proxy(accesslog.Entry{Src: accesslog.Proxy, Kind: "net.connect", Target: "rebind.example:443", Verdict: event.Deny, Op: event.OpProxyLocal, Conn: 4})
-	if n := len(l.decided); n != 10 {
-		t.Errorf("Decide was asked %d times for 10 distinct events", n)
+	l.proxy(accesslog.Entry{Src: accesslog.Proxy, Kind: "net.connect", Target: "example.com:443", Verdict: event.Deny, Op: event.OpProxyHandshake, Conn: 5, Handshake: "the server name is another host", ServerName: "other.example"})
+	if n := len(l.decided); n != 11 {
+		t.Errorf("Decide was asked %d times for 11 distinct events", n)
 	}
-	if line := l.close(&backend.Result{}, nil); !strings.Contains(line, "12 entries in the access log, 8 of them denied, 1 where the sandbox did not do what the policy says (please report this): "+path) {
+	if line := l.close(&backend.Result{}, nil); !strings.Contains(line, "13 entries in the access log, 9 of them denied, 1 where the sandbox did not do what the policy says (please report this): "+path) {
 		t.Errorf("the last line: %q", line)
 	}
 	got := entriesOf(t, path)
@@ -121,6 +122,7 @@ func TestLogSaysWhatDecided(t *testing.T) {
 		{"no rule", "", ""},
 		{"sensitive list", "floor paid model providers", "built-in cost guard"},
 		{"local address", "", ""},
+		{"handshake check", "", ""},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("%d entries, want %d", len(got), len(want))

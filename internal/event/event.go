@@ -45,6 +45,9 @@ const (
 	// OpProxyLocal marks a public name that resolved to this machine or the
 	// local network.
 	OpProxyLocal = "proxy-local-refused"
+	// OpProxyHandshake marks a tunnel to an allowed host whose TLS handshake
+	// named another host, named none, or was not TLS.
+	OpProxyHandshake = "proxy-handshake-refused"
 )
 
 // OpUnlink is what the kernel reports for removing a path or renaming it away.
@@ -126,9 +129,10 @@ var kinds = map[string]Kind{
 	"network-bind":     NetListen,
 	"network-inbound":  NetListen,
 
-	OpProxyConnect: NetConnect,
-	OpProxyPaid:    NetConnect,
-	OpProxyLocal:   NetConnect,
+	OpProxyConnect:   NetConnect,
+	OpProxyPaid:      NetConnect,
+	OpProxyLocal:     NetConnect,
+	OpProxyHandshake: NetConnect,
 }
 
 // KindOf derives the event kind of a raw operation.
@@ -156,7 +160,7 @@ func (t *Trace) Events() []Event {
 		if i, ok := at[e.Key()]; ok {
 			out[i].Count += e.Count
 			switch e.RawOp {
-			case OpUnlink, OpProxyPaid, OpProxyLocal: // these decide more than the target does
+			case OpUnlink, OpProxyPaid, OpProxyLocal, OpProxyHandshake: // these decide more than the target does
 				out[i].RawOp = e.RawOp
 			default:
 				if out[i].RawOp == OpCreate { // the one write that may be allowed alone
@@ -203,7 +207,7 @@ func (t *Trace) derive(r Record, listened map[int]bool) Event {
 }
 
 func (t *Trace) deriveNet(e *Event, r Record, listened map[int]bool) {
-	if r.RawOp == OpProxyConnect || r.RawOp == OpProxyPaid || r.RawOp == OpProxyLocal {
+	if r.RawOp == OpProxyConnect || r.RawOp == OpProxyPaid || r.RawOp == OpProxyLocal || r.RawOp == OpProxyHandshake {
 		e.Target = strings.ToLower(r.Arg)
 		e.Busy = t.busyThroughProxy(e.Target)
 		return
