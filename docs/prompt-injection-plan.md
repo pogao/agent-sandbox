@@ -1,7 +1,8 @@
 # Plan: what the sandbox does about prompt injection
 
-Status: draft for review. Nothing here is built. Written against `main` at `ce0cf2f`; file and
-line references are as of that commit. The owner's decisions so far are recorded in section 8.
+Status: phase 1 (U1 to U5) is built in the change that carries this copy; the rest is not.
+Written against `main` at `ce0cf2f`; file and line references are as of that commit. The owner's
+decisions so far are recorded in section 8.
 
 ## 1. The question, and the answer in short
 
@@ -92,15 +93,15 @@ profile, or `asbx policy explain`.
 - The proxy decides on the parsed `host:port` and dials the address it vetted
   (`internal/netproxy/proxy.go:296-324`).
 
-**Open, most serious first**
+**Open, most serious first** (as measured at `ce0cf2f`; the last column says what phase 1 changed)
 
-| # | Gap | Evidence |
-|---|---|---|
-| G1 | **Observe mode is wide open**: every public host, the whole environment except provider keys, guarded credential files readable, `(allow default)` for system services other than the keychain. It is step 1 of the documented workflow | Probe: `https://example.com` fetched; `NPM_TOKEN`, `HF_TOKEN`, `SSH_AUTH_SOCK` and terminal session variables arrived; a fake `~/.config/gh/hosts.yml` was read. `cmd/asbx/observe.go:35`, `internal/backend/seatbelt/compile.go:377-430` |
-| G2 | **Files that other programs run or obey later are writable and unlogged** at the default level: `.vscode/tasks.json`, `.vscode/settings.json`, `.idea/*`, `.envrc`, `.husky/*` (also with `core.hooksPath` set), `.pre-commit-config.yaml`, `.devcontainer/*`, `.github/workflows/*`, `Makefile`, `package.json`, `.npmrc`, `.yarnrc.yml`, `.cargo/config.toml`, and the instruction files `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.github/copilot-instructions.md` | Probe: each was written, and left 0 log entries at `--log denied` |
-| G3 | **Real-home policies with an agent preset** — what `policy generate` writes — let the run plant files that later sessions load or run (`~/.claude/rules/*.md`, memory files, output styles, a status-line script) and read the login and every past transcript | `asbx policy explain`; `internal/policy/load.go:196` |
-| G4 | **Lint does not know receiver hosts.** It flags `*`, `*.github.io`, `*.ngrok.io`; it passes `github.com`, `gist.github.com`, `pastebin.com`, `webhook.site` without a word | Lint of a scratch policy |
-| G5 | **The proxy sees a host name and nothing else on https.** It does not check that the TLS handshake names the host it allowed, keeps no totals per host, and cannot tell the owner's key from someone else's on a model host | `internal/netproxy/proxy.go:296-324, 362-393` |
+| # | Gap | Evidence | After phase 1 |
+|---|---|---|---|
+| G1 | **Observe mode is wide open**: every public host, the whole environment except provider keys, guarded credential files readable, `(allow default)` for system services other than the keychain. It is step 1 of the documented workflow | Probe: `https://example.com` fetched; `NPM_TOKEN`, `HF_TOKEN`, `SSH_AUTH_SOCK` and terminal session variables arrived; a fake `~/.config/gh/hosts.yml` was read. `cmd/asbx/observe.go:35`, `internal/backend/seatbelt/compile.go:377-430` | Narrowed by U2: guarded places are refused to reads, secret-looking variables are withheld, the pasteboard, trust services and mounts are refused, and observe says at the start that it is not a boundary. Public hosts stay open (D2) |
+| G2 | **Files that other programs run or obey later are writable and unlogged** at the default level: `.vscode/tasks.json`, `.vscode/settings.json`, `.idea/*`, `.envrc`, `.husky/*` (also with `core.hooksPath` set), `.pre-commit-config.yaml`, `.devcontainer/*`, `.github/workflows/*`, `Makefile`, `package.json`, `.npmrc`, `.yarnrc.yml`, `.cargo/config.toml`, and the instruction files `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.github/copilot-instructions.md` | Probe: each was written, and left 0 log entries at `--log denied` | Closed in the workspace by U1: editor, direnv, hook-manager and dev-container files are refused (`guard_write`); build files, CI workflows and instruction files stay writable and are logged as `watched` at every level (D1) |
+| G3 | **Real-home policies with an agent preset** — what `policy generate` writes — let the run plant files that later sessions load or run (`~/.claude/rules/*.md`, memory files, output styles, a status-line script) and read the login and every past transcript | `asbx policy explain`; `internal/policy/load.go:196` | Narrowed by U3: the agent presets refuse what later sessions load or run and watch memory files and output styles; lint warns `real-home-agent` and `policy generate` writes the warning. The login and transcripts stay readable in a real home (D7) |
+| G4 | **Lint does not know receiver hosts.** It flags `*`, `*.github.io`, `*.ngrok.io`; it passes `github.com`, `gist.github.com`, `pastebin.com`, `webhook.site` without a word | Lint of a scratch policy | Closed by U4: lint's `receiver` and `exposure` checks, and the owner section of `policy describe` |
+| G5 | **The proxy sees a host name and nothing else on https.** It does not check that the TLS handshake names the host it allowed, keeps no totals per host, and cannot tell the owner's key from someone else's on a model host | `internal/netproxy/proxy.go:296-324, 362-393` | Narrowed by U5: on port 443 of a host name the handshake must name that host. Totals per host and the owner's key are later units |
 
 Two accepted limits stay as they are and are named in the documents: the run may do anything
 inside the workspace, including writing code that is wrong on purpose; and data can leave through

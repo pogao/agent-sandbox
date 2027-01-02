@@ -141,6 +141,9 @@ func Lint(p *policy.Policy, doc *policy.Document) []Finding {
 	if f, ok := l.exposure(doc); ok {
 		out = append(out, f)
 	}
+	if f, ok := l.realHomeAgent(doc); ok {
+		out = append(out, f)
+	}
 	slices.SortStableFunc(out, func(a, b Finding) int { return cmp.Compare(b.Severity, a.Severity) })
 	return out
 }

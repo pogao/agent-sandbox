@@ -262,7 +262,11 @@ command names (`agent/claude` or `agent/opencode`), and `toolchain/homebrew` if 
 under `/opt/homebrew`. The agent presets come from recorded runs of Claude Code 2.1 and opencode
 2.6, and leave out the model provider's host: add it in a policy or an overlay (for opencode's free
 hosted models, `opencode.ai`). Under the default an agent cannot sign in yet, because its login
-stays in your real home. Other agents run too, without a preset of their own.
+stays in your real home. A policy with the real home lets the run read the agent's login and every
+past transcript: `asbx policy lint` warns (`real-home-agent`), and `policy generate` writes the
+warning at the top of a draft for an agent. In the real home the presets refuse what later sessions
+of the agent load as instructions or run, and Claude Code's memory files and output styles are
+watched. Other agents run too, without a preset of their own.
 
 ### The access log
 

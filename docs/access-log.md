@@ -128,7 +128,9 @@ asbx: ended ... with exit code 0; 2 entries, 0 of them denied; 2 changes of file
 Read those files before you run `make`, push, or start the agent again. Both the line and `asbx log`
 take the names from the kernel's reports, never by opening a file of the workspace, and quote a name
 as the entries do. The line names up to ten files; `asbx log --watched` lists them all. Nothing is
-watched inside `.git` or `node_modules`, and observe marks nothing, since its policy is empty.
+watched inside `.git` or `node_modules`, and observe marks nothing, since its policy is empty. The
+agent preset of Claude Code watches its memory files and output styles in the home, which later
+sessions load as instructions.
 
 ## The network in the log
 

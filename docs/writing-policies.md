@@ -225,7 +225,10 @@ chat webhooks, tunnels, package registries that take uploads, model hubs, and mo
 warns about each by kind (`receiver`). When the policy also lets the run read something worth
 taking (the account's real home, a guarded place that a rule opens, or a secret-looking variable in
 `env.pass`), it says which and where in one more warning (`exposure`). The Go module proxy and the
-npm registry get a note only: data leaves through them in roundabout ways.
+npm registry get a note only: data leaves through them in roundabout ways. A policy with the real
+home and an agent preset gets one more warning (`real-home-agent`): it names the agent's login and
+the transcripts of its past sessions, which the run can read. `generate` writes the same warning at
+the top of a draft for an agent, since a draft uses the real home.
 
 Each finding names the file, line, and column of the rule, the check in brackets, and what to do.
 `lint` exits with 1 when there are errors, and 0 when there are only warnings and notes. The checks

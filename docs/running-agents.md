@@ -100,8 +100,8 @@ with the file and line each comes from.
 |--------|----------------|------------------------|
 | `base` | What every process on macOS needs to start | Reading the system (`/usr`, `/bin`, `/System`, `/private/etc`, ...) and a few devices; writing `${tmp}` and the terminal; `exec.default: allow`; passing `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `COLORTERM`, `LANG`, `LC_*`, `TZ`, `TMPDIR`. Lists the real home's global preference files as `not_needed` |
 | `default` | The built-in default | See above |
-| `agent/claude` | Claude Code, from recorded runs of version 2.1 with a scripted model | Reading `~/.zshrc`; writing `~/.claude/**` (its login file included) and its cache; `deny_write` for its MCP list, plugins, settings, hooks, agents, commands, skills, and `CLAUDE.md`, in the home and in the workspace; its own sockets in `${tmp}`; passing `CLAUDE_CONFIG_DIR`. No provider host |
-| `agent/opencode` | opencode, from recorded runs of version 2.6 | Reading `~/.config/opencode/**`; writing its data and state below `~/.local` (its login file included); `deny_write` for `opencode.json*` and `.opencode/` in the workspace; `localhost:*` and `models.opencode.ai`; a cache in `${tmp}` so that no downloaded helper outlives the run. No provider host |
+| `agent/claude` | Claude Code, from recorded runs of version 2.1 with a scripted model; what later sessions load or run checked against the documents of 2.1.352 | Reading `~/.zshrc`; writing `~/.claude/**` (its login file included) and its cache; `deny_write` for what later sessions load or run: its MCP list, plugins, settings, hooks, agents, commands, skills, workflows, `rules/`, and the `.md` and `.sh` files at the top of `~/.claude` (`CLAUDE.md`, what it imports, the status-line script), and `.claude/` and `.mcp.json` in the workspace; `watch_write` for its memory files and output styles; its own sockets in `${tmp}`; passing `CLAUDE_CONFIG_DIR`. No provider host |
+| `agent/opencode` | opencode, from recorded runs of version 2.6; what later sessions load or run checked against the documents of 2.7.0 | Reading `~/.config/opencode/**`; writing its data and state below `~/.local` (its login file included); `deny_write` for `~/.config/opencode/**` (its settings, instructions, agents, commands, skills, and plugins), the files of Claude Code that it loads (`~/.claude/CLAUDE.md`, `~/.claude/skills/`), `~/.agents/skills/`, and `opencode.json*` and `.opencode/` in the workspace; `localhost:*` and `models.opencode.ai`; a cache in `${tmp}` so that no downloaded helper outlives the run. No provider host |
 | `toolchain/homebrew` | Programs installed by Homebrew on Apple silicon | Reading `/opt/homebrew/**`, except `/opt/homebrew/var/**`, which is denied |
 | `toolchain/apple` | Apple's `git`, `make`, `cc`, and `python3` from the command line tools | Reading `/Library/Developer/CommandLineTools/**`; `DEVELOPER_DIR` pointing there |
 | `toolchain/git` | Git with your settings | Reading `~/.gitconfig` |
@@ -218,7 +218,7 @@ curl: (56) CONNECT tunnel failed, response 403
 asbx: REFUSED 1 attempts to reach paid model hosts: api.anthropic.com:443
 asbx: 2 denied by a rule (already decided):
   fs.write    ${workspace}/.mcp.json  (bash)  by filesystem.deny_write ${workspace}/.mcp.json at preset:default:16:7
-  fs.write    ~/.claude/settings.json  (bash)  by filesystem.deny_write ~/.claude/settings*.json at preset:agent/claude:16:7
+  fs.write    ~/.claude/settings.json  (bash)  by filesystem.deny_write ~/.claude/settings*.json at preset:agent/claude:17:7
 asbx: 1 on the built-in sensitive list (no policy can allow it):
   net.connect api.anthropic.com:443  a paid model provider
 ...
@@ -261,7 +261,7 @@ project's `opencode.json` cannot be changed. The hosts the preset allows:
 $ asbx policy explain --policy ../out/opencode-check/default-policy.yaml net.connect models.opencode.ai
 allow  net.connect models.opencode.ai:443
   allow rule: network.allow models.opencode.ai
-  written at preset:agent/opencode:20:7
+  written at preset:agent/opencode:27:7
 $ asbx policy explain --policy ../out/opencode-check/default-policy.yaml net.connect opencode.ai
 deny  net.connect opencode.ai:443
   no rule covers this, and what no rule covers is denied
@@ -324,7 +324,13 @@ filesystem:
 ```
 
 It uses the real home, so the agent's settings in `~/.claude` apply. Add the host of the model, or the
-loopback port of a local one, before using such a policy.
+loopback port of a local one, before using such a policy. `asbx policy lint` warns about it
+(`real-home-agent`): the run can read the agent's login, `~/.claude/.credentials.json` when it is
+not in the keychain, and the transcript of every past session in `~/.claude/projects/` and
+`~/.claude/history.jsonl`, with what the files and commands of those sessions showed. Keep such a
+policy for content you trust, or give the run a throwaway home. In the real home the preset refuses
+the files that later sessions load as instructions or run, and lists every change to the memory files
+and output styles when the run ends.
 
 ## Interactive use
 

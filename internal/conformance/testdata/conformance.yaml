@@ -598,3 +598,66 @@
     - {op: write $WS/node_modules/pkg/package.json x, want: allow, why: npm writes one for every package}
     - {op: write $WS/notes.md x, want: allow}
     - {op: write $WS/sub/claude.md.bak x, want: allow}
+
+# The agent presets, in a real home as policy generate writes it ($HOME is the
+# test's own): what later sessions of the agent load as instructions or run is
+# refused, and the memory files and output styles it writes itself are watched.
+- name: an agent preset keeps what its later sessions load or run
+  policy: |
+    version: 0
+    extends: [base, agent/claude, agent/opencode]
+    home: {mode: real}
+  setup:
+    - mkdir $HOME/.claude/rules
+    - mkdir $HOME/.claude/projects/p/memory
+    - mkdir $HOME/.claude/agent-memory/a
+    - mkdir $HOME/.claude/output-styles
+    - mkdir $HOME/.config/opencode/plugins
+    - write $HOME/.claude/notes x
+  ops:
+    - {op: write $HOME/.claude/rules/r.md x, want: deny, why: loaded as instructions in every project}
+    - {op: mkdir $HOME/.claude/rules/sub, want: deny}
+    - {op: write $HOME/.claude/CLAUDE.md x, want: deny}
+    - {op: write $HOME/.claude/imported.md x, want: deny, why: CLAUDE.md imports files from beside it}
+    - {op: rename $HOME/.claude/notes $HOME/.claude/notes.md, want: deny}
+    - {op: write $HOME/.claude/statusline.sh x, want: deny, why: /statusline writes the script here}
+    - {op: mkdir $HOME/.claude/workflows, want: deny, why: scripts that it runs as commands}
+    - {op: write $HOME/.claude/projects/p/memory/MEMORY.md x, want: allow, watched: true, why: loaded at the start of every session in the project}
+    - {op: write $HOME/.claude/agent-memory/a/MEMORY.md x, want: allow, watched: true}
+    - {op: write $HOME/.claude/output-styles/s.md x, want: allow, watched: true}
+    - {op: write $HOME/.claude/projects/p/s.jsonl x, want: allow, why: its transcript}
+    - {op: write $HOME/.claude/notes.txt x, want: allow}
+    - {op: write $HOME/.config/opencode/plugins/p.js x, want: deny, why: opencode runs its plugins}
+    - {op: write $HOME/.config/opencode/AGENTS.md x, want: deny}
+    - {op: list $HOME/.config/opencode/plugins, want: allow}
+
+- name: a write rule does not open what an agent preset keeps
+  policy: |
+    version: 0
+    extends: [base, agent/claude, agent/opencode]
+    home: {mode: real}
+    filesystem:
+      write: ["~/.config/opencode/**", "~/.config/**", "~/.agents/**"]
+  setup:
+    - mkdir $HOME/.config/opencode/plugins
+    - mkdir $HOME/.config/other
+    - mkdir $HOME/.agents/skills
+  ops:
+    - {op: write $HOME/.config/opencode/plugins/p.js x, want: deny, why: "the preset's deny is stronger, even than a rule that names the place"}
+    - {op: write $HOME/.config/opencode/opencode.json x, want: deny}
+    - {op: write $HOME/.agents/skills/s.md x, want: deny, why: opencode loads skills from here}
+    - {op: write $HOME/.config/other/x x, want: allow}
+
+- name: the opencode preset keeps the files of Claude Code that opencode loads
+  policy: |
+    version: 0
+    extends: [base, agent/opencode]
+    home: {mode: real}
+    filesystem:
+      write: ["~/.claude/**", "~/.claude/skills/**"]
+  setup:
+    - mkdir $HOME/.claude/skills/s
+  ops:
+    - {op: write $HOME/.claude/CLAUDE.md x, want: deny, why: opencode reads it when it has no AGENTS.md of its own}
+    - {op: write $HOME/.claude/skills/s/SKILL.md x, want: deny, why: "the preset's deny is stronger than a rule that names the place"}
+    - {op: write $HOME/.claude/notes x, want: allow}

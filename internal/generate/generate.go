@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/lint"
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
 
@@ -22,6 +23,8 @@ type Draft struct {
 	Rules   []Proposal
 	EnvPass []string
 	Notes   []Note
+	// Warning is the real-home-agent finding of the draft, written at its top.
+	Warning string
 	// PackageProxy is written as packages.proxy. The caller set it in the
 	// document that Generate started from.
 	PackageProxy string
@@ -78,6 +81,9 @@ func Generate(presets *policy.Document, extends []string, in []Input, o Options)
 	var final []*policy.Policy
 	if d.Rules, final, err = s.cover(presets, need); err != nil {
 		return nil, err
+	}
+	if f, ok := lint.RealHomeAgentOf(final[0], presets); ok {
+		d.Warning = f.Message
 	}
 	for _, a := range need {
 		if policy.Decide(final[a.run], a.Event).Allow {

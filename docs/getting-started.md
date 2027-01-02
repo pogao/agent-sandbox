@@ -176,7 +176,8 @@ filters, and what the log cannot tell you.
 
 ## Where to go next
 
-- To run an agent, see [Running agents](running-agents.md).
+- To run an agent, see [Running agents](running-agents.md). Under a policy with your real home, the
+  agent's login and past transcripts are readable to the run; `asbx policy lint` says so.
 - To write a policy of your own from what a command really does, see
   [Writing and maintaining policies](writing-policies.md).
 - If something fails, see [Troubleshooting](troubleshooting.md).

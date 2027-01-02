@@ -160,7 +160,8 @@ every denial; the programs that ran; the directories written and read; the platf
 asbx policy generate [--extends PRESET]... [--package-proxy URL] [--out DIR] [--setting tight|default|loose] [--siblings N] [--subdomains N] [--state-dirs=BOOL] TRACE...
 ```
 
-Drafts a policy from one or more traces, with review notes.
+Drafts a policy from one or more traces, with review notes. The draft uses the real home. With an
+agent preset, it begins with the warning of `real-home-agent` as a comment.
 
 | Flag | Default | Meaning |
 |------|---------|---------|
@@ -231,6 +232,7 @@ The checks:
 | `movable-deny` | A deny that renaming a directory gets around |
 | `platform` | Any use of the `platform` section: `info` in general, an error for a service that leads out of the sandbox |
 | `real-home` | `${realhome}` in a policy with a throwaway home |
+| `real-home-agent` | An agent preset with the account's real home: the message names the agent's login and the transcripts of its past sessions that the run can read. `home.mode` unset means the real home |
 | `never-applies` | An allow that is denied entirely |
 | `partly-blocked` | An allow that the sensitive or guarded list cuts into |
 | `redundant` | An allow that another one covers |
