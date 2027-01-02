@@ -44,7 +44,7 @@ func classify(p *policy.Policy, t *event.Trace, search generate.Search, e event.
 	case e.RawOp == event.OpProxyPaid:
 		return onFloor, "a paid model provider"
 	case e.RawOp == event.OpProxyHandshake:
-		return onFloor, "the TLS handshake named another host, named none, or was not TLS; asbx log --verdict deny shows which. A host whose port 443 carries something other than TLS goes under network.not_tls"
+		return onFloor, "the handshake check refused the tunnel; its line above, \"asbx: the handshake check refused\", says why"
 	case t.Anonymous && e.Kind == event.FSRead && seatbelt.Telltale(e.Target):
 		return hidden, ""
 	case d.Allow:

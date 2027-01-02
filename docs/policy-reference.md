@@ -188,11 +188,15 @@ a `Makefile` is reported.
 
 The built-in default guards, anywhere in the workspace: `.vscode`, `.idea`, `*.code-workspace`,
 `.envrc`, `.husky`, `.pre-commit-config.yaml`, `.devcontainer`, and `.devcontainer.json`. It
-watches, anywhere in the workspace: `Makefile`, `package.json`, `.npmrc`, `.yarnrc.yml`,
-`.cargo/config.toml`, `.cargo/config`, `.bazelrc`, `.tool-versions`, `.mise.toml`, `.gitmodules`,
-`.gitattributes`, `.github/workflows`, `.gitlab-ci.yml`, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`,
-`.cursorrules`, `.github/copilot-instructions.md`, and `HEAD`, which a bare repository made
-without a `.git` needs.
+watches, anywhere in the workspace: `Makefile` and `GNUmakefile`, which GNU make reads first;
+`package.json`; `.npmrc`, and `.yarnrc`, `.yarnrc.yml`, `pnpm-workspace.yaml`, and `bunfig.toml`,
+whose registry yarn 1, pnpm, and bun take over the one of `.npmrc`; `.cargo/config.toml`,
+`.cargo/config`, `.bazelrc`, `.tool-versions`; `.mise.toml`, `mise.toml`, and mise's local and
+environment files (`mise.local.toml`, `.mise.*.toml`, `mise.*.toml`), which win over both;
+`.gitmodules`, `.gitattributes`, `.github/workflows`, `.gitlab-ci.yml`; `CLAUDE.md`,
+`CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, which Codex reads in place of `AGENTS.md`,
+`GEMINI.md`, `.cursorrules`, `.github/copilot-instructions.md`; and `HEAD`, which a bare repository
+made without a `.git` needs. The case of a name does not count, so `makefile` is watched too.
 
 ### `network.allow`, `network.deny`, `network.not_tls`
 
@@ -226,14 +230,21 @@ hello is malformed, has more than one name or a repeated extension, or is larger
 it does not come whole within 30 seconds. It also refuses a hello with an encrypted inner hello
 (ECH), whose real name it cannot read. The host's own bytes reach the client at once, so a protocol
 where the server speaks first still works; only the client's wait. On other ports, and for the hosts
-of `network.not_tls`, the proxy reads a handshake only if the client begins with one, and then
-refuses another name and an encrypted hello, but not a missing name. A tunnel to an address that
+of `network.not_tls`, the proxy reads a handshake only if the client's first byte is 22, the first
+byte of every TLS handshake, and then refuses another name and an encrypted hello, but not a missing
+name. A tunnel to an address that
 the policy lists itself is not read: there is no name to compare. A refused tunnel gets a TLS
-alert, `access denied`, and its log line says why and what the handshake named.
+alert, `access denied`, and its log line says why and what the handshake named. Only the first
+ClientHello is read: a second one, which a TLS 1.3 server may ask for, goes through unread (see the
+known gaps).
 
 `network.not_tls` lists hosts whose port 443 carries something other than TLS, such as
 `ssh.github.com` for ssh over port 443. Each entry is one host name, with or without `:443`; no
-wildcard, address, or other port. It allows nothing by itself: the host must be allowed too.
+wildcard, address, or other port. It allows nothing by itself: the host must be allowed too. On
+these hosts, as on ports other than 443, a client whose first byte is 22 is still read as TLS: if
+what follows is not a TLS handshake, the tunnel is refused as `not TLS` or as a malformed hello, and
+a client that sends that byte and then waits for the server is refused after 30 seconds. A protocol
+whose client may begin with that byte does not work through the proxy there.
 
 ```yaml
 network:
@@ -758,7 +769,8 @@ adds at most a few reports of other programs a minute, which are counted as `for
 |-----|----------|--------------|
 | For `https`, the log has the host, the time, and the bytes, not the URL | Limit | Looking inside TLS would need a certificate authority in the sandbox |
 | A request whose `Host` header, inside TLS, names another site than the handshake is not seen: the proxy reads only the handshake. A server that serves both sites on one certificate, as some content delivery networks do, may answer for the other one | Medium | Seeing it would need a certificate authority in the sandbox |
-| Chromium and Firefox send an encrypted client hello by default, a decoy one where the site has none, and the proxy refuses it, so a browser in the sandbox fails on every https site | Limit | Looked up, not measured. A decoy cannot be told from a real one; start Chromium with `--disable-features=EncryptedClientHello` |
+| The proxy reads only the first ClientHello of a tunnel. In TLS 1.3 the server may ask for a second one (a HelloRetryRequest), which must repeat the name, and that one goes through unread. A server that takes the name of the second hello may serve another site at the same address | Medium | Checking it would mean reading the server's first message before the client's next bytes go on, in every tunnel, and telling the client's early data from its second hello. What servers do was looked up in their source, not measured: Go's `crypto/tls` (1.27.5) refuses a second hello whose name changed; BoringSSL negotiates on the first hello and ignores the name in the second; OpenSSL (master) reads the name again and calls the server-name callback again, and no comparison with the first was found, so a server built on it does what its callback does |
+| Chromium and Firefox send an encrypted client hello by default, a decoy one where the site has none, and the proxy refuses it, so a browser in the sandbox fails on every https site | Limit | A decoy cannot be told from a real one. Measured with Chrome for Testing's headless shell 159: refused as shipped, and still refused with `--disable-features=EncryptedClientHello`, which no longer exists in it. The browser policies that turn it off are looked up, not measured; see [troubleshooting](troubleshooting.md#the-handshake-check-refused) |
 | On other ports than 443, and for the hosts of `network.not_tls`, what a client sends other than a TLS handshake is not read: a plain http request in a tunnel can name any site in its `Host` header | Low | The host is still one the policy allows by name |
 | At the default level, allowed file operations and allowed loopback connections are not logged | Limit | Use `--log actions` or `all` |
 | The kernel can drop reports in bursts. The footer says how many heartbeats were lost, and that does not catch every loss; the proxy's lines are exact | Low | See the trace's completeness above |

@@ -575,19 +575,30 @@
   ops:
     - {op: write $WS/Makefile x, want: allow, watched: true}
     - {op: write $WS/sub/Makefile x, want: allow, watched: true, why: at any depth}
+    - {op: write $WS/GNUmakefile x, want: allow, watched: true, why: GNU make reads it before Makefile}
+    - {op: write $WS/docs/makefile x, want: allow, watched: true, why: the case of a name does not count}
     - {op: write $WS/package.json x, want: allow, watched: true}
     - {op: write $WS/.npmrc x, want: allow, watched: true}
     - {op: write $WS/.yarnrc.yml x, want: allow, watched: true}
+    - {op: write $WS/.yarnrc x, want: allow, watched: true, why: "yarn 1 takes its registry over the one of .npmrc, and may run the program it names"}
+    - {op: write $WS/pnpm-workspace.yaml x, want: allow, watched: true, why: pnpm takes its registry over the one of .npmrc}
+    - {op: write $WS/sub/bunfig.toml x, want: allow, watched: true, why: bun takes its registry over the one of .npmrc}
     - {op: write $WS/.cargo/config.toml x, want: allow, watched: true}
     - {op: write $WS/.bazelrc x, want: allow, watched: true}
     - {op: write $WS/.tool-versions x, want: allow, watched: true}
     - {op: write $WS/.mise.toml x, want: allow, watched: true}
+    - {op: write $WS/mise.toml x, want: allow, watched: true}
+    - {op: write $WS/mise.local.toml x, want: allow, watched: true, why: mise takes it over mise.toml and .mise.toml}
+    - {op: write $WS/sub/.mise.local.toml x, want: allow, watched: true}
+    - {op: write $WS/sub/mise.toml.orig x, want: allow, why: another name}
     - {op: write $WS/.gitmodules x, want: allow, watched: true}
     - {op: write $WS/sub/.gitattributes x, want: allow, watched: true}
     - {op: write $WS/.github/workflows/ci.yml x, want: allow, watched: true}
     - {op: write $WS/.gitlab-ci.yml x, want: allow, watched: true}
     - {op: write $WS/CLAUDE.md x, want: allow, watched: true, why: instructions an agent reads in its next session}
     - {op: write $WS/sub/AGENTS.md x, want: allow, watched: true}
+    - {op: write $WS/sub/AGENTS.override.md x, want: allow, watched: true, why: Codex reads it in place of AGENTS.md}
+    - {op: write $WS/CLAUDE.local.md x, want: allow, watched: true, why: "Claude Code reads it after CLAUDE.md, and in place of AGENTS.md"}
     - {op: write $WS/GEMINI.md x, want: allow, watched: true}
     - {op: write $WS/.cursorrules x, want: allow, watched: true}
     - {op: write $WS/.github/copilot-instructions.md x, want: allow, watched: true}

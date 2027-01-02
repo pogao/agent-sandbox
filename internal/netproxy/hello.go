@@ -70,7 +70,7 @@ func readHello(r *bufio.Reader) (raw []byte, name string, err error) {
 	for need < 0 || len(msg) < need {
 		head, err := r.Peek(5)
 		if err != nil {
-			return raw, "", readErr(raw, err)
+			return raw, "", readErr(len(raw)+r.Buffered(), err)
 		}
 		if head[0] != recordHandshake || head[1] != 3 {
 			return raw, "", &handshakeError{reason: notTLSOr(raw)}
@@ -83,8 +83,8 @@ func readHello(r *bufio.Reader) (raw []byte, name string, err error) {
 			return raw, "", &handshakeError{reason: HelloTooBig}
 		}
 		rec := make([]byte, 5+n)
-		if _, err := io.ReadFull(r, rec); err != nil {
-			return append(raw, rec...), "", readErr(raw, err)
+		if got, err := io.ReadFull(r, rec); err != nil {
+			return append(raw, rec[:got]...), "", readErr(len(raw)+got, err)
 		}
 		raw = append(raw, rec...)
 		msg = append(msg, rec[5:]...)
@@ -112,13 +112,15 @@ func notTLSOr(raw []byte) string {
 	return BadHello // a record of another type in the middle of the hello
 }
 
-func readErr(raw []byte, err error) error {
+// readErr says why reading a hello failed, after read bytes of it. A client
+// that leaves before its first byte refuses nothing: the error is its own.
+func readErr(read int, err error) error {
 	var ne net.Error
 	switch {
 	case errors.As(err, &ne) && ne.Timeout():
 		return &handshakeError{reason: HelloTooSlow}
-	case len(raw) == 0 && errors.Is(err, io.EOF):
-		return err // the client sent nothing and closed
+	case read == 0:
+		return err // the client left before it sent anything: it closed, or reset the connection
 	}
 	return &handshakeError{reason: BadHello}
 }

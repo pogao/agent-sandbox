@@ -340,7 +340,7 @@ func TestLogNamesNothingForReportsNotRead(t *testing.T) {
 func TestWatchedLine(t *testing.T) {
 	d := policy.Dirs{Workspace: "/w/proj", Home: "/h", RealHome: "/h", Tmp: "/t"}
 	var w watchedPaths
-	if got := w.line(d, "/o"); got != "" {
+	if got := w.line(d, "/o", false); got != "" {
 		t.Errorf("nothing watched: %q", got)
 	}
 	names := []string{"Makefile", "a/AGENTS.md", "new\nline/CLAUDE.md", "esc\x1b[2J/Makefile", "bidi\u202egnp/AGENTS.md", "del\x7f/package.json", "cr\r/Makefile"}
@@ -349,7 +349,7 @@ func TestWatchedLine(t *testing.T) {
 		w.add(d.Workspace + "/" + n) // once each
 	}
 	w.add("/t/build/Makefile")
-	got := w.line(d, "/o/run 1")
+	got := w.line(d, "/o/run 1", false)
 	if strings.Count(got, "\n") != 1 || !strings.HasSuffix(got, "\n") {
 		t.Fatalf("not one line: %q", got)
 	}
@@ -367,12 +367,36 @@ func TestWatchedLine(t *testing.T) {
 	for i := 0; i < maxWatched+5; i++ {
 		w.add(fmt.Sprintf("%s/m%d/Makefile", d.Workspace, i))
 	}
-	if got := w.line(d, "/o"); !strings.Contains(got, "changed more than 1000 files") || !strings.Contains(got, "m1/Makefile, and more;") || strings.Contains(got, "m2/") {
+	if got := w.line(d, "/o", false); !strings.Contains(got, "changed more than 1000 files") || !strings.Contains(got, "m1/Makefile, and more;") || strings.Contains(got, "m2/") {
 		t.Errorf("many: %s", got)
 	}
 	var one watchedPaths
 	one.add("/w/proj/AGENTS.md")
-	if got := one.line(d, "/o"); got != "asbx: the run changed 1 file that other programs act on later: AGENTS.md; asbx log --watched /o lists them\n" {
+	if got := one.line(d, "/o", false); got != "asbx: the run changed 1 file that other programs act on later: AGENTS.md; asbx log --watched /o lists them\n" {
 		t.Errorf("one: %q", got)
+	}
+	// When the kernel lost reports, the count is a floor and the list may lack some.
+	if got := one.line(d, "/o", true); got != "asbx: the run changed at least 1 file that other programs act on later: AGENTS.md; some reports of the kernel were lost, so the list may lack some; asbx log --watched /o lists them\n" {
+		t.Errorf("lossy: %q", got)
+	}
+}
+
+// When the kernel lost reports, the line about watched files says that its
+// list may lack some.
+func TestWatchedLineWhenReportsWereLost(t *testing.T) {
+	for _, c := range []struct {
+		res   backend.Result
+		lossy bool
+	}{
+		{backend.Result{}, false},
+		{backend.Result{HeartbeatsLost: 1}, true},
+		{backend.Result{Incomplete: "the system log reported 2 gaps"}, true},
+	} {
+		l, sb, _ := testLog(t, backend.Enforce, "version: 0\nextends: [base]\nfilesystem: {write: ['${workspace}/**'], watch_write: ['${workspace}/Makefile']}\n", false)
+		l.kernel(time.Now(), event.Record{RawOp: "file-write-create", Arg: sb.dirs.Workspace + "/Makefile", Verdict: event.Allow, Proc: "sh", PID: 5})
+		line := l.close(&c.res, nil)
+		if !strings.Contains(line, "changed ") || strings.Contains(line, "may lack some") != c.lossy {
+			t.Errorf("%+v: %s", c.res, line)
+		}
 	}
 }

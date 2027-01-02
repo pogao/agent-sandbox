@@ -27,6 +27,10 @@ func observe(args []string) error {
 	if err != nil {
 		return err
 	}
+	provider, err := checkPass(s.pass)
+	if err != nil {
+		return err
+	}
 	if err := s.prepare(argv); err != nil {
 		return err
 	}
@@ -37,6 +41,9 @@ func observe(args []string) error {
 		return err
 	}
 	fmt.Fprint(os.Stderr, notABoundary)
+	if len(provider) > 0 {
+		fmt.Fprintf(os.Stderr, "asbx: --pass %s: the variables of model providers and code hosts reach no run, whatever --pass says.\n", strings.Join(provider, ", "))
+	}
 	env, held := withhold(parentEnv(), s.pass)
 	if len(held) > 0 {
 		fmt.Fprintf(os.Stderr, "asbx: not passed, because they look like secrets or point at a service outside the sandbox: %s. Pass one the command needs with --pass NAME.\n", strings.Join(held, ", "))
@@ -78,6 +85,20 @@ func withhold(env map[string]string, pass []string) (map[string]string, []string
 	}
 	slices.Sort(held)
 	return env, held
+}
+
+// checkPass refuses a --pass that is not the name of one variable, and
+// returns the names that no run gets, whatever --pass says.
+func checkPass(pass []string) (provider []string, err error) {
+	for _, name := range pass {
+		if name == "" || strings.Trim(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") != "" {
+			return nil, fmt.Errorf("--pass %s: name one variable, not a pattern; repeat --pass for each", accesslog.Show(name))
+		}
+		if matchesName(providerVars, name) {
+			provider = append(provider, name)
+		}
+	}
+	return provider, nil
 }
 
 // withheldVariable reports a variable that a recording does not get unless it

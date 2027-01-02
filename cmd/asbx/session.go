@@ -296,6 +296,7 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
 	})
 	reportPaid(proxy)
+	reportHandshakes(os.Stderr, proxy.Refused())
 	if err != nil {
 		return nil, err
 	}

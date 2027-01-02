@@ -281,7 +281,8 @@ func (l *accessLog) close(res *backend.Result, runErr error) string {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return line + "\n" + l.watched.line(l.p.Dirs, filepath.Dir(l.w.Path()))
+	lossy := f.Incomplete != "" || f.HeartbeatsLost > 0 || c.CutReports > 0
+	return line + "\n" + l.watched.line(l.p.Dirs, filepath.Dir(l.w.Path()), lossy)
 }
 
 // watchedPaths are the distinct paths of watched writes, up to a limit.
@@ -310,8 +311,9 @@ func (w *watchedPaths) add(target string) {
 
 // line names the watched paths, built from the kernel's reports alone: asbx
 // opens no file of the workspace for it. Every name is shown so that it does
-// nothing to a terminal.
-func (w *watchedPaths) line(d policy.Dirs, dir string) string {
+// nothing to a terminal. lossy says that the kernel lost some reports, so the
+// list may lack some paths.
+func (w *watchedPaths) line(d policy.Dirs, dir string, lossy bool) string {
 	n := len(w.order)
 	if n == 0 {
 		return ""
@@ -333,6 +335,12 @@ func (w *watchedPaths) line(d policy.Dirs, dir string) string {
 		text += fmt.Sprintf(", and %d more", n-len(names))
 	case n == 1:
 		files = "file"
+	}
+	if lossy {
+		if !w.more {
+			count = "at least " + count
+		}
+		text += "; some reports of the kernel were lost, so the list may lack some"
 	}
 	return fmt.Sprintf("asbx: the run changed %s %s that other programs act on later: %s; asbx log --watched %s lists them\n", count, files, text, accesslog.Show(dir))
 }

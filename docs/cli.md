@@ -114,7 +114,7 @@ run` under the built-in default and `asbx policy suggest`.
 | Flag | Default | Meaning |
 |------|---------|---------|
 | `--allow-write PATH` | none | One more directory the recording may write. Repeatable. Relative paths are taken from the current directory |
-| `--pass NAME` | none | Passes a variable that observe would withhold because its name looks like a secret's. Repeatable. The credentials of model providers never pass |
+| `--pass NAME` | none | Passes a variable that observe would withhold because its name looks like a secret's. One name each, not a pattern: `NPM_*` is refused; repeat the flag. The variables of model providers and code hosts (`ANTHROPIC_*`, `OPENAI_*`, `GITHUB_TOKEN`, `GH_TOKEN`, and the like) reach no run, and observe says so when one is named |
 | `--workspace`, `--out`, `--tmp`, `--agent`, `--agent-version`, `--driver`, `--label`, `--plumbing-port`, `--anonymous` | | As for `run` |
 
 At the end it prints how many distinct events the trace holds and how many were denied, and warns

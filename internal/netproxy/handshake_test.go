@@ -202,6 +202,19 @@ func hangUp(c net.Conn) string {
 	return "hung up"
 }
 
+func partialReset(c net.Conn) string {
+	c.Write(hello(sni("site.example"))[:20])
+	time.Sleep(50 * time.Millisecond) // so that the bytes arrive first
+	return reset(c)
+}
+
+// reset closes the connection with a reset, as a client that gives up does.
+func reset(c net.Conn) string {
+	c.(readerConn).Conn.(*net.TCPConn).SetLinger(0)
+	c.Close()
+	return "reset"
+}
+
 // handshakeOf returns the proxy's refusal of a handshake in the log, if any.
 func handshakeOf(t *testing.T, got *entries, p *Proxy) *accesslog.Entry {
 	t.Helper()
@@ -243,6 +256,9 @@ func TestTunnelChecksTheHandshake(t *testing.T) {
 		{"a hello that stops", "site.example:443", "", nil, partial, "closed", HelloTooSlow, ""},
 		{"a server that speaks first", "site.example:443", "SSH-2.0-up\r\n", nil, listenFirst, "SSH-2.0-up, then closed", NotTLS, ""},
 		{"a client that hangs up", "site.example:443", "", nil, hangUp, "hung up", "", ""},
+		{"a client that resets", "site.example:443", "", nil, reset, "reset", "", ""},
+		{"a client that resets on another port", "site.example:8443", "", nil, reset, "reset", "", ""},
+		{"a hello cut off by a reset", "site.example:443", "", nil, partialReset, "reset", BadHello, ""},
 
 		{"plain bytes to a host of not_tls", "plain.example:443", "", []string{"plain.example"}, speakPlain, "plain: hello", "", ""},
 		{"a server of not_tls that speaks first", "plain.example:443", "SSH-2.0-up\r\n", []string{"plain.example"}, listenFirst, "SSH-2.0-up, then plain: hello", "", ""},
@@ -287,6 +303,13 @@ func TestTunnelChecksTheHandshake(t *testing.T) {
 				if !slices.Contains(p.Records(), want) {
 					t.Errorf("records: %+v", p.Records())
 				}
+			}
+			var kept []Refusal
+			if c.reason != "" {
+				kept = []Refusal{{c.target, c.reason, c.named}}
+			}
+			if !slices.Equal(p.Refused(), kept) {
+				t.Errorf("Refused: %+v, want %+v", p.Refused(), kept)
 			}
 		})
 	}
@@ -390,5 +413,24 @@ func TestPublishedBypasses(t *testing.T) {
 				t.Errorf("the client read %q, want %q", read, c.want)
 			}
 		})
+	}
+}
+
+// The proxy keeps each refused tunnel once, so a client that retries does not
+// push the others out, and keeps no more than maxRefused of them.
+func TestRefusedIsBounded(t *testing.T) {
+	p := &Proxy{}
+	for range 2 * maxRefused {
+		p.refuse(Refusal{"a.example:443", EncryptedSNI, ""})
+	}
+	p.refuse(Refusal{"b.example:443", OtherName, "c.example"})
+	if got := p.Refused(); len(got) != 2 || got[1].Name != "c.example" {
+		t.Errorf("retries: %+v", got)
+	}
+	for i := range 2 * maxRefused {
+		p.refuse(Refusal{fmt.Sprintf("h%d.example:443", i), NoName, ""})
+	}
+	if n := len(p.Refused()); n != maxRefused {
+		t.Errorf("%d kept", n)
 	}
 }

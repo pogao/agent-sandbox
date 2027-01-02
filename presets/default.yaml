@@ -39,21 +39,38 @@ filesystem:
   # logged at every level and listed when the run ends. Nothing is watched in
   # .git or node_modules.
   watch_write:
+    # GNU make reads GNUmakefile before Makefile. The case of a name never
+    # counts, so makefile is watched too.
     - ${workspace}/**/Makefile
+    - ${workspace}/**/GNUmakefile
     - ${workspace}/**/package.json
     - ${workspace}/**/.npmrc
+    # These win over .npmrc: yarn 1 reads .yarnrc, which can also name a
+    # program to run in its place; pnpm reads pnpm-workspace.yaml, and bun
+    # bunfig.toml.
+    - ${workspace}/**/.yarnrc
     - ${workspace}/**/.yarnrc.yml
+    - ${workspace}/**/pnpm-workspace.yaml
+    - ${workspace}/**/bunfig.toml
     - ${workspace}/**/.cargo/config.toml
     - ${workspace}/**/.cargo/config
     - ${workspace}/**/.bazelrc
     - ${workspace}/**/.tool-versions
+    # mise reads mise.toml too, and its local and environment files win over
+    # both.
     - ${workspace}/**/.mise.toml
+    - ${workspace}/**/mise.toml
+    - ${workspace}/**/.mise.*.toml
+    - ${workspace}/**/mise.*.toml
     - ${workspace}/**/.gitmodules
     - ${workspace}/**/.gitattributes
     - ${workspace}/**/.github/workflows/**
     - ${workspace}/**/.gitlab-ci.yml
     - ${workspace}/**/CLAUDE.md
+    - ${workspace}/**/CLAUDE.local.md
     - ${workspace}/**/AGENTS.md
+    # Codex reads it in place of the AGENTS.md beside it.
+    - ${workspace}/**/AGENTS.override.md
     - ${workspace}/**/GEMINI.md
     - ${workspace}/**/.cursorrules
     - ${workspace}/**/.github/copilot-instructions.md

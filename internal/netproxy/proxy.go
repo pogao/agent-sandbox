@@ -62,6 +62,7 @@ type Proxy struct {
 	index   map[event.Record]int
 	records []event.Record
 	paid    []string
+	refused []Refusal // tunnels that the handshake check refused
 	tunnels map[net.Conn]struct{}
 	conns   atomic.Int64 // requests received, to number them in the log
 	// handlers counts the requests being handled. Once closing is set, none
@@ -164,6 +165,29 @@ func (p *Proxy) Paid() []string {
 	return append([]string(nil), p.paid...)
 }
 
+// Refusal is a tunnel that the handshake check refused: its target, why, and
+// the server name that the client sent, if any.
+type Refusal struct{ Target, Reason, Name string }
+
+// Refused returns the tunnels that the handshake check refused, in order.
+func (p *Proxy) Refused() []Refusal {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]Refusal(nil), p.refused...)
+}
+
+// refuse keeps a refusal of the handshake check, each once, and no more than
+// maxRefused of them.
+func (p *Proxy) refuse(r Refusal) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.refused) < maxRefused && !slices.Contains(p.refused, r) {
+		p.refused = append(p.refused, r)
+	}
+}
+
+const maxRefused = 100
+
 func (p *Proxy) record(op, target string, verdict event.Verdict) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -214,6 +238,7 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 			status, sent, received, bad = p.tunnel(w, r, addr, target)
 			if bad != nil {
 				p.record(event.OpProxyHandshake, target, event.Deny)
+				p.refuse(Refusal{target, bad.reason, bad.name})
 				p.log(accesslog.Entry{Kind: string(event.NetConnect), Target: target, Verdict: event.Deny, Op: event.OpProxyHandshake, Conn: conn, Handshake: bad.reason, ServerName: bad.name})
 			}
 		}
@@ -458,7 +483,7 @@ func (p *Proxy) checkHello(client net.Conn, br *bufio.Reader, target string) ([]
 	switch {
 	case errors.As(err, &bad):
 		return nil, bad
-	case err != nil: // the client closed before it sent anything
+	case err != nil: // the client left before it sent anything
 		return raw, nil
 	case name == "" && required:
 		return nil, &handshakeError{reason: NoName}

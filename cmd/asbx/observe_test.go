@@ -34,6 +34,24 @@ func TestObserveWithholdsSecrets(t *testing.T) {
 	}
 }
 
+// --pass takes names, and says which of them no run gets.
+func TestObservePassTakesNames(t *testing.T) {
+	provider, err := checkPass([]string{"NPM_TOKEN", "ANTHROPIC_API_KEY", "GITHUB_TOKEN", "my_var2"})
+	if err != nil || !slices.Equal(provider, []string{"ANTHROPIC_API_KEY", "GITHUB_TOKEN"}) {
+		t.Errorf("got %v, %v", provider, err)
+	}
+	for _, bad := range []string{"*", "NPM_*", "A?B", "", "A B", "X=1", "[AB]"} {
+		if _, err := checkPass([]string{"NPM_TOKEN", bad}); err == nil || !strings.Contains(err.Error(), "not a pattern") {
+			t.Errorf("--pass %q: %v", bad, err)
+		}
+	}
+	// It is refused before anything runs.
+	args := []string{"--pass", "NPM_*", "--workspace", t.TempDir(), "--out", t.TempDir() + "/out", "--", "true"}
+	if err := observe(args); err == nil || !strings.Contains(err.Error(), "not a pattern") {
+		t.Errorf("observe %v: %v", args, err)
+	}
+}
+
 // run takes neither of observe's flags for what a recording may do.
 func TestRunRefusesObserveFlags(t *testing.T) {
 	for _, flags := range [][]string{{"--allow-write", "/tmp/x"}, {"--pass", "NPM_TOKEN"}} {

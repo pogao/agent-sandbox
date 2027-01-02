@@ -74,7 +74,8 @@ func TestIntegrationProxyChecksTheHandshake(t *testing.T) {
 	if len(entries) != 1 || entries[0].By != "handshake check" || entries[0].ServerName != "other.example" || entries[0].Handshake != "the server name is another host" || entries[0].Target != target || entries[0].Differs {
 		t.Errorf("the log's refused handshakes: %+v", entries)
 	}
-	if !strings.Contains(errOut, "the TLS handshake named another host") {
+	if !strings.Contains(errOut, `asbx: the handshake check refused 1 tunnel (the server name is another host): `+target+`, naming other.example. Allow that host by name`) ||
+		!strings.Contains(errOut, `the handshake check refused the tunnel; its line above`) {
 		t.Errorf("the report does not name the refused handshake:\n%s", errOut)
 	}
 }
