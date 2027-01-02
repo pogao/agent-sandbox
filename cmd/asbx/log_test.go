@@ -231,3 +231,22 @@ func TestLogFollow(t *testing.T) {
 		t.Fatal("--follow did not stop at the footer")
 	}
 }
+
+// A target in the home is shown with ~, as policies write it.
+func TestLogShowsTheHomeAsTilde(t *testing.T) {
+	path := filepath.Join(t.TempDir(), accesslog.FileName)
+	w, err := accesslog.Create(path, accesslog.Header{Home: "/Users/dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"/Users/dev/.ssh/id", "/Users/dev", "/Users/developer/x", "/etc/hosts"} {
+		w.Add(accesslog.Entry{Kind: "fs.read", Target: target, Verdict: event.Deny})
+	}
+	w.Close(accesslog.Footer{})
+	out := readLogOutput(t, path, logFilter{}, false, false)
+	for _, want := range []string{" ~/.ssh/id\n", " ~\n", " /Users/developer/x\n", " /etc/hosts\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in\n%s", want, out)
+		}
+	}
+}

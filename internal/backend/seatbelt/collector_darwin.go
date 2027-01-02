@@ -43,6 +43,12 @@ type collector struct {
 	beats      map[int]bool
 	maxBeat    int
 	lossEvents int
+	// heartPID is the heartbeat's process: a beat from any other is a
+	// denial of the run.
+	heartPID int
+	// foreign counts messages that hold the tag inside a name of another
+	// run.
+	foreign int
 }
 
 const beatPath = "/private/tmp/asbx-beat-"
@@ -83,7 +89,13 @@ func startCollector(tag string, report func(time.Time, event.Record), signals <-
 	c.heartIn, err = c.heart.StdinPipe()
 	heartOut, err2 := c.heart.StdoutPipe()
 	if err = errors.Join(err, err2); err == nil {
-		err = c.heart.Start()
+		// No report is taken for a beat before the heartbeat's process is
+		// known.
+		c.mu.Lock()
+		if err = c.heart.Start(); err == nil {
+			c.heartPID = c.heart.Process.Pid
+		}
+		c.mu.Unlock()
 	}
 	if err != nil {
 		c.stopLog()
@@ -126,13 +138,26 @@ func (c *collector) line(line []byte) {
 		EventType    string `json:"eventType"`
 		Timestamp    string `json:"timestamp"`
 	}
-	if !bytes.HasPrefix(line, []byte("{")) || json.Unmarshal(line, &m) != nil {
+	if !bytes.HasPrefix(line, []byte("{")) {
 		return
 	}
-	body, _ := stripTag(m.EventMessage, c.tag)
-	r, ok := parseReport(body)
-	if !ok {
-		r = event.Record{RawOp: "unparsed", Arg: body, Verdict: event.Deny, Count: 1}
+	var r event.Record
+	if json.Unmarshal(line, &m) != nil && json.Unmarshal(caretEscapes(line), &m) != nil {
+		// What log stream wrote cannot be read, so nothing in it can be
+		// trusted: it is kept whole, as a denial.
+		r = event.Record{RawOp: "unparsed", Arg: "unreadable: " + string(line[:min(len(line), 4096)]), Verdict: event.Deny, Count: 1}
+	} else {
+		body, ours := stripTag(m.EventMessage, c.tag)
+		if !ours {
+			c.mu.Lock()
+			c.foreign++
+			c.mu.Unlock()
+			return
+		}
+		var ok bool
+		if r, ok = parseReport(body); !ok {
+			r = event.Record{RawOp: "unparsed", Arg: body, Verdict: event.Deny, Count: 1}
+		}
 	}
 	if !c.keep(m.EventType, r) {
 		return
@@ -150,7 +175,7 @@ func (c *collector) keep(eventType string, r event.Record) bool {
 		c.lossEvents++
 		return false
 	}
-	if n, ok := strings.CutPrefix(r.Arg, beatPath+c.tag+"-"); ok {
+	if n, ok := strings.CutPrefix(r.Arg, beatPath+c.tag+"-"); ok && r.PID == c.heartPID && r.RawOp == "file-write-create" && r.Verdict == event.Deny {
 		i, _ := strconv.Atoi(n)
 		if len(c.beats) == 0 {
 			close(c.firstBeat)
@@ -161,6 +186,26 @@ func (c *collector) keep(eventType string, r event.Record) bool {
 	}
 	c.agg.add(r)
 	return true
+}
+
+// caretEscapes rewrites the escapes log stream writes for DEL and other
+// control characters, such as \^?, which JSON does not have, as \u escapes.
+func caretEscapes(line []byte) []byte {
+	out := make([]byte, 0, len(line))
+	for i := 0; i < len(line); i++ {
+		if line[i] != '\\' || i+1 == len(line) {
+			out = append(out, line[i])
+			continue
+		}
+		if line[i+1] == '^' && i+2 < len(line) && line[i+2] >= '?' && line[i+2] <= '_' {
+			out = fmt.Appendf(out, `\u%04x`, line[i+2]^0x40)
+			i += 2
+			continue
+		}
+		out = append(out, line[i], line[i+1])
+		i++
+	}
+	return out
 }
 
 // reportTime reads the time log stream gives a message, such as
@@ -178,6 +223,7 @@ type collected struct {
 	records          []event.Record
 	beats, beatsLost int
 	incomplete       string // why records may be missing something
+	foreign          int
 }
 
 // finish waits for the last reports, stops the stream, and returns everything.
@@ -198,7 +244,7 @@ func (c *collector) finish() collected {
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := collected{records: c.agg.records, beats: sent}
+	out := collected{records: c.agg.records, beats: sent, foreign: c.foreign}
 	// Beats before the stream went live were never going to arrive.
 	first := sent + 1
 	for i := range c.beats {

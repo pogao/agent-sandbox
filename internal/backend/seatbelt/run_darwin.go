@@ -72,7 +72,7 @@ func (s seatbelt) Run(ctx context.Context, spec backend.Spec) (*backend.Result, 
 	res.End = time.Now()
 	res.ExitCode = code
 	got := log.finish()
-	res.Records, res.Heartbeats, res.HeartbeatsLost, res.Incomplete = got.records, got.beats, got.beatsLost, got.incomplete
+	res.Records, res.Heartbeats, res.HeartbeatsLost, res.Incomplete, res.Foreign = got.records, got.beats, got.beatsLost, got.incomplete, got.foreign
 	return res, runErr
 }
 

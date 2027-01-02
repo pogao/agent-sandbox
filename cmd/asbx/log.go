@@ -84,6 +84,7 @@ func printLog(out *bufio.Writer, r io.Reader, filter logFilter, follow, hosts bo
 	rd := accesslog.NewReader(r)
 	var sum hostSums
 	var footer bool
+	var home string
 	for {
 		it, err := rd.Next()
 		if err == io.EOF {
@@ -99,6 +100,7 @@ func printLog(out *bufio.Writer, r io.Reader, filter logFilter, follow, hosts bo
 		}
 		switch {
 		case it.Header != nil:
+			home = it.Header.Home
 			fmt.Fprintln(out, it.Header.Text())
 		case it.Footer != nil:
 			footer = true
@@ -110,7 +112,7 @@ func printLog(out *bufio.Writer, r io.Reader, filter logFilter, follow, hosts bo
 			if hosts {
 				sum.add(it.Entry)
 			} else {
-				fmt.Fprintln(out, it.Entry.Text())
+				fmt.Fprintln(out, it.Entry.Text(home))
 			}
 		case it.Bad != nil:
 			fmt.Fprintln(out, it.BadText())

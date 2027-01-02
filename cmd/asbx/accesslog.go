@@ -191,7 +191,7 @@ func (l *accessLog) judge(e event.Event) decision {
 func (l *accessLog) close(res *backend.Result, runErr error) string {
 	f := accesslog.Footer{End: time.Now()}
 	if res != nil {
-		f.ExitCode, f.Heartbeats, f.HeartbeatsLost, f.Incomplete = res.ExitCode, res.Heartbeats, res.HeartbeatsLost, res.Incomplete
+		f.ExitCode, f.Heartbeats, f.HeartbeatsLost, f.Incomplete, f.Foreign = res.ExitCode, res.Heartbeats, res.HeartbeatsLost, res.Incomplete, res.Foreign
 	}
 	if runErr != nil {
 		var code exitCode

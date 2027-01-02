@@ -73,6 +73,9 @@ type Result struct {
 	Heartbeats, HeartbeatsLost int
 	// Incomplete says why Records may be missing something.
 	Incomplete string
+	// Foreign counts reports of other runs that held this run's tag inside
+	// a name. They are not in Records.
+	Foreign int
 }
 
 // Backend runs commands under a policy.

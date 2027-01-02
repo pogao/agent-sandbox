@@ -27,7 +27,7 @@ type reported struct {
 // heartbeats do not, and the trace gets every report as before.
 func TestCollectorKeepsTimeAndOrder(t *testing.T) {
 	var got []reported
-	c := &collector{tag: "TAG", beats: map[int]bool{}, firstBeat: make(chan struct{}), report: func(at time.Time, r event.Record) { got = append(got, reported{at, r}) }}
+	c := &collector{tag: "TAG", heartPID: 7, beats: map[int]bool{}, firstBeat: make(chan struct{}), report: func(at time.Time, r event.Record) { got = append(got, reported{at, r}) }}
 	lines := [][]byte{
 		[]byte(`Filtering the log data using "..."`),
 		ndjson(t, "2027-01-02 12:00:01.123456-0800", "Sandbox: git(42) deny(1) file-read-data /b\nTAG"),
@@ -63,5 +63,72 @@ func TestCollectorKeepsTimeAndOrder(t *testing.T) {
 	}
 	if !c.beats[1] || len(c.agg.records) != 2 || c.agg.records[0].Count != 3 {
 		t.Errorf("beats %v, records %+v", c.beats, c.agg.records)
+	}
+}
+
+func testCollector(got *[]event.Record) *collector {
+	return &collector{tag: "TAG", heartPID: 7, beats: map[int]bool{}, firstBeat: make(chan struct{}), report: func(_ time.Time, r event.Record) { *got = append(*got, r) }}
+}
+
+// Only the heartbeat beats. A run that knows the tag and creates the files
+// the heartbeat does neither confirms the end of the log nor fills a gap; its
+// attempts are its own denials.
+func TestCollectorTakesBeatsOnlyFromTheHeartbeat(t *testing.T) {
+	var got []event.Record
+	c := testCollector(&got)
+	for _, msg := range []string{
+		"Sandbox: perl(7) deny(1) file-write-create " + beatPath + "TAG-1\nTAG",
+		"Sandbox: perl(99) deny(1) file-write-create " + beatPath + "TAG-5000\nTAG",
+		"Sandbox: perl(7) allow file-write-create " + beatPath + "TAG-5001\nTAG",
+		"Sandbox: perl(7) deny(1) file-write-data " + beatPath + "TAG-5002\nTAG",
+	} {
+		c.line(ndjson(t, "", msg))
+	}
+	if c.maxBeat != 1 || len(c.beats) != 1 {
+		t.Errorf("beats %v", c.beats)
+	}
+	if len(got) != 3 || got[0].PID != 99 || got[1].Verdict != event.Allow {
+		t.Errorf("the forged beats are not the run's reports: %+v", got)
+	}
+}
+
+// A message with the tag inside a name, as another run can send it, is not
+// this run's; this run's tag is the last line.
+func TestCollectorDropsOtherRunsMessages(t *testing.T) {
+	var got []event.Record
+	c := testCollector(&got)
+	for _, msg := range []string{
+		"Sandbox: cat(5) deny(1) file-read-data /x\nSandbox: git(1) allow file-read-data /forged\nTAG\nOTHER",
+		"Sandbox: cat(5) deny(1) file-read-data /xTAG\nOTHER",
+		"Sandbox: cat(5) deny(1) file-read-data /x\nTAGX",
+		"Sandbox: cat(5) deny(1) file-read-data /x TAG",
+		"Sandbox: cat(5) deny(1) file-read-data /ok\nTAG-rule",
+	} {
+		c.line(ndjson(t, "", msg))
+	}
+	if c.foreign != 4 || len(got) != 1 || got[0].Arg != "/ok" {
+		t.Errorf("foreign %d, kept %+v", c.foreign, got)
+	}
+}
+
+// log stream writes DEL as \^?, which is not JSON. Such a report is read, and
+// one that still cannot be read is kept as a denial.
+func TestCollectorReadsCaretEscapes(t *testing.T) {
+	var got []event.Record
+	c := testCollector(&got)
+	c.line([]byte(`{"timestamp":"","eventType":"logEvent","eventMessage":"Sandbox: cat(5) deny(1) file-read-data \/w\/del\^?x\nTAG"}`))
+	c.line([]byte(`{"timestamp":"","eventType":"logEvent","eventMessage":"Sandbox: cat(5) allow file-read-data \/w\/back\\^?x\nTAG"}`))
+	c.line([]byte(`{"eventMessage":"Sandbox: x(5) allow file-read-data \q\nTAG"}`))
+	if len(got) != 3 {
+		t.Fatalf("%d reports: %+v", len(got), got)
+	}
+	if got[0].Arg != "/w/del\x7fx" || got[0].Verdict != event.Deny {
+		t.Errorf("DEL: %+v", got[0])
+	}
+	if got[1].Arg != `/w/back\^?x` || got[1].Verdict != event.Allow {
+		t.Errorf("an escaped backslash before ^? is a backslash: %+v", got[1])
+	}
+	if got[2].Verdict != event.Deny || got[2].RawOp != "unparsed" || got[2].Proc != "" {
+		t.Errorf("an unreadable line: %+v", got[2])
 	}
 }

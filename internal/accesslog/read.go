@@ -121,8 +121,13 @@ func prose(s string) string {
 	return strings.ReplaceAll(q[1:len(q)-1], `\"`, `"`)
 }
 
-// Text is one entry on one line.
-func (e Entry) Text() string {
+// Text is one entry on one line, with ~ for the home.
+func (e Entry) Text(home string) string {
+	if home != "" && home != "/" {
+		if rest, ok := strings.CutPrefix(e.Target, home); ok && (rest == "" || rest[0] == '/') {
+			e.Target = "~" + rest
+		}
+	}
 	var b strings.Builder
 	b.WriteString(e.T.Local().Format("15:04:05.000"))
 	verdict := "-"
@@ -203,6 +208,9 @@ func (f Footer) Text() string {
 	}
 	if f.Dropped > 0 {
 		fmt.Fprintf(&b, "\nasbx: %d entries were not written, because the log reached its limit", f.Dropped)
+	}
+	if f.Foreign > 0 {
+		fmt.Fprintf(&b, "\nasbx: %d reports of other programs held this run's tag inside a name, and were left out", f.Foreign)
 	}
 	if f.Incomplete != "" {
 		fmt.Fprintf(&b, "\nasbx: incomplete: %s", prose(f.Incomplete))

@@ -153,3 +153,13 @@ func logAgreesWithTrace(t *testing.T, w *world, tr *event.Trace) {
 		}
 	}
 }
+
+// withoutLogLine is what a run wrote to standard error before the line that
+// says where the access log is.
+func withoutLogLine(errOut string) string {
+	s := strings.TrimSuffix(errOut, "\n")
+	if i := strings.LastIndex(s, "\n"); i >= 0 && strings.Contains(s[i:], " entries in the access log, ") {
+		return s[:i+1]
+	}
+	return errOut
+}

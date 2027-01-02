@@ -61,6 +61,9 @@ type Footer struct {
 	Dropped        int `json:"dropped,omitempty"`
 	Heartbeats     int `json:"heartbeats,omitempty"`
 	HeartbeatsLost int `json:"heartbeats_lost,omitempty"`
+	// Foreign counts reports of other runs that held this run's tag in a
+	// name; they are left out.
+	Foreign int `json:"foreign,omitempty"`
 	// KernelDelay says how long the kernel's reports took to reach asbx.
 	KernelDelay *Delay `json:"kernel_delay_ms,omitempty"`
 	// Incomplete is the trace's text, or says why the run ended early.
