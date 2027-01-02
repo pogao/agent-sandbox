@@ -1,6 +1,7 @@
 # Plan: an access log for every run
 
-Status: plan, not started. Owner's request: more transparency over what an agent does inside the
+Status: implemented in pull request 6; what was found for each point to verify is at the end.
+Owner's request: more transparency over what an agent does inside the
 sandbox, starting with a log, kept outside the sandbox, of the paths and URLs the agent tried to
 reach and whether each was allowed or denied.
 
@@ -187,3 +188,40 @@ Each is one or more commits, with its tests.
 - Two pull requests are open against `main` (4 and 5) and touch `cmd/asbx/run.go`, `session.go`,
   and `docs/policy-reference.md`. This work starts from `main` and may have to be brought up to
   date when they merge.
+
+## What was found
+
+Each point marked "To verify" above, and each weak point, as checked while the plan was built.
+
+- **The cost of each level.** Measured, and written into `docs/policy-reference.md` as a table: on
+  the fake agent's reference script (2,822 operations), five runs a level taking turns, at a load
+  average between 110 and 210, the medians were 2.21 s without the log, 2.25 s at `denied`, 2.02 s
+  at `actions`, and 2.17 s at `all`, smaller than the spread between runs (1.85 to 2.94 s). No level
+  lost a heartbeat in its median run; the worst was one lost at `actions`. The default stays
+  `denied`, as planned; the numbers do not argue against `actions`.
+- **Injected reports.** Checked. The collector takes only messages of process 0 from the Sandbox
+  sender, and counts a report as the run's only when the tag is its whole last line, so a name
+  that holds the tag does not do (those are counted as `foreign`); only the heartbeat's own process
+  can beat. Tests: `TestIntegrationLogReportsCannotBeForged`,
+  `TestIntegrationLogHeartbeatsCannotBeForged`, `TestIntegrationLogOtherRunsCannotInject`. The tag
+  is in no variable or argument of the run, but it is in the profile file in `asbx`'s temporary
+  directory, which observe mode can read, and so can a run whose policy allows reading that
+  directory. That is written down as a gap that is not a hole: knowing the tag lets a run do
+  nothing more than the tests above show. Found since: the kernel cuts a report at 1,011
+  characters, and the tag with it; see the gap about long paths in `docs/policy-reference.md`.
+- **A flood.** Checked and bounded. The writer never waits on the disk
+  (`TestWriterIsBoundedAndNeverWaits` holds a write stuck in a pipe); at most 64 MiB wait in memory
+  and the file stops at 1 GiB, with what is left out counted. A log at `all` for the reference
+  script is 1.66 MB for 4,871 entries, about 340 bytes an entry. A flood of 20,000 refused reads
+  took 5.1 to 6.4 s with the log and without, made a 4.6 MB log at the default level, and lost about
+  3% of the reports to the kernel, which the footer reported as lost heartbeats. An entry keeps at
+  most a stated length of each name the run chose, so one operation cannot make a giant entry.
+- **How late the kernel's reports arrive.** Measured: 0.2 to 0.9 ms after the kernel's time (medians
+  of the runs), at most 61 ms, not "about a second". The footer gives both for each run.
+- **Whether `actions` is cheap enough.** Measured with the cost of each level above: on that
+  machine, yes.
+- **Two clocks.** Lines are written in the order they arrive, each with its own time. On the
+  measured runs kernel lines arrived within a millisecond or so; a reader that needs strict order
+  sorts by `t`.
+- **Pull requests 4 and 5.** Merged into `main` while this work went on, and merged into this
+  branch with one conflict in `cmd/asbx/session.go`, kept from both sides.
