@@ -60,6 +60,13 @@ func TestCodexLoginIsOnTheFloor(t *testing.T) {
 				}
 			}
 		}
+		// No run can make the directory of asbx above it, as a link that
+		// would lead the owner's next sign-in elsewhere, nor write beside it.
+		for _, target := range []string{"/Users/dev/Library/Application Support/asbx", "/Users/dev/Library/Application Support/asbx/other/x"} {
+			if d := Decide(p, event.Event{Kind: event.FSWrite, Target: target}); d.Allow || !IsCodexLogin(d) {
+				t.Errorf("%s: write %s: %+v", name, target, d)
+			}
+		}
 		opened := *p
 		opened.OpenCodexLogin()
 		if d := Decide(p, event.Event{Kind: event.FSRead, Target: keptLogin}); !IsCodexLogin(d) {
@@ -137,12 +144,15 @@ func TestCopyInRefusesTheCodexLogin(t *testing.T) {
 		"~/Library/Application Support/asbx/codex/auth.json": true,
 		"~/Library/Application Support/asbx/codex":           true,
 		"~/Library/Application Support/asbx":                 true,
+		"~/Library/Application Support/asbx/other":           true,
+		"~/Library/Application Support":                      true,
+		"~/Library":                                          true,
 		"~/Library/application support/ASBX/codex/auth.json": true,
 		"~/Library/Application Support/asbx-other":           false,
-		"~/.gitconfig": false,
+		"~/.gitconfig":                                       false,
 	} {
 		_, err := tryLoad(t, "version: 0\nextends: [base]\nhome: {copy_in: ['"+entry+"']}\n")
-		if got := err != nil && strings.Contains(err.Error(), "may not copy the sign-in that asbx keeps for Codex"); got != refused {
+		if got := err != nil && strings.Contains(err.Error(), "may not copy from ~/Library/Application Support/asbx, where asbx keeps the sign-in of Codex"); got != refused {
 			t.Errorf("%s: %v", entry, err)
 		}
 	}

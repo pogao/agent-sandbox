@@ -25,16 +25,25 @@ var ProviderVariables = []string{
 // names it (login/codex). Nothing else of Codex's lives there.
 const CodexLogin = "Library/Application Support/asbx/codex"
 
-// CodexLoginPattern is the entry of the sensitive list for it. It is there in
+// CodexLoginPattern is the entry of the sensitive list for it. It holds the
+// directory of asbx above it too, so that no run can make that directory, as
+// a link that would lead the owner's next sign-in elsewhere. It is there in
 // every home of a run, so that a copy in a throwaway home is closed as well,
 // and in observe. Only OpenCodexLogin takes the one in the account's home off.
-const CodexLoginPattern = "~/" + CodexLogin + "/**"
+const CodexLoginPattern = "~/" + codexTop + "/**"
+
+// codexTop is the directory of asbx that holds CodexLogin.
+const codexTop = "Library/Application Support/asbx"
 
 // CodexLoginWhat says what the entry holds.
 const CodexLoginWhat = "the sign-in that asbx keeps for Codex"
 
 // CodexLogin returns the directory of the sign-in that asbx keeps for Codex.
 func (d Dirs) CodexLogin() string { return d.RealHome + "/" + CodexLogin }
+
+// CodexTop returns the directory of asbx that holds it, all of which is on
+// the sensitive list.
+func (d Dirs) CodexTop() string { return d.RealHome + "/" + codexTop }
 
 // IsCodexLogin reports whether a decision comes from the entry of the
 // sensitive list for the sign-in that asbx keeps for Codex.
@@ -66,7 +75,7 @@ func CodexNamed(p *Policy) []Rule {
 // --allow-paid-models calls it. It leaves the slices it was given alone, so a
 // copy of a policy can be opened without changing the original.
 func (p *Policy) OpenCodexLogin() {
-	dir := p.Dirs.CodexLogin()
+	dir := p.Dirs.CodexTop()
 	var floor []FloorRule
 	guarded := slices.Clone(p.Guarded)
 	for _, f := range p.Floor {

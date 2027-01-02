@@ -313,8 +313,9 @@ config.toml
 
 Once you have signed in, that line reads `asbx: the run has the sign-in of Codex in ${realhome}/Library/Application Support/asbx/codex, and may replace it`.
 
-The kept directory is on the [sensitive list](policy-reference.md#the-sensitive-list) of every run:
-`asbx observe` cannot read it, `policy suggest`, `policy generate`, and the lines at the end of a run
+The kept directory, with `asbx`'s directory above it, `~/Library/Application Support/asbx`, is on
+the [sensitive list](policy-reference.md#the-sensitive-list) of every run, so no run can make that
+directory either, as a link that would lead your sign-in elsewhere. `asbx observe` cannot read it, `policy suggest`, `policy generate`, and the lines at the end of a run
 never offer a rule for it, and `home.copy_in` never copies it. A run given the flag opens it only to
 the rules that name something in it, as `login/codex` does; a wider one, such as
 `${realhome}/Library/**`, opens nothing there. `asbx policy explain` says both what a run does
@@ -323,7 +324,8 @@ without the flag and what one with it would.
 **What a run can leave there.** A run given the flag may write the three names above. Whatever it
 leaves under one of them, a link, a directory, a pipe or other special file, or a second name (a hard
 link) for the sign-in, or a link on the way to the directory from your home, no rule of a later run
-follows it, with or without the flag, and that run does not get the sign-in:
+follows it, with or without the flag, and that run does not get the sign-in; it names what it found
+either way:
 
 ```
 asbx: the sign-in of Codex in ${realhome}/Library/Application Support/asbx/codex is kept from this run, because ${realhome}/Library/Application Support/asbx/codex/auth.json is a link, which an earlier run may have left there; look at it and remove it, outside the sandbox, before you sign in again

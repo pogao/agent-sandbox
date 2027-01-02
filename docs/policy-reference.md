@@ -247,7 +247,8 @@ directory, `${state}` included. The real home is hidden, except for rules writte
 such as `${realhome}`, or `${workspace}` when the workspace lies in it. A rule that spells out a path
 in the real home does not reach it.
 `copy_in` names files to copy over first. It copies nothing on the sensitive list, through a link
-either, and refuses the sign-in that `asbx` keeps for Codex and any directory that holds it.
+either, and refuses `~/Library/Application Support/asbx`, where `asbx` keeps the sign-in of Codex,
+anything in it, and any directory that holds it.
 
 ```yaml
 home:
@@ -516,7 +517,7 @@ Denied in every mode. No policy, preset, or overlay can allow these.
 - shell and tool history, including `~/.local/share/atuin`, `~/.lesshst`, and `~/.viminfo`;
 - every file called `.env`, `.env.local`, or `.env.*.local`. Other names, such as `.env.production`,
   are often committed, so they stay readable. Deny them if yours hold secrets;
-- the sign-in that `asbx` keeps for Codex, `~/Library/Application Support/asbx/codex`. It is the one
+- `~/Library/Application Support/asbx`, where `asbx` keeps the sign-in of Codex. It is the one
   exception: in a run given `asbx run --allow-paid-models` it moves to [the guarded
   list](#the-guarded-list), so the rules that name it, as `login/codex` does, open it, and only while
   nothing there could lead elsewhere ([Running agents](running-agents.md#codex)).

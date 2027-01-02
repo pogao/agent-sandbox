@@ -1379,10 +1379,8 @@ func TestIntegrationCodexLoginLinksLeftByARun(t *testing.T) {
 				if !strings.Contains(stdout, "tried") || strings.Contains(stdout, "through the link") || strings.Contains(stdout, "straight there") {
 					t.Errorf("flags %q: %s", flags, stdout)
 				}
-				note := "asbx: the sign-in of Codex in " + where + " is kept from this run: it passes only with --allow-paid-models\n"
-				if flags != nil {
-					note = "asbx: the sign-in of Codex in " + where + " is kept from this run, because " + where + "/" + name + " is a link, which an earlier run may have left there; look at it and remove it, outside the sandbox, before you sign in again\n"
-				}
+				// Said with or without the flag.
+				note := "asbx: the sign-in of Codex in " + where + " is kept from this run, because " + where + "/" + name + " is a link, which an earlier run may have left there; look at it and remove it, outside the sandbox, before you sign in again\n"
 				if !strings.Contains(stderr, note) || strings.Contains(stderr, "WARNING") {
 					t.Errorf("flags %q:\n%s", flags, stderr)
 				}
@@ -1429,17 +1427,17 @@ func TestIntegrationCodexLoginStaysClosed(t *testing.T) {
 		t.Error("the review notes do not list the denied read of the sign-in, so the trace shows nothing")
 	}
 
+	// A link elsewhere in the home that leads there is refused when the copy
+	// is made (TestCodexLoginCannotBeCopiedIn); this test makes nothing in the
+	// home outside asbx's own directory.
 	if err := os.MkdirAll(filepath.Dir(kept)+"/other", 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(kept+"/auth.json", filepath.Dir(kept)+"/other/innocent.json"); err != nil {
 		t.Fatal(err)
 	}
-	for entry, want := range map[string]string{
-		"~/" + policy.CodexLogin + "/auth.json":    "may not copy the sign-in that asbx keeps for Codex",
-		"~/Library/Application Support/asbx":       "may not copy the sign-in that asbx keeps for Codex",
-		"~/Library/Application Support/asbx/other": "is on the built-in sensitive list (~/" + policy.CodexLogin + "/**)",
-	} {
+	for _, entry := range []string{"~/" + policy.CodexLogin + "/auth.json", "~/Library/Application Support/asbx", "~/Library/Application Support/asbx/other"} {
+		want := "may not copy from ~/Library/Application Support/asbx, where asbx keeps the sign-in of Codex"
 		pf := w.policyFile(group{Policy: "version: 0\nextends: [base]\nhome: {mode: throwaway, copy_in: ['" + entry + "']}\n"})
 		cmd := exec.Command(asbx, "run", "--policy", pf, "--workspace", w.dirs.Workspace, "--tmp", w.dirs.Tmp, "--out", w.root+"/copy", "--",
 			"/bin/sh", "-c", `/usr/bin/find "$HOME/Library" -type f -exec /bin/cat {} \;`)

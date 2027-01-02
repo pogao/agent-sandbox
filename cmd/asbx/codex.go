@@ -84,11 +84,11 @@ func setUpCodex(p *policy.Policy, env map[string]string, open bool) (notes []str
 	if len(policy.CodexNamed(p)) > 0 {
 		_, missing := os.Lstat(p.Dirs.CodexLogin())
 		switch problem := codexKeptProblem(p); {
+		case problem != "": // said with or without the flag, so that the owner hears of it early
+			notes = append(notes, fmt.Sprintf("the sign-in of Codex in %s is kept from this run, because %s, which an earlier run may have left there; look at it and remove it, outside the sandbox, before you sign in again", where, problem))
 		case !open && missing == nil:
 			notes = append(notes, fmt.Sprintf("the sign-in of Codex in %s is kept from this run: it passes only with --allow-paid-models", where))
 		case !open:
-		case problem != "":
-			notes = append(notes, fmt.Sprintf("the sign-in of Codex in %s is kept from this run, because %s, which an earlier run may have left there; look at it and remove it, outside the sandbox, before you sign in again", where, problem))
 		default:
 			p.OpenCodexLogin()
 			opened = true

@@ -370,14 +370,12 @@ func TestCodexLoginIgnoresWhatAnEarlierRunLeft(t *testing.T) {
 				if _, err := os.Lstat(env["CODEX_HOME"] + "/auth.json"); !os.IsNotExist(err) {
 					t.Errorf("flag %v: the run got the sign-in: %v", open, err)
 				}
-				if open {
-					if len(notes) != 1 || !strings.Contains(notes[0], "is kept from this run, because") || !strings.Contains(notes[0], c.reason) ||
-						!strings.Contains(notes[0], "look at it and remove it, outside the sandbox, before you sign in again") {
-						t.Errorf("notes %q, want %q", notes, c.reason)
-					}
-					if allows(p, event.FSRead, "", canon(s.dirs.CodexLogin()+"/auth.json")) { // as the kernel reports it
-						t.Error("the run may read the sign-in")
-					}
+				if len(notes) != 1 || !strings.Contains(notes[0], "is kept from this run, because") || !strings.Contains(notes[0], c.reason) ||
+					!strings.Contains(notes[0], "look at it and remove it, outside the sandbox, before you sign in again") {
+					t.Errorf("flag %v: notes %q, want %q", open, notes, c.reason)
+				}
+				if allows(p, event.FSRead, "", canon(s.dirs.CodexLogin()+"/auth.json")) { // as the kernel reports it
+					t.Errorf("flag %v: the run may read the sign-in", open)
 				}
 			}
 		})
@@ -422,10 +420,10 @@ func TestStateLinksAreNotFollowed(t *testing.T) {
 func TestCodexLoginCannotBeCopiedIn(t *testing.T) {
 	s, _, _ := codexRun(t, "default")
 	fakeCodexLogin(s, "acct-1")
-	for _, entry := range []string{"~/" + policy.CodexLogin + "/auth.json", "~/" + policy.CodexLogin, "~/Library/Application Support/asbx", "~/Library"} {
+	for _, entry := range []string{"~/" + policy.CodexLogin + "/auth.json", "~/" + policy.CodexLogin, "~/Library/Application Support/asbx", "~/Library/Application Support/asbx/other", "~/Library"} {
 		doc, err := loadDocument(s.write(s.dirs.Tmp+"/copy.yaml", "version: 0\nextends: [default]\nhome: {copy_in: ['"+entry+"']}\n"))
 		s.must(err)
-		if _, err := resolve(doc, s.dirs); err == nil || !strings.Contains(err.Error(), "may not copy the sign-in that asbx keeps for Codex") {
+		if _, err := resolve(doc, s.dirs); err == nil || !strings.Contains(err.Error(), "may not copy from ~/Library/Application Support/asbx, where asbx keeps the sign-in of Codex") {
 			t.Errorf("%s: %v", entry, err)
 		}
 	}

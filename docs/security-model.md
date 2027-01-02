@@ -88,8 +88,8 @@ no policy, preset, overlay, or environment variable opens a paid host or lets a 
 - the variables that `env.credentials` names pass, from `asbx`'s own environment; without the flag
   they are removed as before, and a line says so;
 - the sign-in that `asbx` keeps for Codex opens to the rules that name it, if nothing there could
-  lead elsewhere. It is on the sensitive list of every other run, and of observe, and no
-  `home.copy_in` copies it.
+  lead elsewhere. It is on the sensitive list of every other run, and of observe, with `asbx`'s
+  directory above it, and no `home.copy_in` copies it.
 
 What this gives up:
 
@@ -109,9 +109,9 @@ What this gives up:
   that run ([Running agents](running-agents.md#codex)).
 - **A run may leave a link where it may write Codex's sign-in**, so that the next sign-in, or a rule
   of the next run, goes elsewhere. The rules of later runs do not follow links in that directory, or
-  on the way to it from the home, or in `${state}`; a later run with the flag does not get the
-  sign-in while something there could lead elsewhere, and says so; and the run that left it warns
-  you not to sign in again before you remove it.
+  on the way to it from the home, or in `${state}`; while something there could lead elsewhere, a
+  later run with `login/codex` says so and does not get the sign-in, flag or not; and the run that
+  left it warns you not to sign in again before you remove it.
 - **Nothing limits the cost.** A run may use as much of the subscription as the agent asks for.
 
 `asbx` writes no credential anywhere: not to the trace, the access log, the report, or an error

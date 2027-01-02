@@ -498,8 +498,8 @@ func (r *resolver) value(t Text) string {
 }
 
 // copyIn resolves a home.copy_in entry to a path in the real home. It may not
-// copy the sign-in that asbx keeps for Codex: that reaches a run only through
-// login/codex, with --allow-paid-models.
+// copy from the directory where asbx keeps the sign-in of Codex: that reaches
+// a run only through login/codex, with --allow-paid-models.
 func (r *resolver) copyIn(t Text) string {
 	rest, ok := strings.CutPrefix(t.Value, "~/")
 	if !ok || strings.ContainsAny(rest, "*") || strings.Contains(rest, "..") {
@@ -507,8 +507,8 @@ func (r *resolver) copyIn(t Text) string {
 		return ""
 	}
 	src := path.Join(r.Dirs.RealHome, rest)
-	if kept := r.Dirs.CodexLogin(); within(src, kept) || within(kept, src) {
-		r.fail(t.Origin, "%q: home.copy_in may not copy the sign-in that asbx keeps for Codex, nor a directory that holds it; login/codex gives it to a run given --allow-paid-models", t.Value)
+	if top := r.Dirs.CodexTop(); within(src, top) || within(top, src) {
+		r.fail(t.Origin, "%q: home.copy_in may not copy from ~/%s, where asbx keeps the sign-in of Codex, nor a directory that holds it; login/codex gives the sign-in to a run given --allow-paid-models", t.Value, codexTop)
 		return ""
 	}
 	return src

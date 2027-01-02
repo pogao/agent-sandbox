@@ -220,7 +220,8 @@ asbx: WARNING: after the run, ... is a link; look at it and remove it, outside t
 ```
 
 Something that a run may write there is a link, a directory, a special file, or a second name for
-the sign-in, or a directory on the way there is a link. Look at what it is and where it leads, remove
+the sign-in, or a directory on the way there is a link. A run with `login/codex` says so with or
+without the flag. Look at what it is and where it leads, remove
 it outside the sandbox, and only then sign in again if the sign-in itself is gone: `codex login`
 writes through a link.
 
