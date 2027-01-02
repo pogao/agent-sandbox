@@ -10,13 +10,16 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/pogao/agent-sandbox/internal/accesslog"
 	"github.com/pogao/agent-sandbox/internal/backend"
 	"github.com/pogao/agent-sandbox/internal/backend/seatbelt"
 	"github.com/pogao/agent-sandbox/internal/event"
@@ -40,6 +43,8 @@ type session struct {
 	busy   []int // loopback ports other programs use, if a rule depends on them; set before the run starts
 	// ownTmp is set when this session created the temp directory.
 	ownTmp bool
+	// logLine says where the access log is and what it holds.
+	logLine string
 }
 
 func (s *session) register(fs *flag.FlagSet) {
@@ -181,11 +186,29 @@ func envList(env map[string]string) (list, names []string) {
 	return list, names
 }
 
-// execute runs the command, writes the trace, and warns of paid attempts.
-func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]string, proxyConfig netproxy.Config, denyRead []string, reportAllows bool, policyHash string) (*event.Trace, error) {
+// execute runs the command, writes the trace and the access log, and warns of
+// paid attempts.
+func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]string, proxyConfig netproxy.Config, denyRead []string, level, policyHash string) (_ *event.Trace, err error) {
 	if err := guard(p, s.out); err != nil {
 		return nil, err
 	}
+	alog, err := s.openAccessLog(mode, level, policyHash)
+	if err != nil {
+		return nil, err
+	}
+	// Until the footer is written, a signal does not end asbx: it stops a run
+	// that has not started, goes to the command while it runs, and waits for
+	// the last reports after that.
+	signals := make(chan os.Signal, 8)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
+	defer signal.Stop(signals)
+	var res *backend.Result
+	defer func() {
+		if s.logLine = alog.close(res, err); err != nil {
+			fmt.Fprint(os.Stderr, s.logLine)
+		}
+	}()
+	proxyConfig.Log = alog.proxy
 	proxy, err := netproxy.Start(proxyConfig)
 	if err != nil {
 		return nil, err
@@ -200,11 +223,18 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 		}
 		s.busy = slices.DeleteFunc(busy, func(p int) bool { return slices.Contains(ports, p) })
 	}
+	alog.ports(ports, s.busy, opensPorts)
 	list, names := envList(runtimeEnv(env, s.dirs, proxy.Port()))
+	select {
+	case sig := <-signals:
+		return nil, fmt.Errorf("interrupted by %v before the command started", sig)
+	default:
+	}
 	be := seatbelt.New()
-	res, err := be.Run(context.Background(), backend.Spec{
+	res, err = be.Run(context.Background(), backend.Spec{
 		Mode: mode, Argv: s.argv, Dir: s.dirs.Workspace, Env: list, Policy: p,
-		AllowWrite: s.writable(), DenyRead: denyRead, PlumbingPorts: ports, BusyPorts: s.busy, ReportAllows: reportAllows, Anonymous: s.anonymous,
+		AllowWrite: s.writable(), DenyRead: denyRead, PlumbingPorts: ports, BusyPorts: s.busy, ReportAllows: level == accesslog.All, Anonymous: s.anonymous,
+		Report: alog.kernel, Signals: signals,
 		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
 	})
 	reportPaid(proxy)

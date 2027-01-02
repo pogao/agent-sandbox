@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -60,7 +61,9 @@ for (1..6000) { select(undef, undef, undef, 0.005); beat(); }`
 // outlive the command to record its last operations.
 var ownGroup = &syscall.SysProcAttr{Setpgid: true}
 
-func startCollector(tag string, report func(time.Time, event.Record)) (_ *collector, err error) {
+// startCollector returns once the stream is live. A signal on signals stops
+// it before that.
+func startCollector(tag string, report func(time.Time, event.Record), signals <-chan os.Signal) (_ *collector, err error) {
 	c := &collector{tag: tag, report: report, closed: make(chan struct{}), firstBeat: make(chan struct{}), beats: map[int]bool{}, sent: make(chan int, 1)}
 	c.log = exec.Command("/usr/bin/log", "stream", "--style", "ndjson", "--predicate",
 		fmt.Sprintf(`processID == 0 AND sender == "Sandbox" AND eventMessage CONTAINS "%s"`, tag))
@@ -100,6 +103,8 @@ func startCollector(tag string, report func(time.Time, event.Record)) (_ *collec
 		err = errors.New("the heartbeat ended early")
 	case <-time.After(20 * time.Second):
 		err = errors.New("the system log never became readable")
+	case sig := <-signals:
+		err = fmt.Errorf("interrupted by %v before the command started", sig)
 	}
 	c.stopHeart()
 	c.stopLog()

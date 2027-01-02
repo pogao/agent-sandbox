@@ -60,7 +60,7 @@ func (s seatbelt) Run(ctx context.Context, spec backend.Spec) (*backend.Result, 
 		return nil, err
 	}
 
-	log, err := startCollector(opts.Tag, spec.Report)
+	log, err := startCollector(opts.Tag, spec.Report, spec.Signals)
 	if err != nil {
 		return nil, cmp.Or(s.Available(), err)
 	}
@@ -89,9 +89,18 @@ func launch(ctx context.Context, spec backend.Spec, profile string) (int, error)
 	if !interactive {
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	}
-	signals := make(chan os.Signal, 8)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
-	defer signal.Stop(signals)
+	signals := spec.Signals
+	if signals == nil {
+		own := make(chan os.Signal, 8)
+		signal.Notify(own, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
+		defer signal.Stop(own)
+		signals = own
+	}
+	select {
+	case sig := <-signals:
+		return 0, fmt.Errorf("interrupted by %v before the command started", sig)
+	default:
+	}
 	if err := cmd.Start(); err != nil {
 		return 0, err
 	}

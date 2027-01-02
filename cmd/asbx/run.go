@@ -21,7 +21,7 @@ import (
 	"github.com/pogao/agent-sandbox/presets"
 )
 
-const runUsage = "run [--policy FILE] [--overlay FILE]... [--package-proxy URL] [--workspace DIR] [--out DIR] [--report-allows] [observe's other flags] -- COMMAND"
+const runUsage = "run [--policy FILE] [--overlay FILE]... [--package-proxy URL] [--workspace DIR] [--out DIR] [--log denied|actions|all] [--report-allows] [observe's other flags] -- COMMAND"
 
 func run(args []string) error {
 	var s session
@@ -31,6 +31,7 @@ func run(args []string) error {
 	file := fs.String("policy", "", "")
 	fs.Var(&overlays, "overlay", "")
 	reportAllows := fs.Bool("report-allows", false, "")
+	logFlag := fs.String("log", "", "")
 	packageProxy := fs.String("package-proxy", "", "")
 	argv, err := parse(fs, runUsage, args)
 	if err != nil {
@@ -38,6 +39,10 @@ func run(args []string) error {
 	}
 	if len(s.allowWrite) > 0 {
 		return errors.New("--allow-write belongs to observe; with run, the policy decides what may be written")
+	}
+	level, err := logLevel(*logFlag, *reportAllows)
+	if err != nil {
+		return err
 	}
 	if *packageProxy != "" {
 		if err := policy.CheckPackageURL(*packageProxy); err != nil {
@@ -113,10 +118,11 @@ func run(args []string) error {
 	if *packageProxy != "" && !builtin { // the built-in default's file holds it
 		hash = hashFiles(hashed, "--package-proxy "+*packageProxy)
 	}
-	t, err := s.execute(backend.Enforce, p, env, netproxy.Config{Allow: allow, AllowLiteral: literal}, nil, *reportAllows, hash)
+	t, err := s.execute(backend.Enforce, p, env, netproxy.Config{Allow: allow, AllowLiteral: literal}, nil, level, hash)
 	if err != nil {
 		return err
 	}
+	defer fmt.Fprint(os.Stderr, s.logLine)
 	hint := presetHint(p, t)
 	if builtin && hint != "" {
 		hint += fmt.Sprintf(" in %s, and pass that file with --policy", *file)

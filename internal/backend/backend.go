@@ -50,6 +50,10 @@ type Spec struct {
 	// Report, if set, receives each report of the kernel as it arrives, in
 	// order, with the kernel's time. It must not block.
 	Report func(at time.Time, r event.Record)
+	// Signals, if set, carries the signals sent to asbx for the whole run: a
+	// signal before the command starts stops the run, one while it runs goes
+	// to the command. Without it, the backend listens while the command runs.
+	Signals <-chan os.Signal
 
 	Stdin          *os.File
 	Stdout, Stderr *os.File
