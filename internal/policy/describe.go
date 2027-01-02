@@ -35,6 +35,9 @@ func Describe(p *Policy) string {
 	if notTLS := texts(p.NotTLS, ""); notTLS != "" {
 		line("These hosts may carry something other than TLS on port 443: %s", notTLS)
 	}
+	if ech := texts(p.EncryptedHello, ""); ech != "" {
+		line("These hosts may get an encrypted client hello, whose real server name asbx cannot see: %s", ech)
+	}
 	if k := p.Packages; k != nil {
 		var urls []string
 		for _, eco := range Ecosystems {

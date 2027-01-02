@@ -14,12 +14,12 @@ func TestReportHandshakes(t *testing.T) {
 	reportHandshakes(&b, []netproxy.Refusal{
 		{Target: "www.example.com:443", Reason: netproxy.EncryptedSNI},
 		{Target: "site.example:443", Reason: netproxy.OtherName, Name: "evil\x1b.example"},
-		{Target: "cdn.example.com:443", Reason: netproxy.EncryptedSNI},
+		{Target: "cdn.example.com:8443", Reason: netproxy.EncryptedSNI, Name: "cdn.example.com"},
 		{Target: "www.example.com:443", Reason: netproxy.EncryptedSNI},
 		{Target: "git.example:443", Reason: netproxy.HelloTooSlow},
 	})
-	want := "asbx: the handshake check refused 2 tunnels (an encrypted client hello, whose server name cannot be checked): www.example.com:443; cdn.example.com:443. " +
-		"Browsers send one even to a site that has no key for it, and Chromium 159 has no switch to stop it. Turn it off with the browser policy EncryptedClientHelloEnabled set to false (Chrome, Edge), or in Firefox with the policy DisableEncryptedClientHello or security.tls.ech.grease_probability set to 0.\n" +
+	want := "asbx: the handshake check refused 2 tunnels (an encrypted client hello, whose server name cannot be checked): www.example.com:443; cdn.example.com:8443, naming cdn.example.com. " +
+		"If the task needs it, list www.example.com, cdn.example.com:8443 under network.encrypted_hello. A client can then reach any site that the same front serves with an encrypted client hello, and asbx cannot see which.\n" +
 		"asbx: the handshake check refused 1 tunnel (the server name is another host): site.example:443, naming \"evil\\x1b.example\". Allow that host by name if the task needs it.\n" +
 		"asbx: the handshake check refused 1 tunnel (no whole client hello within 30 seconds): git.example:443.\n"
 	if b.String() != want {

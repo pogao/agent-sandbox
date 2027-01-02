@@ -167,7 +167,7 @@ var by = map[policy.Reason]string{
 func (l *accessLog) decide(e event.Event) decision {
 	key := decisionKey{e.Kind, e.Target, e.Busy, "", e.Verdict}
 	switch e.RawOp { // the operations Decide tells apart
-	case event.OpUnlink, event.OpCreate, event.OpProxyPaid, event.OpProxyLocal, event.OpProxyHandshake:
+	case event.OpUnlink, event.OpCreate, event.OpProxyPaid, event.OpProxyLocal, event.OpProxyHandshake, event.OpProxyEncryptedHello, event.OpProxyHandshakeSeen:
 		key.op = e.RawOp
 	}
 	if d, ok := l.decided[key]; ok {

@@ -71,7 +71,12 @@ system operation the fixed baseline decides). Three more name refusals that are 
 `--anonymous`; `handshake check` for a tunnel whose TLS handshake named another host, named none, or
 was not TLS (see [the handshake check](policy-reference.md#the-handshake-check)), where the line
 ends with why and the name the handshake carried; and `local address` for a name the proxy refused
-because it leads to this machine or the local network. In observe mode only what every mode denies, and the guarded list, are named; the
+because it leads to this machine or the local network. An encrypted client hello is not one of
+them, since a rule can lift it: refused, its line says `by no rule`, with the op
+`proxy-encrypted-hello`, why, and the outer name; to a host of `network.encrypted_hello`, it is
+allowed by the rule that allows the host, and the line still says what the check found. In observe
+mode the handshake check refuses nothing: the line of a tunnel that a run would refuse is allowed,
+with the op `proxy-encrypted-hello` or `proxy-handshake-seen` and what was found. In observe mode only what every mode denies, and the guarded list, are named; the
 rest of its refusals say `observe`. In observe mode a connection to a host where anyone with an
 account can receive data, such as a paste site or a code host, carries `receiver` with the kind of
 host, and `asbx log` marks it `RECEIVER`.

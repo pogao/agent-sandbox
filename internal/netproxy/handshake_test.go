@@ -2,6 +2,7 @@ package netproxy
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/pogao/agent-sandbox/internal/accesslog"
+	"github.com/pogao/agent-sandbox/internal/echtest"
 	"github.com/pogao/agent-sandbox/internal/event"
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
@@ -68,7 +70,7 @@ func (u *upstream) serve(c net.Conn, certs []tls.Certificate) {
 		io.WriteString(c, "plain: "+line)
 		return
 	}
-	tc := tls.Server(readerConn{c, br}, &tls.Config{Certificates: certs})
+	tc := tls.Server(readerConn{c, br}, &tls.Config{Certificates: certs, EncryptedClientHelloKeys: echtest.ServerKeys("site.example", "front.example")})
 	line, _ := bufio.NewReader(tc).ReadString('\n')
 	io.WriteString(tc, "tls: "+line)
 }
@@ -432,5 +434,133 @@ func TestRefusedIsBounded(t *testing.T) {
 	}
 	if n := len(p.Refused()); n != maxRefused {
 		t.Errorf("%d kept", n)
+	}
+}
+
+// speakECH sends an encrypted client hello, whose outer name is public and
+// whose inner name, which the proxy cannot read, is inner.
+func speakECH(public, inner string) client {
+	return func(c net.Conn) string {
+		tc := tls.Client(c, &tls.Config{ServerName: inner, InsecureSkipVerify: true, MinVersion: tls.VersionTLS13, EncryptedClientHelloConfigList: echtest.ConfigList(public)})
+		tc.SetDeadline(time.Now().Add(5 * time.Second))
+		if _, err := io.WriteString(tc, "hello\n"); err != nil {
+			return err.Error()
+		}
+		if !tc.ConnectionState().ECHAccepted {
+			return "the host did not take the encrypted hello"
+		}
+		line, err := bufio.NewReader(tc).ReadString('\n')
+		if err != nil {
+			return err.Error()
+		}
+		return strings.TrimSpace(line)
+	}
+}
+
+// sendRaw writes bytes and says whether the proxy answered them with its
+// refusal; otherwise they went on to the host, which hangs up on them.
+func sendRaw(raw []byte) client {
+	return func(c net.Conn) string {
+		c.SetDeadline(time.Now().Add(5 * time.Second))
+		if _, err := c.Write(raw); err != nil {
+			return err.Error()
+		}
+		got, _ := io.ReadAll(c)
+		if bytes.Equal(got, accessDenied) {
+			return "refused"
+		}
+		return "went on"
+	}
+}
+
+// findingOf returns what the handshake check found in the log, if anything.
+func findingOf(t *testing.T, got *entries, p *Proxy) *accesslog.Entry {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); p.Running() > 0 && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	got.mu.Lock()
+	defer got.mu.Unlock()
+	for i, e := range got.list {
+		if e.Handshake != "" {
+			return &got.list[i]
+		}
+	}
+	return nil
+}
+
+// An encrypted client hello is refused, unless network.encrypted_hello lists
+// the host and port of the tunnel and the outer name is still the host; what
+// the inner hello names is not seen. Observe mode lets every handshake
+// through, and logs what the check found as allowed.
+func TestTunnelAndEncryptedHello(t *testing.T) {
+	for _, c := range []struct {
+		name, target string
+		listed       []string // network.encrypted_hello
+		observe      bool
+		client       client
+		want         string // what the client read
+		op, reason   string // what the log and the trace have
+		named        string
+		verdict      event.Verdict
+	}{
+		{"an encrypted hello", "site.example:443", nil, false, speakECH("site.example", "site.example"), "remote error: tls: access denied", event.OpProxyEncryptedHello, EncryptedSNI, "site.example", event.Deny},
+		{"an encrypted hello to a listed host", "site.example:443", []string{"site.example:443"}, false, speakECH("site.example", "site.example"), "tls: hello", event.OpProxyEncryptedHello, EncryptedSNI, "site.example", event.Allow},
+		{"the inner name is not seen", "site.example:443", []string{"site.example:443"}, false, speakECH("site.example", "other.example"), "tls: hello", event.OpProxyEncryptedHello, EncryptedSNI, "site.example", event.Allow},
+		{"another outer name to a listed host", "site.example:443", []string{"site.example:443"}, false, speakECH("front.example", "site.example"), "remote error: tls: access denied", event.OpProxyHandshake, OtherName, "front.example", event.Deny},
+		{"a listed host, on another port", "site.example:8443", []string{"site.example:443"}, false, speakECH("site.example", "site.example"), "remote error: tls: access denied", event.OpProxyEncryptedHello, EncryptedSNI, "site.example", event.Deny},
+		{"a listed port", "site.example:8443", []string{"site.example:8443"}, false, speakECH("site.example", "site.example"), "tls: hello", event.OpProxyEncryptedHello, EncryptedSNI, "site.example", event.Allow},
+		{"another host than the listed one", "other.example:443", []string{"site.example:443"}, false, speakECH("other.example", "other.example"), "remote error: tls: access denied", event.OpProxyEncryptedHello, EncryptedSNI, "other.example", event.Deny},
+		{"a plain hello of another name to a listed host", "site.example:443", []string{"site.example:443"}, false, speakTLS("other.example"), "remote error: tls: access denied", event.OpProxyHandshake, OtherName, "other.example", event.Deny},
+		{"a plain hello to a listed host", "site.example:443", []string{"site.example:443"}, false, speakTLS("site.example"), "tls: hello", "", "", "", ""},
+		{"an encrypted hello with no outer name to a listed host", "site.example:443", []string{"site.example:443"}, false, sendRaw(hello(ext(extEncryptedHello, []byte{0}))), "refused", event.OpProxyHandshake, NoName, "", event.Deny},
+		{"the same on another port, where no name is needed", "site.example:8443", []string{"site.example:8443"}, false, sendRaw(hello(ext(extEncryptedHello, []byte{0}))), "went on", event.OpProxyEncryptedHello, EncryptedSNI, "", event.Allow},
+
+		{"observe: an encrypted hello", "site.example:443", nil, true, speakECH("site.example", "site.example"), "tls: hello", event.OpProxyEncryptedHello, EncryptedSNI, "site.example", event.Allow},
+		{"observe: another name", "site.example:443", nil, true, speakTLS("other.example"), "tls: hello", event.OpProxyHandshakeSeen, OtherName, "other.example", event.Allow},
+		{"observe: a hello that stops", "site.example:443", nil, true, partial, "i/o timeout", event.OpProxyHandshakeSeen, HelloTooSlow, "", event.Allow},
+		{"observe: plain bytes", "site.example:443", nil, true, speakPlain, "plain: hello", "", "", "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			up := newUpstream(t, "")
+			cfg := Config{EncryptedHello: func(target string) bool { return slices.Contains(c.listed, target) }, Observe: c.observe}
+			if c.observe {
+				cfg.NotTLS = anyHost // as observe mode has it
+			}
+			p, got := handshakeProxy(t, up, cfg)
+			conn, refused := open(t, p, c.target)
+			if refused != "" {
+				t.Fatalf("CONNECT answered %q", refused)
+			}
+			if read := c.client(conn); !strings.Contains(read, c.want) {
+				t.Errorf("the client read %q, want %q", read, c.want)
+			}
+			conn.Close()
+			e := findingOf(t, got, p)
+			switch {
+			case c.op == "" && e != nil:
+				t.Errorf("found: %+v", e)
+			case c.op != "" && e == nil:
+				t.Errorf("nothing found, want %s", c.op)
+			case e != nil:
+				if e.Op != c.op || e.Handshake != c.reason || e.ServerName != c.named || e.Verdict != c.verdict || e.Target != c.target || e.Conn != 1 {
+					t.Errorf("the finding: %+v", e)
+				}
+				want := event.Record{RawOp: c.op, Arg: c.target, Verdict: c.verdict, Proc: "proxy", Count: 1}
+				if !slices.Contains(p.Records(), want) {
+					t.Errorf("records: %+v", p.Records())
+				}
+			}
+			if reached := up.bytes.Load() > 0; reached != (c.verdict != event.Deny) {
+				t.Errorf("%d bytes reached the host", up.bytes.Load())
+			}
+			var kept []Refusal
+			if c.verdict == event.Deny {
+				kept = []Refusal{{c.target, c.reason, c.named}}
+			}
+			if !slices.Equal(p.Refused(), kept) {
+				t.Errorf("Refused: %+v, want %+v", p.Refused(), kept)
+			}
+		})
 	}
 }

@@ -48,6 +48,14 @@ const (
 	// OpProxyHandshake marks a tunnel to an allowed host whose TLS handshake
 	// named another host, named none, or was not TLS.
 	OpProxyHandshake = "proxy-handshake-refused"
+	// OpProxyEncryptedHello marks a tunnel whose ClientHello carries an
+	// encrypted inner hello (ECH), whose server name the proxy cannot read:
+	// refused unless network.encrypted_hello lists the host, and let through in
+	// observe mode.
+	OpProxyEncryptedHello = "proxy-encrypted-hello"
+	// OpProxyHandshakeSeen marks a tunnel that observe mode let through,
+	// whose handshake a run would refuse as it refuses OpProxyHandshake.
+	OpProxyHandshakeSeen = "proxy-handshake-seen"
 )
 
 // OpUnlink is what the kernel reports for removing a path or renaming it away.
@@ -133,6 +141,19 @@ var kinds = map[string]Kind{
 	OpProxyPaid:      NetConnect,
 	OpProxyLocal:     NetConnect,
 	OpProxyHandshake: NetConnect,
+
+	OpProxyEncryptedHello: NetConnect,
+	OpProxyHandshakeSeen:  NetConnect,
+}
+
+// IsProxyOp reports an operation that the proxy writes, whose argument is
+// "host:port".
+func IsProxyOp(op string) bool {
+	switch op {
+	case OpProxyConnect, OpProxyPaid, OpProxyLocal, OpProxyHandshake, OpProxyEncryptedHello, OpProxyHandshakeSeen:
+		return true
+	}
+	return false
 }
 
 // KindOf derives the event kind of a raw operation.
@@ -160,7 +181,7 @@ func (t *Trace) Events() []Event {
 		if i, ok := at[e.Key()]; ok {
 			out[i].Count += e.Count
 			switch e.RawOp {
-			case OpUnlink, OpProxyPaid, OpProxyLocal, OpProxyHandshake: // these decide more than the target does
+			case OpUnlink, OpProxyPaid, OpProxyLocal, OpProxyHandshake, OpProxyEncryptedHello, OpProxyHandshakeSeen: // these decide more than the target does
 				out[i].RawOp = e.RawOp
 			default:
 				if out[i].RawOp == OpCreate { // the one write that may be allowed alone
@@ -207,7 +228,7 @@ func (t *Trace) derive(r Record, listened map[int]bool) Event {
 }
 
 func (t *Trace) deriveNet(e *Event, r Record, listened map[int]bool) {
-	if r.RawOp == OpProxyConnect || r.RawOp == OpProxyPaid || r.RawOp == OpProxyLocal || r.RawOp == OpProxyHandshake {
+	if IsProxyOp(r.RawOp) {
 		e.Target = strings.ToLower(r.Arg)
 		e.Busy = t.busyThroughProxy(e.Target)
 		return

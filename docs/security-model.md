@@ -106,6 +106,7 @@ through; **Limit** is a thing the mechanism cannot see; **Accepted** is a limit 
 | A process that starts its own session (`setsid`) keeps running after the run, still sandboxed but without the proxy. The same goes for background processes of an interactive run | Low | [Known gaps](policy-reference.md#known-gaps) |
 | A rule such as `~/.local/**` lets a run change the Pythons that uv installed, which run later outside the sandbox. No preset allows it, and `lint` warns | Low | [Known gaps](policy-reference.md#known-gaps) |
 | The handshake check reads only the first ClientHello. A second one, which a TLS 1.3 server may ask for, goes through unread, and a server that takes its name may serve another site at the same address. Go's TLS refuses a changed name there and BoringSSL ignores it; OpenSSL reads it again (looked up in their source, not measured) | Medium | [Known gaps](policy-reference.md#known-gaps) |
+| A host of `network.encrypted_hello` takes an encrypted client hello, whose inner name the proxy cannot read, so a run can reach any site that the same front serves. Nothing is listed by default | Medium, for each entry | [Known gaps](policy-reference.md#known-gaps); `lint` warns (`encrypted-hello`) |
 | Data can leave through any host the policy allows | Accepted | [Above](#what-it-is-meant-to-stop) |
 | Build files, CI workflows, and the instructions an agent reads in its next session (`AGENTS.md`, `CLAUDE.md`) stay writable in the workspace. The built-in default names those that changed when the run ends | Accepted | `asbx log --watched` |
 | With the real home, an agent preset lets the run read the agent's login and past transcripts, and write the state the agent keeps as it works, such as transcripts that a resumed session loads. What later sessions load as instructions or run is refused, and Claude Code's memory files and output styles are watched | Medium | [Known gaps](policy-reference.md#known-gaps); `lint` warns (`real-home-agent`) |
@@ -157,7 +158,9 @@ Details in [The access log](access-log.md#what-the-log-cannot-tell-you).
   check](policy-reference.md#the-handshake-check)). It cannot see what is sent to an allowed host
   over `https`, nor a `Host` header inside TLS that names another site of the same server, nor a
   second ClientHello that a TLS 1.3 server asks for. It refuses an encrypted client hello, which
-  browsers send by default.
+  browsers send by default, unless `network.encrypted_hello` lists the host; each entry lets a
+  client reach any site of the same front, unseen. In observe mode it refuses no handshake, and
+  logs what it found.
 - **Metadata is visible everywhere.** A run can list names and read sizes and times of files it may
   not read.
 - **Other programs on your machine are not sandboxed.** A file the agent writes in the workspace is

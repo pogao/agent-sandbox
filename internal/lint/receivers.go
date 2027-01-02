@@ -221,6 +221,14 @@ func (l linter) exposes(doc *policy.Document) Exposure {
 			}
 		}
 	}
+	for _, r := range l.encryptedHelloSinks() {
+		sink := fmt.Sprintf("%s (network.encrypted_hello: any site of the same front)", r.Text)
+		x.Hosts = append(x.Hosts, sink)
+		x.Sinks = append(x.Sinks, sink)
+		if x.sink == nil {
+			x.sink = &r
+		}
+	}
 	for _, w := range l.p.Watch {
 		x.Later = append(x.Later, w.Text+" (watched)")
 	}

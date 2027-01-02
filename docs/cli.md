@@ -108,6 +108,9 @@ always records at the level `all`. It passes its environment except the credenti
 providers and the variables that look like secrets or point at a service outside the sandbox, whose
 names it prints once. In its access log, a connection to a host where anyone with an account can
 receive data is marked with the kind of host (see `receiver` under [policy lint](#asbx-policy-lint)).
+The proxy's handshake check refuses nothing in observe: a tunnel that a run would refuse goes
+through, and its log line says what the check found (`handshake`, `server_name`), so that
+`policy generate` can put the host forward.
 Use it on a task and content you trust; for an agent that reads what others wrote, start with `asbx
 run` under the built-in default and `asbx policy suggest`.
 
@@ -161,7 +164,10 @@ asbx policy generate [--extends PRESET]... [--package-proxy URL] [--out DIR] [--
 ```
 
 Drafts a policy from one or more traces, with review notes. The draft uses the real home. With an
-agent preset, it begins with the warning of `real-home-agent` as a comment.
+agent preset, it begins with the warning of `real-home-agent` as a comment. A host reached with an
+encrypted client hello is proposed for `network.allow` as any other, and put forward in the review
+notes for `network.encrypted_hello`, never written into the draft, with what such an entry opens;
+`policy suggest` does the same for one that a run refused.
 
 | Flag | Default | Meaning |
 |------|---------|---------|
@@ -220,7 +226,8 @@ The checks:
 | `any-host` | A bare `*`, or `*.` in front of a suffix under which anybody can get a name, such as `*.github.io`, `*.trycloudflare.com`, or `*.co.uk` |
 | `wildcard-host` | Other `*.suffix` entries; the message names the hosts of `receiver` that the entry covers |
 | `receiver` | A host where anyone with an account can receive what the run sends, by kind: a code host, a paste site, a request catcher, file sharing, object storage, a chat webhook, a tunnel, a package registry that takes uploads, a model hub, or a model provider. A warning; the Go module proxy and the npm registry get a note |
-| `exposure` | The policy lets the run read something worth taking (the account's real home, a guarded place that a rule opens, or a secret-looking variable in `env.pass`) and reach a host where anyone can receive it: a `receiver`, a bare `*`, or a wildcard of `any-host`. One warning for the policy, naming both |
+| `exposure` | The policy lets the run read something worth taking (the account's real home, a guarded place that a rule opens, or a secret-looking variable in `env.pass`) and reach a host where anyone can receive it: a `receiver`, a bare `*`, a wildcard of `any-host`, or an allowed host of `network.encrypted_hello`. One warning for the policy, naming both |
+| `encrypted-hello` | Each entry of `network.encrypted_hello`, a warning: a client can then reach any site that the same front serves with an encrypted client hello, and `asbx` cannot see which |
 | `address` | An IP address |
 | `control-socket` | A socket or loopback port that acts for whoever connects: the Docker API, a browser's debugging port, key agents, and the like |
 | `broad-path` | A place that many programs or projects share, such as the whole home |

@@ -124,7 +124,7 @@ func run(args []string) error {
 	if *packageProxy != "" && !builtin { // the built-in default's file holds it
 		hash = hashFiles(hashed, "--package-proxy "+*packageProxy)
 	}
-	t, err := s.execute(backend.Enforce, p, env, netproxy.Config{Allow: allow, AllowLiteral: literal, NotTLS: p.NotTLSHost}, nil, level, hash)
+	t, err := s.execute(backend.Enforce, p, env, netproxy.Config{Allow: allow, AllowLiteral: literal, NotTLS: p.NotTLSHost, EncryptedHello: p.EncryptedHelloTarget}, nil, level, hash)
 	if err != nil {
 		return err
 	}

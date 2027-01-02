@@ -41,6 +41,9 @@ const (
 // handshakeError is a refused handshake, with the server name seen, if any.
 type handshakeError struct {
 	reason, name string
+	// passed says that the tunnel went on anyway: in observe mode, or for a
+	// host of network.encrypted_hello. The check then reports what it found.
+	passed bool
 }
 
 func (e *handshakeError) Error() string {
@@ -127,7 +130,8 @@ func readErr(read int, err error) error {
 
 // serverName reads the body of a ClientHello and returns its host name. It
 // refuses a hello with more than one name, a repeated extension, or an
-// encrypted hello, and returns "" for a hello without a name.
+// encrypted hello, and returns "" for a hello without a name. For an encrypted
+// hello, the refusal carries the outer name.
 func serverName(b []byte) (string, error) {
 	bad := &handshakeError{reason: BadHello}
 	s := reader(b)
@@ -142,7 +146,7 @@ func serverName(b []byte) (string, error) {
 		return "", bad
 	}
 	seen := map[uint16]bool{}
-	name := ""
+	name, encrypted := "", false
 	for !exts.empty() {
 		typ, ok1 := exts.u16()
 		body, ok2 := exts.vec(2)
@@ -152,7 +156,7 @@ func serverName(b []byte) (string, error) {
 		seen[typ] = true
 		switch typ {
 		case extEncryptedHello, extEncryptedSNI:
-			return "", &handshakeError{reason: EncryptedSNI}
+			encrypted = true
 		case extServerName:
 			list, ok := body.vec(2)
 			if !ok || !body.empty() || list.empty() {
@@ -173,6 +177,9 @@ func serverName(b []byte) (string, error) {
 				name = string(n)
 			}
 		}
+	}
+	if encrypted {
+		return "", &handshakeError{reason: EncryptedSNI, name: name}
 	}
 	return name, nil
 }

@@ -48,10 +48,12 @@ func observe(args []string) error {
 	if len(held) > 0 {
 		fmt.Fprintf(os.Stderr, "asbx: not passed, because they look like secrets or point at a service outside the sandbox: %s. Pass one the command needs with --pass NAME.\n", strings.Join(held, ", "))
 	}
-	// Every host is allowed, so any may carry something other than TLS; a
-	// TLS handshake must still name the host of its tunnel.
+	// Every host is allowed, so any may carry something other than TLS, and
+	// the handshake check only notes what it finds: refusing another name or an
+	// encrypted hello protects nothing here, and would stop the recording of
+	// anything that drives a browser.
 	anyHost := func(string) bool { return true }
-	t, err := s.execute(backend.Observe, p, env, netproxy.Config{NotTLS: anyHost}, private(s.dirs), accesslog.All, "")
+	t, err := s.execute(backend.Observe, p, env, netproxy.Config{NotTLS: anyHost, Observe: true}, private(s.dirs), accesslog.All, "")
 	if err != nil {
 		return err
 	}
