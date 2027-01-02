@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -277,5 +278,19 @@ func TestLogCountsOpenProxyRequests(t *testing.T) {
 	json.Unmarshal([]byte(rows[len(rows)-1]), &f)
 	if f.ProxyOpen != 2 || !strings.Contains(f.Text(), "2 requests of the proxy had not ended") {
 		t.Errorf("footer: %+v", f)
+	}
+}
+
+// When asbx stops early after the run, the footer keeps what the trace says as
+// well as why asbx stopped.
+func TestLogKeepsBothReasonsForIncomplete(t *testing.T) {
+	l, _, path := testLog(t, backend.Enforce, "", false)
+	l.close(&backend.Result{Incomplete: "the system log reported 2 gaps"}, errors.New("cannot write the trace"))
+	data, _ := os.ReadFile(path)
+	rows := strings.Split(strings.TrimSpace(string(data)), "\n")
+	var f accesslog.Footer
+	json.Unmarshal([]byte(rows[len(rows)-1]), &f)
+	if f.Incomplete != "the system log reported 2 gaps; asbx stopped early: cannot write the trace" {
+		t.Errorf("incomplete: %q", f.Incomplete)
 	}
 }

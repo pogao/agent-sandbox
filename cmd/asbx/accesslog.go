@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -208,7 +209,7 @@ func (l *accessLog) close(res *backend.Result, runErr error) string {
 	if runErr != nil {
 		var code exitCode
 		if !errors.As(runErr, &code) {
-			f.Incomplete = "asbx stopped early: " + runErr.Error()
+			f.Incomplete = strings.TrimPrefix(f.Incomplete+"; asbx stopped early: "+runErr.Error(), "; ")
 		}
 	}
 	l.mu.Lock()
