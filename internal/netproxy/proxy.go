@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -219,13 +218,31 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 
 // requestEntry describes a plain http request without what may hold a
 // secret: the user information and the query of its URL. Only the length of
-// the query is kept. A client does not send a fragment; the server reads one
-// that is sent as part of the path, or of the query when it comes after the
-// "?", so the path is cut at a "#" as well.
+// the query is kept. The path is the one sent, with its escapes, so that
+// "/a%2Fb" is not logged as "/a/b". A client does not send a fragment; the
+// server reads one that is sent as part of the path, or of the query when it
+// comes after the "?", so the path is cut at a "#" as well.
 func requestEntry(r *http.Request, target string) accesslog.Entry {
-	path, _, _ := strings.Cut(r.URL.Path, "#")
-	u := url.URL{Scheme: "http", Host: target, Path: path}
-	return accesslog.Entry{Kind: accesslog.KindHTTP, Target: target, Method: r.Method, URL: u.String(), QueryBytes: len(r.URL.RawQuery)}
+	return accesslog.Entry{Kind: accesslog.KindHTTP, Target: target, Method: r.Method, URL: "http://" + target + sentPath(r.RequestURI), QueryBytes: len(r.URL.RawQuery)}
+}
+
+// sentPath returns the path of an absolute request target as it was sent:
+// what follows the authority, which ends at the first "/" as Go reads it, up
+// to a "?" or "#".
+func sentPath(uri string) string {
+	_, rest, ok := strings.Cut(uri, "://")
+	if !ok {
+		return ""
+	}
+	i := strings.IndexByte(rest, '/')
+	if i < 0 {
+		return ""
+	}
+	rest = rest[i:]
+	if j := strings.IndexAny(rest, "?#"); j >= 0 {
+		rest = rest[:j]
+	}
+	return rest
 }
 
 // requestTarget returns the canonical "host:port" a request asks for.

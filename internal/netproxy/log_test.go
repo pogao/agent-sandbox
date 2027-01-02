@@ -74,6 +74,7 @@ func TestLogHoldsNoQueryOrUserInformation(t *testing.T) {
 	requests := []string{
 		"GET http://user:" + marker + "@site.example/a/b%20c?token=" + marker + "#" + marker + " HTTP/1.1\r\nHost: site.example\r\n\r\n",
 		"GET http://site.example/p#" + marker + "?x=" + marker + " HTTP/1.1\r\nHost: site.example\r\n\r\n",
+		"GET http://site.example/a%3Fb/c%2Fd%23e?q=" + marker + " HTTP/1.1\r\nHost: site.example\r\n\r\n",
 		"CONNECT user:" + marker + "@site.example:443 HTTP/1.1\r\nHost: site.example:443\r\n\r\n",
 		"GET http://user:" + marker + "@denied.example/x?token=" + marker + " HTTP/1.1\r\nHost: denied.example\r\n\r\n",
 		"CONNECT user:" + marker + "@denied.example:443 HTTP/1.1\r\nHost: denied.example:443\r\n\r\n",
@@ -81,7 +82,7 @@ func TestLogHoldsNoQueryOrUserInformation(t *testing.T) {
 	for _, r := range requests {
 		send(t, p, r)
 	}
-	list := got.wait(t, 6)
+	list := got.wait(t, 7)
 	data, _ := json.Marshal(list)
 	if strings.Contains(string(data), marker) {
 		t.Errorf("the log holds the marker:\n%s", data)
@@ -92,6 +93,11 @@ func TestLogHoldsNoQueryOrUserInformation(t *testing.T) {
 	}
 	if list[1].URL != "http://site.example:80/p" || list[1].QueryBytes != len("x="+marker) {
 		t.Errorf("a fragment is cut with what follows: %+v", list[1])
+	}
+	// The path is logged as it was sent: an escaped "?", "/", or "#" is not
+	// taken for what it stands for.
+	if list[2].URL != "http://site.example:80/a%3Fb/c%2Fd%23e" || list[2].QueryBytes != len("q="+marker) {
+		t.Errorf("escapes in the path: %+v", list[2])
 	}
 	for _, e := range list {
 		if strings.Contains(e.Target, "user") {
