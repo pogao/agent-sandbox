@@ -192,16 +192,16 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 	if err := guard(p, s.out); err != nil {
 		return nil, err
 	}
+	// From before the log exists until its footer is written, a signal does
+	// not end asbx: it stops a run that has not started, goes to the command
+	// while it runs, and waits for the last reports after that.
+	signals := make(chan os.Signal, 8)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
+	defer signal.Stop(signals)
 	alog, err := s.openAccessLog(mode, p, level, policyHash)
 	if err != nil {
 		return nil, err
 	}
-	// Until the footer is written, a signal does not end asbx: it stops a run
-	// that has not started, goes to the command while it runs, and waits for
-	// the last reports after that.
-	signals := make(chan os.Signal, 8)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
-	defer signal.Stop(signals)
 	var res *backend.Result
 	defer func() {
 		if s.logLine = alog.close(res, err); err != nil {
