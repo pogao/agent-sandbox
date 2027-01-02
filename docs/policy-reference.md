@@ -557,9 +557,11 @@ asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--hos
 `asbx log` prints one entry to a line: the time, `DENY` or `allow`, the kind, the target with `~`
 for the home, the program and its process, and what decided. `--kind fs` and `--kind net` stand
 for every kind of file or network access. `--hosts` prints one row per host, with the connections
-allowed and denied and the bytes sent and received. `--follow` prints entries as they come, until
-the run ends. The reader says so when the log has no footer, when its last line is cut off, when
-the kernel dropped reports, and when the log reached its limit. Read the log with `asbx log`:
+allowed and denied and the bytes sent and received, of the connections the filter selects; a tunnel
+without a closing line is named as such, not counted as no bytes. `--follow` prints entries as they
+come, until the run ends. The reader says so when the log has no footer, when its last line is cut
+off, when the kernel dropped reports, when the log reached its limit, and, whatever the filter, how
+many reports could not be read and how many the kernel cut. Read the log with `asbx log`:
 every name that came from the run is printed as it is only when it is plain printable text without
 spaces or quotes, and otherwise quoted with Go's escapes, so no file name can move the cursor,
 clear the screen, or pass for a second entry. The file itself holds no character that a terminal
@@ -583,16 +585,28 @@ the trace, and the kernel refuses a hard link to a file the run may not write. L
   `received`, and `ms` for the proxy. A connection through the proxy has a `net.connect` line when
   it is decided and a `net.close` line with its bytes when it ends; a plain `http` request has one
   `net.http` line. `kind` and `target` are the trace's, so a line can be given to
-  `asbx policy explain` as it is.
+  `asbx policy explain` as it is. A report that could not be read, because it reads in two ways,
+  has the op `unparsed`, the kind `platform`, no program, and the whole report as its target.
+- An entry keeps at most 259 bytes of a network target (a host name has at most 253, then a colon
+  and the port), 4,096 bytes of any other target, 2,048 of a URL, 32 of a method, 256 of a
+  program's name, and 128 of an operation. What is longer is cut at the start of a character, and
+  `cut` names each field that was cut with its length in bytes, as `{"target": 80012}`; the entry
+  stays, with its verdict.
 - The last line is the footer: `end`, `exit_code`, `lines`, `denied`, `differs`, the heartbeats sent
   and lost, how late the kernel's reports arrived (`kernel_delay_ms`, median and longest), `dropped`,
   `foreign` (reports of other programs that held the run's tag inside a name, or named a path in
-  one of the run's directories: they are left out), `cut_reports`, and `incomplete`, which is the
-  trace's.
+  one of the run's directories: they are left out), `unparsed`, `cut_reports`, `proxy_open` (see
+  below), and `incomplete`, which is the trace's, followed by why `asbx` stopped early if it did.
 
 If a write fails, as on a full disk, the log stops, the run goes on, and the last line of the run
 says so. The file stops at 1 GiB, and at most 64 MiB wait in memory; what comes after is counted in
-the footer as `dropped`. A signal to `asbx` (Ctrl-C, SIGTERM, SIGHUP, SIGQUIT) before the command
+the footer as `dropped`. `asbx` also keeps what Decide said for up to 10,000 distinct events, and
+then starts again. Two things stay unbounded in memory, as on `main`: the trace's merged records,
+one for each distinct operation, path, verdict, and program name, and the proxy's distinct
+connections. When the
+run ends, the proxy is closed, which ends every tunnel and request still open, and `asbx` waits up
+to two seconds for each to log its last line, with the bytes so far, before it writes the footer;
+what had not ended by then is counted as `proxy_open`, and the last line of the run says so. A signal to `asbx` (Ctrl-C, SIGTERM, SIGHUP, SIGQUIT) before the command
 starts stops the run with a footer that says why; one while it runs goes to the command, and `asbx`
 still writes everything that arrives and the footer. After SIGKILL the file holds whole lines and no
 footer, and `asbx log` says so. `asbx`'s helpers end by themselves then: the heartbeat, finding
@@ -605,7 +619,9 @@ by hand.
 **What the log never holds:** file contents, program arguments, environment values, request or
 response headers and bodies, the user name and password of a URL, and its query, of which only the
 length is kept (`query_bytes`); the fragment is dropped too. For `https` the proxy sees a host and a
-port, and the log has those, the time, and the bytes, not the URL.
+port, and the log has those, the time, and the bytes, not the URL. The path of a plain `http` URL
+is kept whole, as it was sent, with its escapes: a token in the path, or `;jsessionid=...`, is in
+the log.
 
 **Levels.** `asbx run --log LEVEL` chooses which allowed operations the kernel reports as well.
 Every level has every refusal and every connection through the proxy, and whatever the kernel
@@ -659,6 +675,9 @@ adds at most a few reports of other programs a minute, which are counted as `for
 | The tag that marks the run's reports is in the profile file, in `asbx`'s temporary directory. Observe mode can read it, and so can a run whose policy allows reading that directory. Knowing it lets a run do nothing more: only the kernel's own reports are read, only the heartbeat's process beats, and a report counts only when the tag is its last line | Not a hole | |
 | The arguments of programs are not recorded: the kernel reports the program's path only | Limit | |
 | A process that outlives the run is not logged after the run ends | Low | See the gap about `setsid` above |
+| An attempt on a name that does not exist leaves no entry, even under a denied directory: the kernel reports no denial for it, so a run can look for files it may not read without a trace of the names it tried that are not there | Low | The kernel does it |
+| A request the proxy cannot read (no absolute `http://` URL, a bad host or port, a malformed request line) is answered 400 and not logged | Low | Nothing was decided and nothing sent on; a connection to another host needs a request the proxy reads |
+| `asbx log --follow` on the log of an `asbx` that was killed waits forever, since no footer comes | Low | The log does not know its writer's process; stop it with Ctrl-C |
 | The log is not protected against the owner's own programs outside the sandbox: it is not signed | Not a hole | |
 | The log names files and hosts | Not a hole | It is mode 0600 and lives in the output directory |
 
