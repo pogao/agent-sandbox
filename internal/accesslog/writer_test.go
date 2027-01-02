@@ -199,13 +199,18 @@ func TestWriterIsBoundedAndNeverWaits(t *testing.T) {
 	w.f.Close()
 	w.f = stuck
 	big := strings.Repeat("x", 4096)
-	deadline := time.Now().Add(3 * time.Second)
-	for i := 0; time.Now().Before(deadline) && i < 5000; i++ {
-		start := time.Now()
-		w.Add(Entry{Kind: "fs.read", Target: big})
-		if d := time.Since(start); d > 200*time.Millisecond {
-			t.Fatalf("Add waited %v for the disk", d)
+	added := make(chan struct{})
+	go func() {
+		defer close(added)
+		for range 5000 {
+			w.Add(Entry{Kind: "fs.read", Target: big})
 		}
+	}()
+	select {
+	case <-added:
+	case <-time.After(5 * time.Second):
+		r.Close() // lets the stuck write fail, so that the test ends
+		t.Fatal("Add waits for the disk")
 	}
 	// Let the pipe go, so that the stuck write returns.
 	go bufio.NewReader(r).WriteTo(discard{})

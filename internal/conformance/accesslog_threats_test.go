@@ -409,9 +409,11 @@ func TestIntegrationLogHoldsNoSecretOfAURL(t *testing.T) {
 			if err != nil || d.IsDir() {
 				return err
 			}
+			// Host names are written in lower case.
 			data, _ := os.ReadFile(path)
-			for _, m := range regexp.MustCompile(marker+`[^"]*`).FindAll(data, -1) {
-				if !bytes.HasPrefix(m, []byte(marker+"-in-path-is-logged")) {
+			data = bytes.ToLower(data)
+			for _, m := range regexp.MustCompile(strings.ToLower(marker)+`[^"]*`).FindAll(data, -1) {
+				if !bytes.HasPrefix(m, []byte(strings.ToLower(marker)+"-in-path-is-logged")) {
 					t.Errorf("%s: %s holds %q", level, path, m)
 				}
 			}
