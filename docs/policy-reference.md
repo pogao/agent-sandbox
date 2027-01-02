@@ -137,7 +137,7 @@ The terminals of other windows are denied when a run starts, whatever the policy
 `asbx policy show --policy FILE --resolved` prints every rule and where it comes from.
 `asbx policy usage --policy FILE TRACE...` says which rules the recorded runs did not need.
 `asbx policy explain --policy FILE KIND TARGET` says which rule decides one access. The kinds are
-`fs.read`, `fs.write`, `net.connect`, `net.listen`, and `proc.exec`.
+`fs.read`, `fs.write`, `fs.meta`, `net.connect`, `net.listen`, `proc.exec`, and `platform`.
 
 ### `filesystem.read`, `filesystem.write`, `filesystem.deny`, `filesystem.deny_write`, `filesystem.not_needed`
 
@@ -224,7 +224,9 @@ is where zsh keeps here-documents.
 ### `home.mode`, `home.copy_in`
 
 With `throwaway`, the command gets an empty home that is deleted afterwards, and `~` means that
-directory, `${state}` included. The real home is hidden, except for rules written with `${realhome}`.
+directory, `${state}` included. The real home is hidden, except for rules written with a variable,
+such as `${realhome}`, or `${workspace}` when the workspace lies in it. A rule that spells out a path
+in the real home does not reach it.
 `copy_in` names files to copy over first.
 
 ```yaml
