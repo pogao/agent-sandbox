@@ -495,6 +495,112 @@ not open them without anybody deciding.
   `~/Library/QuickLook`, `~/Library/Input Methods`, iTerm2's scripts, VS Code's settings and
   extensions, Hammerspoon, and Karabiner.
 
+## The access log
+
+Every `asbx run` and `asbx observe` writes `access.jsonl` beside the trace, in the output
+directory. It says what the run tried to reach, when, and what was decided: one line of JSON for
+each report of the kernel and for each request through the proxy, in the order they arrived, each
+with its own time. The trace stays as it was, a merged set for the policy tools; the log is for
+people. The run ends with a line that says where the log is, how many entries it has, and how many
+are denials, and counts the lines where the sandbox did not do what the policy says (there should
+be none; please report one).
+
+```
+asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--hosts] DIR|FILE
+```
+
+`asbx log` prints one entry to a line: the time, `DENY` or `allow`, the kind, the target with `~`
+for the home, the program and its process, and what decided. `--kind fs` and `--kind net` stand
+for every kind of file or network access. `--hosts` prints one row per host, with the connections
+allowed and denied and the bytes sent and received. `--follow` prints entries as they come, until
+the run ends. The reader says so when the log has no footer, when its last line is cut off, when
+the kernel dropped reports, and when the log reached its limit. Read the log with `asbx log`:
+every name that came from the run is printed as it is only when it is plain printable text without
+spaces or quotes, and otherwise quoted with Go's escapes, so no file name can move the cursor,
+clear the screen, or pass for a second entry. The file itself holds no character that a terminal
+acts on either: JSON escapes the control characters, and `asbx` also escapes DEL, the C1 controls,
+and the characters that reorder or hide text.
+
+**The file.** It is made before the command starts, afresh and never through a link, with mode
+0600; if it cannot be made, the run does not start. The log of an earlier run in the same directory
+is replaced, as its trace is. The run cannot change the file or the directory, as it cannot change
+the trace, and the kernel refuses a hard link to a file the run may not write. Lines are written whole, at least every quarter of a second, and never make the run wait.
+
+- The first line is the header: `mode`, `level`, `start`, `home`, `real_home`, `workspace`, `tmp`,
+  and `policy_hash`.
+- Each entry has `t`, `src` (`kernel` or `proxy`), `kind`, `target`, and `verdict`, and, where
+  they apply: `by`, `rule`, and `origin`, which are what `asbx policy explain` would name for the
+  event (`rule`, `sensitive list`, `guarded list`, `not needed`, `no rule`, `not controlled`, or
+  `baseline`; `--anonymous` and `local address` for refusals that are not the policy's; in observe
+  mode only what every mode denies is named, and the rest of its refusals say `observe`);
+  `differs` when Decide disagrees with what happened; `proc`, `pid`, `op`, and `count` (the kernel
+  merges repeats) for the kernel; `conn`, `method`, `url`, `query_bytes`, `status`, `sent`,
+  `received`, and `ms` for the proxy. A connection through the proxy has a `net.connect` line when
+  it is decided and a `net.close` line with its bytes when it ends; a plain `http` request has one
+  `net.http` line. `kind` and `target` are the trace's, so a line can be given to
+  `asbx policy explain` as it is.
+- The last line is the footer: `end`, `exit_code`, `lines`, `denied`, `differs`, the heartbeats sent
+  and lost, how late the kernel's reports arrived (`kernel_delay_ms`, median and longest), `dropped`,
+  `foreign`, and `incomplete`, which is the trace's.
+
+If a write fails, as on a full disk, the log stops, the run goes on, and the last line of the run
+says so. The file stops at 1 GiB, and at most 64 MiB wait in memory; what comes after is counted in
+the footer as `dropped`. A signal to `asbx` (Ctrl-C, SIGTERM, SIGHUP, SIGQUIT) before the command
+starts stops the run with a footer that says why; one while it runs goes to the command, and `asbx`
+still writes everything that arrives and the footer. After SIGKILL the file holds whole lines and no
+footer, and `asbx log` says so.
+
+**What the log never holds:** file contents, program arguments, environment values, request or
+response headers and bodies, the user name and password of a URL, and its query, of which only the
+length is kept (`query_bytes`); the fragment is dropped too. For `https` the proxy sees a host and a
+port, and the log has those, the time, and the bytes, not the URL.
+
+**Levels.** `asbx run --log LEVEL` chooses which allowed operations the kernel reports as well.
+Every level has every refusal and every connection through the proxy, and whatever the kernel
+reports goes into the trace too. `observe` always reports everything.
+
+| Level | Reports added | Profile |
+|-------|---------------|---------|
+| `denied` (default) | none | unchanged |
+| `actions` | allowed writes, creations, deletions, renames, program starts, and listening and connecting on this machine | each allow rule that names one of those operations is split in two, one with `(with report)`; the baseline's allows are not reported |
+| `all` | every allowed operation, reads and metadata too | as `--report-allows`, which now means `--log all` |
+
+`asbx policy compile --log LEVEL` shows the profile of each level.
+
+Measured on the fake agent's reference script (2,822 operations in a fresh workspace, under `base`
+with a writable workspace), each level run five times, the levels taking turns, on a machine whose
+load average was between 110 and 210 throughout. `before` is `main` without the log.
+
+| Level | Wall time, median of 5 | Heartbeats lost, median (worst) | Entries | Log size |
+|-------|-----------------------|----------------------------------|---------|----------|
+| before | 2.21 s | 0 (0) | | |
+| `denied` | 2.25 s | 0 (0) | 85 | 17 KB |
+| `actions` | 2.02 s | 0 (1) | 1,072 | 367 KB |
+| `all` | 2.17 s | 0 (0) | 4,871 | 1.66 MB |
+
+On that machine the differences in time are smaller than the spread between runs (1.85 to 2.94 s);
+one `all` run had 35 entries fewer than the others without losing a heartbeat. An entry takes about
+340 bytes, so a log of 100,000 entries takes about 34 MB. The kernel's reports reached `asbx`
+0.2 to 0.9 ms after the kernel's time (medians of the runs), at most 61 ms. A flood of 20,000
+refused reads took as long with the log as without (5.1 to 6.4 s either way), made a 4.6 MB log at
+the default level, and lost about 3% of the reports to the kernel, which the footer reported as
+lost heartbeats. To measure it again: `make build && BASELINE=/path/to/main/asbx eval/access-log-cost.sh`.
+
+**Known gaps of the log:**
+
+| Gap | Severity | Why it stays |
+|-----|----------|--------------|
+| For `https`, the log has the host, the time, and the bytes, not the URL | Limit | Looking inside TLS would need a certificate authority in the sandbox |
+| At the default level, allowed file operations and allowed loopback connections are not logged | Limit | Use `--log actions` or `all` |
+| The kernel can drop reports in bursts. The footer says how many heartbeats were lost, and that does not catch every loss; the proxy's lines are exact | Low | See the trace's completeness above |
+| The kernel cuts a report at about 1,000 bytes, with the run's tag, so an operation on a path of more than about 940 bytes (less with a long program name) is in neither the log nor the trace | Low | The kernel does it. Paths that long are rare; `TestIntegrationKnownGapLongPath` notices when it changes |
+| A report that can be read in two ways, because a program's name or a path near its start reads like the rest of a report, is kept as an unparsed denial, with the whole report as its target | Not a hole | A name chosen by the run must not turn a denial into an allow |
+| The tag that marks the run's reports is in the profile file, in `asbx`'s temporary directory. Observe mode can read it, and so can a run whose policy allows reading that directory. Knowing it lets a run do nothing more: only the kernel's own reports are read, only the heartbeat's process beats, and a report counts only when the tag is its last line | Not a hole | |
+| The arguments of programs are not recorded: the kernel reports the program's path only | Limit | |
+| A process that outlives the run is not logged after the run ends | Low | See the gap about `setsid` above |
+| The log is not protected against the owner's own programs outside the sandbox: it is not signed | Not a hole | |
+| The log names files and hosts | Not a hole | It is mode 0600 and lives in the output directory |
+
 ## Known gaps
 
 | Gap | Severity | Why it stays |

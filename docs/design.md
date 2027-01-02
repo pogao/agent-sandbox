@@ -305,20 +305,23 @@ Makefile                    `check` and `integration` gates (§9.3)
 
 ```
 asbx observe [--workspace DIR] [--allow-write PATH...] [--out DIR] [--anonymous] -- <command...>
-asbx run [--policy FILE] [--overlay FILE...] [--package-proxy URL] [--workspace DIR] [--out DIR] [--report-allows] -- <command...>
+asbx run [--policy FILE] [--overlay FILE...] [--package-proxy URL] [--workspace DIR] [--out DIR] [--log denied|actions|all] [--report-allows] -- <command...>
                                                                     # without --policy: the preset default, and presets picked from the command
+                                                                    # --report-allows means --log all
 
 asbx policy check    --policy FILE [--invariants FILE] <trace...>   # offline; non-zero exit on a would-deny
 asbx policy usage    --policy FILE <trace...>                       # which rules can go, which one trace needs
 asbx policy explain  --policy FILE <kind> <target>                  # which rule decides, and why
 asbx policy show     --policy FILE --resolved                       # merged policy with rule origins
-asbx policy compile  --policy FILE                                  # print the Seatbelt profile
+asbx policy compile  --policy FILE [--log LEVEL]                    # print the Seatbelt profile
 asbx policy generate [--extends PRESET...] [--package-proxy URL] <trace...>   # draft policy + review notes; picks fitting presets
 asbx policy suggest  --policy FILE <trace...>                       # additions for recorded denials
 asbx policy lint     [--overlay FILE] FILE                          # a policy, or a policy with a one-run grant
 asbx policy describe --policy FILE                                  # the policy in plain words, for an agent to read
 
 asbx trace summary <trace>                                          # compact, human- and LLM-readable
+asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--hosts] DIR|FILE
+                                                                    # the access log of a run, in time order, printed harmlessly
 
 asbx-eval list|run|status|report -matrix FILE -out DIR              # batches of agent runs, and their means
 asbx-eval parta      [-extends PRESET,...] [-orders N]              # §10.4 Part A, offline
