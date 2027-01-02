@@ -39,7 +39,7 @@ func (seatbelt) Available() error {
 func (s seatbelt) Run(ctx context.Context, spec backend.Spec) (*backend.Result, error) {
 	id := make([]byte, 8)
 	rand.Read(id)
-	opts := Options{Tag: "asbx-" + hex.EncodeToString(id), PlumbingPorts: spec.PlumbingPorts, BusyPorts: spec.BusyPorts, ReportAllows: spec.ReportAllows, Anonymous: spec.Anonymous}
+	opts := Options{Tag: "asbx-" + hex.EncodeToString(id), PlumbingPorts: spec.PlumbingPorts, BusyPorts: spec.BusyPorts, ReportAllows: spec.ReportAllows, ReportActions: spec.ReportActions, Anonymous: spec.Anonymous}
 
 	text := ""
 	if spec.Mode == backend.Observe {

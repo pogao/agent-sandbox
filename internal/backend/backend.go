@@ -47,6 +47,9 @@ type Spec struct {
 	BusyPorts []int
 	// ReportAllows records allowed operations in enforce mode too.
 	ReportAllows bool
+	// ReportActions records the allowed operations that change something,
+	// start a program, or listen or connect on this machine.
+	ReportActions bool
 	// Report, if set, receives each report of the kernel as it arrives, in
 	// order, with the kernel's time. It must not block.
 	Report func(at time.Time, r event.Record)

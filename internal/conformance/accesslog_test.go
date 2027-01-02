@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/pogao/agent-sandbox/internal/accesslog"
+	"github.com/pogao/agent-sandbox/internal/event"
 )
 
 // logFile is an access log read back: its header, entries, and footer, if
@@ -98,5 +99,57 @@ func TestIntegrationAccessLog(t *testing.T) {
 	last := strings.TrimSpace(errOut[strings.LastIndex(strings.TrimSpace(errOut), "\n")+1:])
 	if !strings.HasPrefix(last, "asbx: ") || !strings.Contains(last, " entries in the access log, ") || !strings.HasSuffix(last, w.root+"/trace/"+accesslog.FileName) {
 		t.Errorf("the last line of the run is %q", last)
+	}
+}
+
+// At every level, the sandbox does what Decide says.
+func TestIntegrationSandboxAgreesWithDecideAtEveryLevel(t *testing.T) {
+	for _, level := range []string{accesslog.Denied, accesslog.Actions} {
+		t.Run(level, func(t *testing.T) { agreesWithDecide(t, "--log", level) })
+	}
+}
+
+// logAgreesWithTrace checks that the log of a run holds what its trace
+// holds, for what the kernel reported, that no line differs from Decide, and
+// that the level decides which allows are there.
+func logAgreesWithTrace(t *testing.T, w *world, tr *event.Trace) {
+	t.Helper()
+	lf := readLog(t, w.root+"/trace/"+accesslog.FileName)
+	if lf.footer == nil || lf.footer.Lines != len(lf.entries) || lf.footer.Differs != 0 {
+		t.Errorf("footer %+v for %d entries", lf.footer, len(lf.entries))
+	}
+	inLog := map[string]bool{}
+	for _, e := range lf.entries {
+		if e.Differs {
+			t.Errorf("log: %s %s (%s) %s differs from Decide: %s %s", e.Kind, e.Target, e.Op, e.Verdict, e.By, e.Rule)
+		}
+		if e.Src != accesslog.Kernel {
+			continue
+		}
+		inLog[string(e.Kind)+" "+e.Target+" "+string(e.Verdict)] = true
+		action := strings.HasPrefix(e.Op, "file-write") || strings.HasPrefix(e.Op, "process-exec") || strings.HasPrefix(e.Op, "network-")
+		switch {
+		case e.Verdict != event.Allow:
+		case lf.header.Level == accesslog.Denied:
+			t.Errorf("log at denied: %s %s (%s) allow", e.Kind, e.Target, e.Op)
+		case lf.header.Level == accesslog.Actions && !action:
+			t.Errorf("log at actions: %s %s (%s) allow, which is no action", e.Kind, e.Target, e.Op)
+		}
+	}
+	inTrace := map[string]bool{}
+	for _, e := range tr.Events() {
+		if !strings.HasPrefix(e.RawOp, "proxy-") {
+			inTrace[string(e.Kind)+" "+e.Target+" "+string(e.Verdict)] = true
+		}
+	}
+	for k := range inTrace {
+		if !inLog[k] {
+			t.Errorf("in the trace, not in the log: %s", k)
+		}
+	}
+	for k := range inLog {
+		if !inTrace[k] {
+			t.Errorf("in the log, not in the trace: %s", k)
+		}
 	}
 }

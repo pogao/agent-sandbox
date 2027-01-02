@@ -24,10 +24,10 @@ func logLevel(flag string, reportAllows bool) (string, error) {
 		return accesslog.All, nil
 	case flag == "":
 		return accesslog.Denied, nil
-	case flag == accesslog.Denied || flag == accesslog.All:
+	case flag == accesslog.Denied || flag == accesslog.Actions || flag == accesslog.All:
 		return flag, nil
 	}
-	return "", fmt.Errorf("--log %q: want denied or all", flag)
+	return "", fmt.Errorf("--log %q: want denied, actions, or all", flag)
 }
 
 // accessLog feeds the access log of one run: the kernel's reports and the

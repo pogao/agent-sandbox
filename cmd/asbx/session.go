@@ -233,7 +233,7 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 	be := seatbelt.New()
 	res, err = be.Run(context.Background(), backend.Spec{
 		Mode: mode, Argv: s.argv, Dir: s.dirs.Workspace, Env: list, Policy: p,
-		AllowWrite: s.writable(), DenyRead: denyRead, PlumbingPorts: ports, BusyPorts: s.busy, ReportAllows: level == accesslog.All, Anonymous: s.anonymous,
+		AllowWrite: s.writable(), DenyRead: denyRead, PlumbingPorts: ports, BusyPorts: s.busy, ReportAllows: level == accesslog.All, ReportActions: level == accesslog.Actions, Anonymous: s.anonymous,
 		Report: alog.kernel, Signals: signals,
 		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
 	})
