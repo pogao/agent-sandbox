@@ -181,9 +181,9 @@ func escapeUnprintable(line []byte) []byte {
 		}
 		out = append(out, line[done:i]...)
 		if r1, r2 := utf16.EncodeRune(r); r1 != unicode.ReplacementChar {
-			out = fmt.Appendf(out, `\u%04x\u%04x`, r1, r2)
+			out = appendU(appendU(out, r1), r2)
 		} else {
-			out = fmt.Appendf(out, `\u%04x`, r)
+			out = appendU(out, r)
 		}
 		i += n
 		done = i
@@ -192,6 +192,12 @@ func escapeUnprintable(line []byte) []byte {
 		return line
 	}
 	return append(out, line[done:]...)
+}
+
+// appendU appends the JSON escape of a character of at most 16 bits.
+func appendU(out []byte, r rune) []byte {
+	const hex = "0123456789abcdef"
+	return append(out, '\\', 'u', hex[r>>12&0xf], hex[r>>8&0xf], hex[r>>4&0xf], hex[r&0xf])
 }
 
 // Add queues an entry. It never waits for the disk.
