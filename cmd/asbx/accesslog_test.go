@@ -152,13 +152,25 @@ func TestLogInObserveMode(t *testing.T) {
 		{RawOp: "file-read-data", Arg: "/srv/x", Verdict: event.Allow},
 		{RawOp: "file-write-create", Arg: "/srv/x", Verdict: event.Deny},
 		{RawOp: "file-read-data", Arg: sb.dirs.Home + "/.aws/credentials", Verdict: event.Deny},
+		{RawOp: "file-read-data", Arg: sb.dirs.Home + "/.config/gh/hosts.yml", Verdict: event.Deny},
 	} {
 		l.kernel(now, r)
 	}
+	l.proxy(accesslog.Entry{Kind: string(event.NetConnect), Target: "pastebin.com:443", Verdict: event.Allow, Op: event.OpProxyConnect})
+	l.proxy(accesslog.Entry{Kind: string(event.NetConnect), Target: "example.com:443", Verdict: event.Allow, Op: event.OpProxyConnect})
 	l.close(&backend.Result{}, nil)
 	got := entriesOf(t, path)
 	if got[0].By != "" || got[0].Differs || got[1].By != "observe" || got[1].Differs || got[2].By != "sensitive list" {
 		t.Errorf("observe: %+v", got)
+	}
+	if got[3].By != "guarded list" || !strings.HasPrefix(got[3].Rule, "guarded ~/.config/gh") {
+		t.Errorf("a refused read of a guarded place: %+v", got[3])
+	}
+	if got[4].Receiver != "a paste site" || got[5].Receiver != "" {
+		t.Errorf("receivers: %+v, %+v", got[4], got[5])
+	}
+	if text := got[4].Text(event.Homes{}); !strings.Contains(text, "RECEIVER: a paste site") {
+		t.Errorf("asbx log does not mark it: %s", text)
 	}
 }
 

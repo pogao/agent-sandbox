@@ -9,11 +9,15 @@ import (
 	"github.com/pogao/agent-sandbox/internal/accesslog"
 	"github.com/pogao/agent-sandbox/internal/backend"
 	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/lint"
 	"github.com/pogao/agent-sandbox/internal/netproxy"
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
 
-const observeUsage = "observe [--workspace DIR] [--allow-write PATH]... [--out DIR] [--tmp DIR] [--agent NAME] [--agent-version V] [--driver NAME] [--label K=V]... [--plumbing-port N]... [--anonymous] -- COMMAND"
+const observeUsage = "observe [--workspace DIR] [--allow-write PATH]... [--pass NAME]... [--out DIR] [--tmp DIR] [--agent NAME] [--agent-version V] [--driver NAME] [--label K=V]... [--plumbing-port N]... [--anonymous] -- COMMAND"
+
+// notABoundary is the first line of every recording.
+const notABoundary = "asbx: observe records what the command does and is not a boundary: the command may reach every public host and read what your account can, apart from the sensitive and guarded lists. For an agent on content you did not write, use asbx run with the built-in default, then asbx policy suggest.\n"
 
 func observe(args []string) error {
 	var s session
@@ -32,7 +36,12 @@ func observe(args []string) error {
 	if err != nil {
 		return err
 	}
-	t, err := s.execute(backend.Observe, p, parentEnv(), netproxy.Config{}, private(s.dirs), accesslog.All, "")
+	fmt.Fprint(os.Stderr, notABoundary)
+	env, held := withhold(parentEnv(), s.pass)
+	if len(held) > 0 {
+		fmt.Fprintf(os.Stderr, "asbx: not passed, because they look like secrets or point at a service outside the sandbox: %s. Pass one the command needs with --pass NAME.\n", strings.Join(held, ", "))
+	}
+	t, err := s.execute(backend.Observe, p, env, netproxy.Config{}, private(s.dirs), accesslog.All, "")
 	if err != nil {
 		return err
 	}
@@ -51,6 +60,30 @@ func observe(args []string) error {
 		return exitCode(t.ExitCode)
 	}
 	return nil
+}
+
+// withhold removes from env the variables that look like secrets or point at a
+// service outside the sandbox, except those named in pass, and returns their
+// names as asbx log would print them.
+func withhold(env map[string]string, pass []string) (map[string]string, []string) {
+	var held []string
+	for name := range env {
+		if withheldVariable(name) && !slices.Contains(pass, name) {
+			delete(env, name)
+			held = append(held, accesslog.Show(name))
+		}
+	}
+	slices.Sort(held)
+	return env, held
+}
+
+// withheldVariable reports a variable that a recording does not get unless it
+// is named: one whose name looks like a secret, one that names a database with
+// its password, and one that points at a service outside the sandbox.
+func withheldVariable(name string) bool {
+	upper := strings.ToUpper(name)
+	return lint.SecretName(name) || slices.Contains(handleVariables, name) || upper == "DATABASE_URL" ||
+		strings.HasSuffix(upper, "_DSN") || slices.Contains(strings.Split(upper, "_"), "AUTH")
 }
 
 // private lists what a recording may not read: the owner's own files or, for a

@@ -40,6 +40,9 @@ func run(args []string) error {
 	if len(s.allowWrite) > 0 {
 		return errors.New("--allow-write belongs to observe; with run, the policy decides what may be written")
 	}
+	if len(s.pass) > 0 {
+		return errors.New("--pass belongs to observe; with run, env.pass in the policy decides what is passed")
+	}
 	level, err := logLevel(*logFlag, *reportAllows)
 	if err != nil {
 		return err

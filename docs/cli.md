@@ -11,7 +11,7 @@ Every command and flag of `asbx`, checked against the usage text and the flag de
 ```
 usage:
   asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--watched] [--hosts] DIR|FILE
-  asbx observe [--workspace DIR] [--allow-write PATH]... [--out DIR] [--tmp DIR] [--agent NAME] [--agent-version V] [--driver NAME] [--label K=V]... [--plumbing-port N]... [--anonymous] -- COMMAND
+  asbx observe [--workspace DIR] [--allow-write PATH]... [--pass NAME]... [--out DIR] [--tmp DIR] [--agent NAME] [--agent-version V] [--driver NAME] [--label K=V]... [--plumbing-port N]... [--anonymous] -- COMMAND
   asbx policy check --policy FILE [--invariants FILE|builtin] [--json] [--workspace DIR] TRACE...
   asbx policy compile --policy FILE [--overlay FILE]... [--workspace DIR] [--log denied|actions|all]
   asbx policy describe --policy FILE
@@ -76,8 +76,9 @@ Runs COMMAND under a policy, denying everything the policy does not allow.
 | `--plumbing-port N` | none | A loopback port the run may always reach, such as a local model server that other tooling started. Traffic to it is recorded as `plumbing`. Repeatable |
 | `--anonymous` | off | Hides what would tell a hosted model whose machine this is: the account name and the listings of `/Users`, `/Volumes`, `/Applications`, `/Library/Application Support`, and Homebrew's program directories. What lies below stays usable |
 
-`--allow-write` belongs to `observe`; with `run` it is an error: "--allow-write belongs to observe;
-with run, the policy decides what may be written".
+`--allow-write` and `--pass` belong to `observe`; with `run` they are errors: "--allow-write belongs
+to observe; with run, the policy decides what may be written", and "--pass belongs to observe; with
+run, env.pass in the policy decides what is passed".
 
 Before it makes anything, `run` checks that the workspace and `--tmp` exist and can be used (see
 [Troubleshooting](troubleshooting.md#the-workspace-or-the-temporary-directory-does-not-exist)).
@@ -98,16 +99,22 @@ all, not --log actions`; `--label "X": want NAME=VALUE`; `--plumbing-port "X" is
 ## asbx observe
 
 ```
-asbx observe [--workspace DIR] [--allow-write PATH]... [--out DIR] [--tmp DIR] [--agent NAME] [--agent-version V] [--driver NAME] [--label K=V]... [--plumbing-port N]... [--anonymous] -- COMMAND
+asbx observe [--workspace DIR] [--allow-write PATH]... [--pass NAME]... [--out DIR] [--tmp DIR] [--agent NAME] [--agent-version V] [--driver NAME] [--label K=V]... [--plumbing-port N]... [--anonymous] -- COMMAND
 ```
 
-Runs COMMAND permissively and records what it does, for `policy generate`. What observe still
-denies is in [Concepts](concepts.md#three-modes). It always records at the level `all` and passes
-its whole environment, except the credentials of model providers.
+Runs COMMAND permissively and records what it does, for `policy generate`. It is not a boundary:
+its first line says so. What observe still denies is in [Concepts](concepts.md#three-modes). It
+always records at the level `all`. It passes its environment except the credentials of model
+providers and the variables that look like secrets or point at a service outside the sandbox, whose
+names it prints once. In its access log, a connection to a host where anyone with an account can
+receive data is marked with the kind of host (see `receiver` under [policy lint](#asbx-policy-lint)).
+Use it on a task and content you trust; for an agent that reads what others wrote, start with `asbx
+run` under the built-in default and `asbx policy suggest`.
 
 | Flag | Default | Meaning |
 |------|---------|---------|
 | `--allow-write PATH` | none | One more directory the recording may write. Repeatable. Relative paths are taken from the current directory |
+| `--pass NAME` | none | Passes a variable that observe would withhold because its name looks like a secret's. Repeatable. The credentials of model providers never pass |
 | `--workspace`, `--out`, `--tmp`, `--agent`, `--agent-version`, `--driver`, `--label`, `--plumbing-port`, `--anonymous` | | As for `run` |
 
 At the end it prints how many distinct events the trace holds and how many were denied, and warns

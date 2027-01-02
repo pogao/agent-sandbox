@@ -23,7 +23,7 @@ links to it instead of repeating it.
 
 | Mode | Command | What the sandbox does |
 |------|---------|-----------------------|
-| observe | `asbx observe` | Records almost everything and allows most of it, so that a policy can be drafted from what the command used |
+| observe | `asbx observe` | Records almost everything and allows most of it, so that a policy can be drafted from what the command used. It is not a boundary, and says so when it starts |
 | enforce | `asbx run` | Denies everything the policy does not allow |
 | offline | `asbx policy ...`, `asbx trace summary`, `asbx log` | Runs nothing. Applies Decide to policies and recorded traces, or prints a log |
 
@@ -34,12 +34,20 @@ even there:
   with `--allow-write`;
 - the network goes only through `asbx`'s proxy, and loopback only to ports the run opened itself;
 - the [sensitive list](#the-sensitive-list-no-rule-can-open) is denied;
-- starting programs outside the sandbox (`open`, Apple events, launchd jobs) and the keychain services
-  are denied;
+- starting programs outside the sandbox (`open`, Apple events, launchd jobs), the keychain services,
+  the pasteboard, the services that check certificates, and mounting disks or disk images are denied;
 - personal directories such as `~/Documents` and `~/Library/Mail` are hidden, unless the workspace lies
-  in one of them.
+  in one of them, and so is every place of the [guarded list](#the-guarded-list-only-a-rule-that-names-the-place)
+  that is kept from reading, such as `~/.config/gh` and `~/.npmrc`. A refused read of one is recorded,
+  and `policy generate` names it for review;
+- variables whose names look like secrets (`*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*KEY`, `*CREDENTIAL*`,
+  an `AUTH` part, `DATABASE_URL`, `*_DSN`) or that point at a service outside (`SSH_AUTH_SOCK`, `TMUX`,
+  and the like) are not passed. Their names are printed once; `--pass NAME` passes one.
 
-The rest of the disk can be read. That is why the first recording should be a harmless task.
+The rest of the disk can be read, and every public host reached. That is why a recording should be
+of a harmless task on content you trust. An agent reading issues, web pages, or a repository you did
+not write should start under the built-in default with `asbx run`, and `asbx policy suggest` turns
+what that run was refused into rules.
 
 ## The policy model
 

@@ -62,7 +62,7 @@ asbx: no --policy, so the built-in default with no preset for the agent: a throw
 ..
 .env
 README.txt
-asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe.
+asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe, on content you trust.
 asbx: 0 entries in the access log, 0 of them denied: /private/tmp/out/first/access.jsonl
 ```
 

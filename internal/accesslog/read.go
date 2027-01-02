@@ -186,6 +186,9 @@ func (e Entry) Text(h event.Homes) string {
 	if e.Watched {
 		b.WriteString("  WATCHED: other programs act on this file later")
 	}
+	if e.Receiver != "" {
+		fmt.Fprintf(&b, "  RECEIVER: %s, where anyone with an account can receive what is sent", prose(e.Receiver))
+	}
 	if e.Differs {
 		b.WriteString("  DIFFERS FROM THE POLICY")
 	}

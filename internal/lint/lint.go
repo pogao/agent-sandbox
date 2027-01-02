@@ -470,6 +470,9 @@ func handleVariable(name string) string {
 	return ""
 }
 
+// SecretName reports whether the name of a variable looks like a secret's.
+func SecretName(name string) bool { return secretName.MatchString(name) }
+
 func secretVariable(name string) string {
 	prefix, wild := strings.CutSuffix(name, "*")
 	if secretName.MatchString(prefix) {

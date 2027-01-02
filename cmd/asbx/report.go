@@ -159,7 +159,7 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 		if len(found[searched]) > 0 {
 			but = "apart from the search, "
 		}
-		say("%snothing is left to decide. If the work did not get done, record the command once with asbx observe.", but)
+		say("%snothing is left to decide. If the work did not get done, record the command once with asbx observe, on content you trust.", but)
 	default:
 		why := "nothing here explains why the command failed"
 		if len(found[ruled])+len(found[onFloor])+len(found[unexpected])+len(found[hidden])+len(found[searched])+len(found[notNeeded]) > 0 {
@@ -167,7 +167,7 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 		}
 		// access(2) is refused without a report.
 		say("%s. A program that checks a file before it opens it leaves no trace of the refusal.", why)
-		say("record the command once with asbx observe, and give that trace to asbx policy suggest --policy %s", file)
+		say("record the command once with asbx observe, on content you trust, and give that trace to asbx policy suggest --policy %s", file)
 	}
 	return b.String()
 }

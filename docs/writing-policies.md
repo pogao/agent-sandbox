@@ -26,8 +26,12 @@ The project for this page is a Go module with one function and one test, in `/pr
 
 ## 1. Record the command with `observe`
 
-`asbx observe` runs the command in a permissive sandbox that records what it does. Choose a task that
-is harmless but does what the agent will do every day: edit, build, test. A task that only reads
+`asbx observe` runs the command in a permissive sandbox that records what it does. It is not a
+boundary: the command may reach every public host and read most of your disk. So choose a task that
+is harmless, on code you wrote, but does what the agent will do every day: edit, build, test. For an
+agent that will read issues, web pages, or repositories that others wrote, skip this step: start
+under the built-in default with `asbx run`, and let `asbx policy suggest` turn what it was refused
+into rules. A task that only reads
 code gives a draft that cannot build.
 
 Observe still refuses writes outside the workspace and the run's temporary directory. Go keeps its
@@ -243,7 +247,7 @@ $ asbx run --policy ../draft/policy.yaml --out ../out/run1 -- go test ./...
 ok  	example.com/demo	0.125s
 asbx: 3 denied that the policy or its presets list as not needed; asbx policy check --policy ../draft/policy.yaml /private/tmp/out/run1/trace.jsonl names the rules
 asbx: 2 system operations outside the policy language were denied too; most programs do without them
-asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe.
+asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe, on content you trust.
 asbx: 738 entries in the access log, 738 of them denied: /private/tmp/out/run1/access.jsonl
 ```
 
@@ -302,7 +306,7 @@ Its output is a policy file, so it can be used as an overlay directly:
 $ asbx policy suggest --pick general --policy ../draft/policy.yaml ../out/run2/trace.jsonl > ../write.yaml 2>/dev/null
 $ asbx run --policy ../draft/policy.yaml --overlay ../write.yaml --out ../out/run3 -- gofmt -w add.go
 asbx: 2 denied that the policy or its presets list as not needed; ...
-asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe.
+asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe, on content you trust.
 asbx: 2 entries in the access log, 2 of them denied: /private/tmp/out/run3/access.jsonl
 ```
 

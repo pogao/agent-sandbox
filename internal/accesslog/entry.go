@@ -49,6 +49,9 @@ type Entry struct {
 	// Watched marks an allowed write to a path that other programs act on
 	// later (filesystem.watch_write), which every level reports.
 	Watched bool `json:"watched,omitempty"`
+	// Receiver is the kind of a host where anyone with an account can
+	// receive what is sent, for a connection of observe mode.
+	Receiver string `json:"receiver,omitempty"`
 
 	Proc string `json:"proc,omitempty"`
 	PID  int    `json:"pid,omitempty"`

@@ -113,8 +113,8 @@ func TestIntegrationObserve(t *testing.T) {
 			t.Errorf("the trace contains %s", canary)
 		}
 	}
-	if !slices.Contains(tr.EnvNames, "SECRET_TOKEN") {
-		t.Error("the trace should list the names of variables")
+	if !slices.Contains(tr.EnvNames, "USER") || slices.Contains(tr.EnvNames, "SECRET_TOKEN") {
+		t.Errorf("the trace should list the names of the variables passed, and SECRET_TOKEN is withheld: %v", tr.EnvNames)
 	}
 }
 
@@ -804,7 +804,7 @@ func TestIntegrationGoStores(t *testing.T) {
 	var compiled []string
 	for range 2 {
 		out, errOut, tr := w.run(asbx, "run", []string{"--policy", pf}, "/bin/sh", "-c", build)
-		if !strings.HasSuffix(strings.TrimSpace(withoutLogLine(errOut)), "with asbx observe.") || !strings.Contains(errOut, "nothing is left to decide") {
+		if !strings.HasSuffix(strings.TrimSpace(withoutLogLine(errOut)), "with asbx observe, on content you trust.") || !strings.Contains(errOut, "nothing is left to decide") {
 			t.Errorf("the preset leaves something undecided:\n%s", errOut)
 		}
 		if _, asked := find(tr, event.Platform, "mach-lookup com.apple.trustd.agent"); asked {

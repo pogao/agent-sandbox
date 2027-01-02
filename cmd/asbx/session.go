@@ -31,11 +31,11 @@ import (
 // session is what observe and run have in common: one command, one proxy, one
 // trace.
 type session struct {
-	workspace, out, tmp          string
-	agent, agentVersion, driver  string
-	allowWrite, labels, plumbing list
-	anonymous                    bool
-	withheld                     []string // variables the policy keeps from the command
+	workspace, out, tmp                string
+	agent, agentVersion, driver        string
+	allowWrite, labels, plumbing, pass list
+	anonymous                          bool
+	withheld                           []string // variables the policy keeps from the command
 
 	dirs   policy.Dirs
 	argv   []string
@@ -56,6 +56,7 @@ func (s *session) register(fs *flag.FlagSet) {
 	fs.StringVar(&s.agentVersion, "agent-version", "", "")
 	fs.StringVar(&s.driver, "driver", "", "")
 	fs.Var(&s.allowWrite, "allow-write", "")
+	fs.Var(&s.pass, "pass", "")
 	fs.Var(&s.labels, "label", "")
 	fs.Var(&s.plumbing, "plumbing-port", "")
 	fs.BoolVar(&s.anonymous, "anonymous", false, "")

@@ -433,6 +433,11 @@ const launchOps = "lsopen appleevent-send job-creation"
 // there. Without an answer it uses TMPDIR, as it does under a policy.
 var tempServices = []string{"com.apple.bsd.dirhelper", "com.apple.system.opendirectoryd.membership"}
 
+// observeDenied are services that observe mode refuses although it allows
+// the rest: the pasteboard, which holds what the owner copied last, and the
+// services that attach disk images and mount disks.
+var observeDenied = []string{"com.apple.pasteboard.1", "com.apple.DiskArbitration.diskarbitrationd", "com.apple.diskarbitrationd"}
+
 // CompileObserve builds the permissive, reporting, but guarded profile of
 // observe mode. The policy supplies only the floor and the pinned paths.
 func CompileObserve(p *policy.Policy, o ObserveOptions) (string, error) {
@@ -470,6 +475,13 @@ func CompileObserve(p *policy.Policy, o ObserveOptions) (string, error) {
 		b.deny("mach-lookup", "(global-name "+quote(name)+")")
 	}
 
+	b.section("no pasteboard, no trust services, no mounts")
+	for _, name := range append(slices.Clone(observeDenied), policy.TrustServices...) {
+		b.deny("mach-lookup", "(global-name "+quote(name)+")")
+	}
+	b.deny("mach-lookup", `(global-name-prefix "com.apple.diskimagesiod")`)
+	fmt.Fprintf(b, "(deny file-mount file-unmount file-mount-update%s)\n", b.message)
+
 	b.section("temporary files go to TMPDIR")
 	for _, name := range tempServices {
 		b.deny("mach-lookup", "(global-name "+quote(name)+")")
@@ -482,6 +494,11 @@ func CompileObserve(p *policy.Policy, o ObserveOptions) (string, error) {
 			return "", fmt.Errorf("hidden directory %q: %w", dir, err)
 		}
 		b.deny(readOps, pathFilters(pat))
+	}
+	for _, g := range p.Guarded { // what runs later is written nowhere but the directories above
+		if !g.WriteOnly {
+			b.deny(readOps, pathFilters(g.Path))
+		}
 	}
 	for _, dir := range o.AllowWrite { // the workspace may lie inside a hidden directory
 		b.allow(readOps, "(subpath "+quote(dir)+")")

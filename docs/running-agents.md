@@ -135,7 +135,9 @@ Under `asbx run`, the command gets only what the policy names:
 5. with a throwaway home, `HOME` and `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`,
    `XDG_CACHE_HOME` point into it, unless `env.set` says otherwise.
 
-`asbx observe` is different: it passes its whole environment, because it records.
+`asbx observe` is different: it passes its environment, because it records, except the variables
+whose names look like secrets or that point at a service outside the sandbox. It prints their names
+once, and `--pass NAME` passes one.
 
 **Provider credentials never pass**, in either mode, even when `env.pass` names them. `asbx` removes
 every variable that starts with `ANTHROPIC_`, `OPENAI_`, `AZURE_OPENAI_`, `GEMINI_`,
@@ -162,7 +164,7 @@ $ ANTHROPIC_BASE_URL=http://127.0.0.1:8765 ANTHROPIC_AUTH_TOKEN=dummy ANTHROPIC_
 ANTHROPIC_AUTH_TOKEN=dummy
 ANTHROPIC_BASE_URL=http://127.0.0.1:8765
 asbx: nothing here explains why the command failed. A program that checks a file before it opens it leaves no trace of the refusal.
-asbx: record the command once with asbx observe, and give that trace to asbx policy suggest --policy ../local-model.yaml
+asbx: record the command once with asbx observe, on content you trust, and give that trace to asbx policy suggest --policy ../local-model.yaml
 asbx: the command failed. 2 environment variables were kept from it; asbx trace summary /private/tmp/out/local-model/trace.jsonl names them
 asbx: 0 entries in the access log, 0 of them denied: /private/tmp/out/local-model/access.jsonl
 $ asbx trace summary ../out/local-model/trace.jsonl | head -3
@@ -302,8 +304,10 @@ them from the profile.
 
 There are presets for Claude Code and opencode only. The default already keeps the workspace settings
 of Codex, Gemini, and Cursor (`.codex/`, `.gemini/`, `.cursor/`) from being changed. For any other
-agent, record it once with `asbx observe` on a harmless task and draft a policy with
-`asbx policy generate`; see [Writing and maintaining policies](writing-policies.md).
+agent, start under the built-in default and let `asbx policy suggest` name what it was refused. Or
+record it once with `asbx observe` on a harmless task in a repository you wrote, since observe is not
+a boundary, and draft a policy with `asbx policy generate`; see [Writing and maintaining
+policies](writing-policies.md).
 
 ## A policy for an agent and a project
 

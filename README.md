@@ -95,7 +95,7 @@ code.
 $ asbx run --out runs/cat -- cat notes.txt
 asbx: no --policy, so the built-in default with no preset for the agent: a throwaway home, and writes only in the workspace. /private/tmp/asbx-demo/runs/cat/default-policy.yaml holds it
 hello from the workspace
-asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe.
+asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe, on content you trust.
 asbx: 0 entries in the access log, 0 of them denied: /private/tmp/asbx-demo/runs/cat/access.jsonl
 ```
 
@@ -217,10 +217,13 @@ one run and is never written back. Every key is in [docs/policy-reference.md](do
 
 ### Record, draft, run
 
-`asbx observe` runs a command with almost everything allowed and records what it did. It still
-denies the sensitive list, writes outside the workspace and the run's temporary directory, and
-personal folders such as `~/Documents`, but the rest of the disk is readable, so record a task you
-trust. `asbx policy generate` turns the recording into a draft built on the presets that fit.
+`asbx observe` runs a command with almost everything allowed and records what it did. It is not a
+boundary, and says so. It still denies the sensitive list, the guarded list's credentials and
+personal folders such as `~/Documents`, writes outside the workspace and the run's temporary
+directory, and variables that look like secrets, but the rest of the disk is readable and every
+public host reachable, so record a task you trust on code you wrote. For an agent that reads what
+others wrote, start with `asbx run` and the built-in default instead, and `asbx policy suggest`.
+`asbx policy generate` turns the recording into a draft built on the presets that fit.
 
 ```console
 $ git init -q
@@ -243,7 +246,7 @@ filesystem:
 ...
 $ asbx run --policy draft/policy.yaml --out runs/git -- git status --short
 ...
-asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe.
+asbx: nothing is left to decide. If the work did not get done, record the command once with asbx observe, on content you trust.
 ```
 
 Here `git` is Homebrew's; with Apple's `/usr/bin/git` the draft picks `toolchain/apple` instead.

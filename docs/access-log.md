@@ -21,7 +21,8 @@ It is JSON Lines:
 - each entry has a time, a source (`kernel` or `proxy`), a kind, a target, and a verdict, and where
   they apply what decided it (`by`, `rule`, `origin`), the program and its process id, the operation,
   and a count of merged repeats; proxy entries have a connection number, bytes, a status, and a
-  duration; an allowed change to a file of `filesystem.watch_write` has `"watched": true`;
+  duration; an allowed change to a file of `filesystem.watch_write` has `"watched": true`; in
+  observe mode, a connection to a host of lint's `receiver` check has `receiver`, the kind of host;
 - the last line is a footer: the end time, the exit code, counts, the heartbeats sent and lost, how
   late the kernel's reports came, and why the log may be incomplete.
 
@@ -68,8 +69,10 @@ The `by` values are: `rule` (a rule of the policy or a preset, or one of `asbx`'
 `sensitive list`, `guarded list`, `not needed`, `no rule`, `not controlled`, and `baseline` (a
 system operation the fixed baseline decides). Two more name refusals that are not the policy's:
 `--anonymous`, and `local address` for a name the proxy refused because it leads to this machine or
-the local network. In observe mode only what every mode denies is named; the rest of its refusals say
-`observe`.
+the local network. In observe mode only what every mode denies, and the guarded list, are named; the
+rest of its refusals say `observe`. In observe mode a connection to a host where anyone with an
+account can receive data, such as a paste site or a code host, carries `receiver` with the kind of
+host, and `asbx log` marks it `RECEIVER`.
 
 `asbx log` writes the homes short, as a policy writes them, so that what it prints can be pasted
 into an issue without the account's name: `~` for the home of the run, and, when the run had a

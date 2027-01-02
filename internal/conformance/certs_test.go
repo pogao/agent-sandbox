@@ -103,6 +103,15 @@ network: {allow: ["localhost:` + port + `"]}
 	if !seen || e.Verdict != event.Deny {
 		t.Errorf("%s: seen %v, verdict %v; want refused by the baseline", service, seen, e.Verdict)
 	}
+	// Observe mode refuses the service too, though it allows most others.
+	seen = false
+	for attempt := 0; attempt < 3 && !seen; attempt++ {
+		_, _, tr := w.run(asbx, "observe", []string{"--plumbing-port", port}, curl...) // observe reaches only loopback ports it opened, or these
+		e, seen = find(tr, event.Platform, service)
+	}
+	if !seen || e.Verdict != event.Deny {
+		t.Errorf("observe: %s: seen %v, verdict %v; want refused", service, seen, e.Verdict)
+	}
 	select {
 	case path := <-fetched:
 		t.Errorf("an address named in the certificate was fetched: %s", path)

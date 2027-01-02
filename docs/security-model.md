@@ -111,6 +111,7 @@ through; **Limit** is a thing the mechanism cannot see; **Accepted** is a limit 
 | Apple's `python3` and `ruby` cannot check the certificate of a host whose root is missing from the out-of-date `/etc/ssl/cert.pem`, and no program can check one from an authority that only your keychains trust. The system's check fetches addresses named in the certificate, around the proxy, so it stays denied; the report says so | Not a hole | [Troubleshooting](troubleshooting.md#a-program-cannot-check-a-tls-certificate) |
 | A refused `access(2)` leaves no trace, so a program that checks a file before opening it just fails | Not a hole | [Known gaps](policy-reference.md#known-gaps) |
 | In observe mode a git worktree cannot commit | Not a hole | [Known gaps](policy-reference.md#known-gaps) |
+| Observe mode is not a boundary: the command reaches every public host and reads what the account can, apart from the sensitive list, the guarded list, and personal folders. It says so when it starts, withholds variables that look like secrets, and refuses the pasteboard, the trust services, and mounts | Accepted | Record only harmless tasks on content you trust; for an agent on content others wrote, start with `asbx run` and the built-in default |
 | `uv cache clean` and `uv cache prune` fail in the sandbox, as does uv with a cache outside `${state}` and `${tmp}` | Not a hole | [Known gaps](policy-reference.md#known-gaps) |
 
 ### The package proxy

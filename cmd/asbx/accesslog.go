@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"github.com/pogao/agent-sandbox/internal/backend"
 	"github.com/pogao/agent-sandbox/internal/backend/seatbelt"
 	"github.com/pogao/agent-sandbox/internal/event"
+	"github.com/pogao/agent-sandbox/internal/lint"
 	"github.com/pogao/agent-sandbox/internal/netproxy"
 	"github.com/pogao/agent-sandbox/internal/policy"
 )
@@ -127,6 +129,10 @@ func (l *accessLog) proxy(entry accesslog.Entry) {
 		d := l.decide(e)
 		l.mu.Unlock()
 		d.fill(&entry)
+		if l.observe && entry.Kind == string(event.NetConnect) {
+			host, _, _ := net.SplitHostPort(entry.Target)
+			entry.Receiver = lint.ReceiverKind(host)
+		}
 	}
 	l.w.Add(entry)
 }
@@ -204,16 +210,33 @@ func (l *accessLog) judge(e event.Event) decision {
 		switch {
 		case !denied:
 			return decision{}
-		case d.Reason != policy.ByFloor && d.Reason != policy.ByDeny:
-			return decision{by: "observe"}
+		case d.Reason == policy.ByFloor || d.Reason == policy.ByDeny:
+			return out
 		}
-		return out
+		if g, ok := guardedRead(l.p, e); ok {
+			return decision{by: by[policy.ByGuard], rule: "guarded " + g.Text, origin: g.Origin.String()}
+		}
+		return decision{by: "observe"}
 	}
 	switch e.Kind {
 	case event.FSRead, event.FSWrite, event.FSMeta, event.NetConnect, event.NetListen, event.ProcExec:
 		out.differs = d.Allow == denied
 	}
 	return out
+}
+
+// guardedRead returns the place of the guarded list that a read lies in, for
+// observe mode, which refuses those reads.
+func guardedRead(p *policy.Policy, e event.Event) (policy.Rule, bool) {
+	if e.Kind != event.FSRead {
+		return policy.Rule{}, false
+	}
+	for _, g := range p.Guarded {
+		if !g.WriteOnly && g.Path.Match(e.Target) {
+			return g.Rule, true
+		}
+	}
+	return policy.Rule{}, false
 }
 
 // close writes the footer and returns the line that ends the run's output.
