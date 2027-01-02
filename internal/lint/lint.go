@@ -192,22 +192,23 @@ var providerDomains = []struct {
 func (l linter) credentials(doc *policy.Document) []Finding {
 	var out []Finding
 	for _, e := range doc.EnvCredentials {
-		where := "no host beside the provider's own"
-		if others := l.receivers(e.Value); len(others) > 0 {
-			where = "these hosts beside the provider's own: " + strings.Join(others, ", ")
-		}
 		out = append(out, Finding{Warning, CredentialInRun, "env.credentials " + e.Value, e.Origin, fmt.Sprintf(
-			"A run given --allow-paid-models holds %s, a model provider's credential, which the agent can read and send out, through the provider's own host where asbx cannot see, or to %s.", e.Value, where)})
+			"A run given --allow-paid-models holds %s, a model provider's credential, which the agent can read and send out through the provider's own host, where asbx cannot see. %s", e.Value, l.otherReceivers(e.Value))})
 	}
 	if named := policy.CodexNamed(l.p); len(named) > 0 {
-		where := "no host beside the provider's own"
-		if others := l.receivers("OPENAI_"); len(others) > 0 {
-			where = "these hosts beside the provider's own: " + strings.Join(others, ", ")
-		}
 		out = append(out, finding(Warning, CredentialInRun, named[0], fmt.Sprintf(
-			"A run given --allow-paid-models reads the sign-in of Codex that asbx keeps, which the agent can send out, through the provider's own host where asbx cannot see, or to %s; it can also replace it with another account's.", where)))
+			"A run given --allow-paid-models reads the sign-in of Codex that asbx keeps, which the agent can send out through the provider's own host, where asbx cannot see, and can replace it with another account's. %s", l.otherReceivers("OPENAI_"))))
 	}
 	return out
+}
+
+// otherReceivers says which hosts beside the provider's own could receive a
+// credential.
+func (l linter) otherReceivers(variable string) string {
+	if others := l.receivers(variable); len(others) > 0 {
+		return "These hosts of the policy, beside the provider's own, could receive it too: " + strings.Join(others, ", ") + "."
+	}
+	return "The policy allows no other host that could receive it."
 }
 
 // receivers lists the network.allow rules that reach somebody other than the

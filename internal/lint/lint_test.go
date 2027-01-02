@@ -246,7 +246,7 @@ func TestCredentialInRunNamesOtherHosts(t *testing.T) {
 	got := message(`env: {credentials: [CLAUDE_CODE_OAUTH_TOKEN]}
 network: {allow: [api.anthropic.com, "*.claude.ai", github.com, "*.example.com", api.openai.com, "localhost:*", "localhost:8080", "unix:${tmp}/s.sock"]}
 `)
-	if !strings.Contains(got, "these hosts beside the provider's own: github.com, *.example.com, api.openai.com, localhost:8080.") {
+	if !strings.Contains(got, "These hosts of the policy, beside the provider's own, could receive it too: github.com, *.example.com, api.openai.com, localhost:8080.") {
 		t.Errorf("message does not list the other hosts: %s", got)
 	}
 	for _, own := range []string{"api.anthropic.com", "claude.ai", "localhost:*", "s.sock"} {
@@ -254,7 +254,7 @@ network: {allow: [api.anthropic.com, "*.claude.ai", github.com, "*.example.com",
 			t.Errorf("message names %s, which is the provider's own or the run's: %s", own, got)
 		}
 	}
-	if got := message("env: {credentials: [OPENAI_API_KEY]}\nnetwork: {allow: [api.openai.com, chatgpt.com]}\n"); !strings.Contains(got, "or to no host beside the provider's own.") {
+	if got := message("env: {credentials: [OPENAI_API_KEY]}\nnetwork: {allow: [api.openai.com, chatgpt.com]}\n"); !strings.HasSuffix(got, "The policy allows no other host that could receive it.") {
 		t.Errorf("a policy with only the provider's hosts: %s", got)
 	}
 }
@@ -268,7 +268,7 @@ func TestCredentialInRunCodexLogin(t *testing.T) {
 		}
 	}
 	if len(got) != 1 || !strings.HasSuffix(got[0].Rule, "asbx/codex/auth.json") || got[0].Origin.File != "preset:login/codex" ||
-		!strings.Contains(got[0].Message, "sign-in of Codex") || !strings.Contains(got[0].Message, "beside the provider's own: github.com;") {
+		!strings.Contains(got[0].Message, "sign-in of Codex") || !strings.Contains(got[0].Message, "beside the provider's own, could receive it too: github.com.") {
 		t.Errorf("findings %+v", got)
 	}
 	for _, f := range lintText(t, read("~/Library/Application Support/other/**")) {
