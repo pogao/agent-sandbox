@@ -11,6 +11,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/pogao/agent-sandbox/internal/event"
 )
@@ -140,12 +143,37 @@ func Create(path string, h Header) (*Writer, error) {
 // Path is where the log is.
 func (w *Writer) Path() string { return w.path }
 
+// encode gives one line of JSON that holds no character a terminal acts on,
+// so that the file itself can be shown with cat or tail: JSON escapes the
+// control characters below space, and encode also escapes every other
+// character that is not printable, such as DEL, the C1 controls, and the
+// characters that reorder or hide text.
 func encode(v any) ([]byte, error) {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
-	err := enc.Encode(v)
-	return b.Bytes(), err
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	line := b.Bytes()
+	for i := 0; i < len(line); {
+		r, n := utf8.DecodeRune(line[i:])
+		if r == '\n' || unicode.IsPrint(r) {
+			i += n
+			continue
+		}
+		// Such a character stands only inside a JSON string, where \u means
+		// the same.
+		var esc string
+		if r1, r2 := utf16.EncodeRune(r); r1 != unicode.ReplacementChar {
+			esc = fmt.Sprintf(`\u%04x\u%04x`, r1, r2)
+		} else {
+			esc = fmt.Sprintf(`\u%04x`, r)
+		}
+		line = append(line[:i:i], append([]byte(esc), line[i+n:]...)...)
+		i += len(esc)
+	}
+	return line, nil
 }
 
 // Add queues an entry. It never waits for the disk.

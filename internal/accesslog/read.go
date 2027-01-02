@@ -1,0 +1,223 @@
+package accesslog
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/pogao/agent-sandbox/internal/event"
+)
+
+// Item is one line of a log, read back.
+type Item struct {
+	N      int // the line number
+	Header *Header
+	Entry  *Entry
+	Footer *Footer
+	// Bad is a line that is none of these, or the cut-off end of the file.
+	Bad []byte
+	Cut bool
+}
+
+// Reader reads a log line by line. It reads on after the end of the file
+// when more is written, so that it can follow a run.
+type Reader struct {
+	r       *bufio.Reader
+	n       int
+	partial []byte
+	header  bool
+}
+
+func NewReader(r io.Reader) *Reader { return &Reader{r: bufio.NewReaderSize(r, 64<<10)} }
+
+// ErrNewer is returned for a log of a later schema.
+var ErrNewer = errors.New("the log was written by a newer asbx")
+
+// Next returns the next whole line. At the end of what is written so far it
+// returns io.EOF and keeps what it has of a line begun; a later call goes on
+// from there. Call Rest at the real end to get a line that was cut off.
+func (r *Reader) Next() (Item, error) {
+	line, err := r.r.ReadBytes('\n')
+	r.partial = append(r.partial, line...)
+	if err != nil {
+		return Item{}, err
+	}
+	line, r.partial = r.partial, nil
+	r.n++
+	it := Item{N: r.n}
+	line = bytes.TrimSuffix(line, []byte("\n"))
+	var kind struct {
+		Type   string `json:"type"`
+		Schema int    `json:"schema"`
+	}
+	if json.Unmarshal(line, &kind) != nil {
+		it.Bad = line
+		return it, nil
+	}
+	switch {
+	case kind.Type == "header" && r.n == 1:
+		if kind.Schema > Schema {
+			return it, fmt.Errorf("%w (schema %d); this one reads schema %d", ErrNewer, kind.Schema, Schema)
+		}
+		it.Header = new(Header)
+		json.Unmarshal(line, it.Header)
+		r.header = true
+	case kind.Type == "footer":
+		it.Footer = new(Footer)
+		json.Unmarshal(line, it.Footer)
+	case kind.Type == "" && r.header:
+		it.Entry = new(Entry)
+		if json.Unmarshal(line, it.Entry) != nil {
+			it.Entry, it.Bad = nil, line
+		}
+	default:
+		it.Bad = line
+	}
+	return it, nil
+}
+
+// Rest returns the cut-off last line, if there is one.
+func (r *Reader) Rest() (Item, bool) {
+	if len(r.partial) == 0 {
+		return Item{}, false
+	}
+	r.n++
+	it := Item{N: r.n, Bad: r.partial, Cut: true}
+	r.partial = nil
+	return it, true
+}
+
+// Show gives a string that came from the run in a form that does nothing to a
+// terminal and cannot pass for more than one field: as it is when it is plain
+// printable text without spaces, quotes, or backslashes, and otherwise quoted
+// with Go's escapes, which show every control character, invalid byte, and
+// invisible format character as an escape.
+func Show(s string) string {
+	plain := s != ""
+	for _, r := range s {
+		if r == utf8.RuneError || !unicode.IsPrint(r) || r == ' ' || r == '"' || r == '\'' || r == '\\' {
+			plain = false
+			break
+		}
+	}
+	if plain {
+		return s
+	}
+	return strconv.Quote(s)
+}
+
+// prose shows asbx's own text, which may hold names from the run: every
+// character that is not printable is escaped, spaces stay.
+func prose(s string) string {
+	q := strconv.Quote(s)
+	return strings.ReplaceAll(q[1:len(q)-1], `\"`, `"`)
+}
+
+// Text is one entry on one line.
+func (e Entry) Text() string {
+	var b strings.Builder
+	b.WriteString(e.T.Local().Format("15:04:05.000"))
+	verdict := "-"
+	switch e.Verdict {
+	case event.Deny:
+		verdict = "DENY"
+	case event.Allow:
+		verdict = "allow"
+	case "":
+	default:
+		verdict = Show(string(e.Verdict))
+	}
+	fmt.Fprintf(&b, "  %-5s  %-11s  %s", verdict, Show(e.Kind), Show(e.Target))
+	if e.Proc != "" || e.PID != 0 {
+		fmt.Fprintf(&b, "  %s[%d]", Show(e.Proc), e.PID)
+	}
+	if e.Op != "" {
+		fmt.Fprintf(&b, "  (%s)", Show(e.Op))
+	}
+	if e.Count > 1 {
+		fmt.Fprintf(&b, "  %d times", e.Count)
+	}
+	if e.Conn != 0 {
+		fmt.Fprintf(&b, "  conn %d", e.Conn)
+	}
+	if e.Method != "" || e.URL != "" {
+		fmt.Fprintf(&b, "  %s %s", Show(e.Method), Show(e.URL))
+	}
+	if e.QueryBytes > 0 {
+		fmt.Fprintf(&b, "  query of %d bytes", e.QueryBytes)
+	}
+	if e.Status != 0 {
+		fmt.Fprintf(&b, "  status %d", e.Status)
+	}
+	if e.Sent != 0 || e.Received != 0 || e.Kind == KindClose {
+		fmt.Fprintf(&b, "  sent %d, received %d", e.Sent, e.Received)
+	}
+	if e.MS != 0 {
+		fmt.Fprintf(&b, "  %d ms", e.MS)
+	}
+	if e.By != "" {
+		fmt.Fprintf(&b, "  by %s", prose(e.By))
+		if e.Rule != "" {
+			fmt.Fprintf(&b, ": %s", Show(e.Rule))
+		}
+		if e.Origin != "" {
+			fmt.Fprintf(&b, " at %s", Show(e.Origin))
+		}
+	}
+	if e.Differs {
+		b.WriteString("  DIFFERS FROM THE POLICY")
+	}
+	return b.String()
+}
+
+// Text tells what run the log is of.
+func (h Header) Text() string {
+	return fmt.Sprintf("asbx: log of an %s run at level %s, started %s\nasbx: workspace %s, home %s (the account's: %s), temp %s, policy %s",
+		Show(h.Mode), Show(h.Level), h.Start.Local().Format(time.DateTime+" -0700"),
+		Show(h.Workspace), Show(h.Home), Show(h.RealHome), Show(h.Tmp), Show(h.PolicyHash))
+}
+
+// Text tells how the run ended and what the log may lack.
+func (f Footer) Text() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "asbx: ended %s with exit code %d; %d entries, %d of them denied", f.End.Local().Format(time.DateTime+" -0700"), f.ExitCode, f.Lines, f.Denied)
+	if f.Differs > 0 {
+		fmt.Fprintf(&b, "; %d where the sandbox did not do what the policy says", f.Differs)
+	}
+	if f.Heartbeats > 0 || f.HeartbeatsLost > 0 {
+		fmt.Fprintf(&b, "\nasbx: heartbeats: %d sent, %d lost", f.Heartbeats, f.HeartbeatsLost)
+	}
+	if d := f.KernelDelay; d != nil {
+		fmt.Fprintf(&b, "; the kernel's reports came after %.1f ms (median), %.1f ms at most", d.Median, d.Max)
+	}
+	if f.HeartbeatsLost > 0 {
+		b.WriteString("\nasbx: the kernel dropped reports during the run, so the log and the trace may lack entries")
+	}
+	if f.Dropped > 0 {
+		fmt.Fprintf(&b, "\nasbx: %d entries were not written, because the log reached its limit", f.Dropped)
+	}
+	if f.Incomplete != "" {
+		fmt.Fprintf(&b, "\nasbx: incomplete: %s", prose(f.Incomplete))
+	}
+	return b.String()
+}
+
+// BadText tells of a line that is not part of a log, without printing it.
+func (it Item) BadText() string {
+	s := string(it.Bad)
+	if len(s) > 200 {
+		s = s[:200] + "..."
+	}
+	if it.Cut {
+		return fmt.Sprintf("asbx: line %d is cut off, as when asbx was stopped while it wrote: %s", it.N, Show(s))
+	}
+	return fmt.Sprintf("asbx: line %d is not part of an access log: %s", it.N, Show(s))
+}

@@ -1,0 +1,233 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/pogao/agent-sandbox/internal/accesslog"
+	"github.com/pogao/agent-sandbox/internal/event"
+)
+
+// crafted are names a run can give files, programs, and hosts.
+var crafted = []string{
+	"/w/a\nb",
+	"/w/\x1b[2J\x1b]0;title\x07",
+	"/w/\"quoted\" 'single' \\back",
+	`/w/{"t":"2027-01-01T00:00:00Z","src":"kernel","kind":"fs.read","target":"/forged","verdict":"allow"}`,
+	"/w/x\nSandbox: git(1) allow file-read-data /forged\nasbx-TAG",
+	"/w/\u202egnp.exe",
+	"/w/zero\u200bwidth\u2028line",
+	"/w/bad\xff\xfeutf8",
+	"/w/del\x7f",
+	"/w/\r\rcarriage",
+}
+
+// writeLog writes a log with the given entries and returns its path.
+func writeLog(t *testing.T, footer bool, entries ...accesslog.Entry) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), accesslog.FileName)
+	w, err := accesslog.Create(path, accesslog.Header{Mode: "enforce", Level: accesslog.All, Workspace: "/w\x1b[31m", Start: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		w.Add(e)
+	}
+	if footer {
+		w.Close(accesslog.Footer{End: time.Now(), Incomplete: "lost in /w/\x1b[2J\nfake line"})
+	} else {
+		w.Flush()
+	}
+	return path
+}
+
+func readLogOutput(t *testing.T, path string, filter logFilter, follow, hosts bool) string {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var buf bytes.Buffer
+	out := bufio.NewWriter(&buf)
+	if err := printLog(out, f, filter, follow, hosts); err != nil {
+		t.Fatal(err)
+	}
+	out.Flush()
+	return buf.String()
+}
+
+// noControl fails on any byte of the output that a terminal acts on, other
+// than the newline at the end of each line.
+func noControl(t *testing.T, out string) {
+	t.Helper()
+	for i := 0; i < len(out); {
+		r, n := utf8.DecodeRuneInString(out[i:])
+		switch {
+		case r == utf8.RuneError && n == 1:
+			t.Errorf("invalid UTF-8 at byte %d: %q", i, out[max(0, i-20):min(len(out), i+20)])
+		case r != '\n' && !unicode.IsPrint(r):
+			t.Errorf("raw %U at byte %d: %q", r, i, out[max(0, i-20):min(len(out), i+20)])
+		}
+		i += n
+	}
+}
+
+// Every crafted name gives one line, in which it shows as an escaped, quoted
+// string, and nothing of it reaches the terminal raw.
+func TestLogPrintsCraftedNamesHarmlessly(t *testing.T) {
+	var entries []accesslog.Entry
+	for _, name := range crafted {
+		entries = append(entries,
+			accesslog.Entry{Src: accesslog.Kernel, Kind: "fs.read", Target: name, Verdict: event.Deny, Proc: name, PID: 7, Op: "file-read-data", By: "no rule"},
+			accesslog.Entry{Src: accesslog.Proxy, Kind: accesslog.KindHTTP, Target: name + ":80", Verdict: event.Deny, Method: name, URL: "http://" + name, Conn: 1})
+	}
+	path := writeLog(t, true, entries...)
+	out := readLogOutput(t, path, logFilter{}, false, false)
+	noControl(t, out)
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	// header (2 lines), entries, footer (2 lines: counts and incomplete)
+	if len(lines) != 2+len(entries)+2 {
+		t.Fatalf("%d lines for %d entries:\n%s", len(lines), len(entries), out)
+	}
+	for i, name := range crafted {
+		// The log holds valid JSON: an invalid byte becomes U+FFFD.
+		var held string
+		data, _ := json.Marshal(name)
+		json.Unmarshal(data, &held)
+		for _, line := range lines[2+2*i : 4+2*i] {
+			if !strings.Contains(line, accesslog.Show(held)) {
+				t.Errorf("line %q does not show %q as %s", line, name, accesslog.Show(held))
+			}
+		}
+	}
+	for _, forged := range []string{"\nSandbox:", "\n19:", "\nasbx-TAG"} {
+		if strings.Contains(out, forged) {
+			t.Errorf("a name started a line of its own: %q", forged)
+		}
+	}
+	// --hosts prints names of hosts the same way.
+	out = readLogOutput(t, path, logFilter{}, false, true)
+	noControl(t, out)
+	if n := strings.Count(out, "\n"); n != 2+len(crafted)+2 {
+		t.Errorf("--hosts: %d lines for %d hosts:\n%s", n, len(crafted), out)
+	}
+}
+
+// A log cut off by a killed asbx is read up to where it ends, and the reader
+// says that it ends early.
+func TestLogWithoutFooter(t *testing.T) {
+	path := writeLog(t, false, accesslog.Entry{Src: accesslog.Kernel, Kind: "fs.read", Target: "/a", Verdict: event.Deny})
+	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString(`{"t":"2027-01-01T00:00:00Z","src":"kernel","kind":"fs.re` + "\x1b[2J")
+	f.Close()
+	out := readLogOutput(t, path, logFilter{}, false, false)
+	noControl(t, out)
+	for _, want := range []string{"DENY   fs.read      /a", "line 3 is cut off", "the log has no footer"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in\n%s", want, out)
+		}
+	}
+	// A line that is not the log's is named, not printed.
+	os.WriteFile(path, []byte("not json \x1b[2J\n"), 0o600)
+	if out := readLogOutput(t, path, logFilter{}, false, false); !strings.Contains(out, "line 1 is not part of an access log") {
+		t.Errorf("a stray line: %s", out)
+	} else {
+		noControl(t, out)
+	}
+	// A newer log is not guessed at.
+	os.WriteFile(path, []byte(`{"type":"header","schema":99}`+"\n"), 0o600)
+	fh, _ := os.Open(path)
+	defer fh.Close()
+	var buf bytes.Buffer
+	if err := printLog(bufio.NewWriter(&buf), fh, logFilter{}, false, false); err == nil || !strings.Contains(err.Error(), "newer asbx") {
+		t.Errorf("schema 99: %v", err)
+	}
+}
+
+func TestLogFilters(t *testing.T) {
+	path := writeLog(t, true,
+		accesslog.Entry{Src: accesslog.Kernel, Kind: "fs.read", Target: "/r", Verdict: event.Deny, Proc: "git"},
+		accesslog.Entry{Src: accesslog.Kernel, Kind: "fs.write", Target: "/w", Verdict: event.Allow, Proc: "go"},
+		accesslog.Entry{Src: accesslog.Kernel, Kind: "proc.exec", Target: "/bin/ls", Verdict: event.Allow, Proc: "go"},
+		accesslog.Entry{Src: accesslog.Proxy, Kind: "net.connect", Target: "example.com:443", Verdict: event.Allow, Conn: 1},
+		accesslog.Entry{Src: accesslog.Proxy, Kind: accesslog.KindClose, Target: "example.com:443", Conn: 1, Sent: 10, Received: 20},
+		accesslog.Entry{Src: accesslog.Proxy, Kind: accesslog.KindHTTP, Target: "example.com:80", Verdict: event.Deny, Conn: 2},
+		accesslog.Entry{Src: accesslog.Proxy, Kind: accesslog.KindHTTP, Target: "example.com:80", Verdict: event.Allow, Conn: 3, Sent: 1, Received: 2},
+	)
+	count := func(f logFilter) int {
+		return strings.Count(readLogOutput(t, path, f, false, false), "\n") - 4
+	}
+	for _, c := range []struct {
+		f    logFilter
+		want int
+	}{
+		{logFilter{}, 7},
+		{logFilter{verdict: "deny"}, 2},
+		{logFilter{verdict: "allow"}, 4},
+		{logFilter{kinds: []string{"fs"}}, 2},
+		{logFilter{kinds: []string{"fs.write", "proc.exec"}}, 2},
+		{logFilter{kinds: []string{"net"}}, 4},
+		{logFilter{proc: "go"}, 2},
+		{logFilter{proc: "go", kinds: []string{"fs"}}, 1},
+	} {
+		if got := count(c.f); got != c.want {
+			t.Errorf("%+v: %d entries, want %d", c.f, got, c.want)
+		}
+	}
+	out := readLogOutput(t, path, logFilter{}, false, true)
+	for _, want := range []string{"example.com:443  allowed 1, denied 0, sent 10 bytes, received 20 bytes", "example.com:80  allowed 1, denied 1, sent 1 bytes, received 2 bytes"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("--hosts lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+// --follow prints entries as they come and stops at the footer.
+func TestLogFollow(t *testing.T) {
+	old := followEvery
+	followEvery = 5 * time.Millisecond
+	t.Cleanup(func() { followEvery = old })
+	path := filepath.Join(t.TempDir(), accesslog.FileName)
+	w, err := accesslog.Create(path, accesslog.Header{Mode: "enforce"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan string)
+	go func() {
+		f, _ := os.Open(path)
+		defer f.Close()
+		var buf bytes.Buffer
+		out := bufio.NewWriter(&buf)
+		printLog(out, f, logFilter{}, true, false)
+		out.Flush()
+		done <- buf.String()
+	}()
+	for i := range 3 {
+		w.Add(accesslog.Entry{Src: accesslog.Kernel, Kind: "fs.read", Target: "/f" + string(rune('a'+i)), Verdict: event.Deny})
+		w.Flush()
+		time.Sleep(20 * time.Millisecond)
+	}
+	select {
+	case out := <-done:
+		t.Fatalf("stopped before the footer: %s", out)
+	case <-time.After(50 * time.Millisecond):
+	}
+	w.Close(accesslog.Footer{})
+	select {
+	case out := <-done:
+		if !strings.Contains(out, "/fc") || !strings.Contains(out, "ended") || strings.Contains(out, "no footer") {
+			t.Errorf("followed: %s", out)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("--follow did not stop at the footer")
+	}
+}

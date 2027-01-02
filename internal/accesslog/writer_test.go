@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/pogao/agent-sandbox/internal/event"
 )
@@ -216,3 +218,40 @@ func TestWriterIsBoundedAndNeverWaits(t *testing.T) {
 type discard struct{}
 
 func (discard) Write(b []byte) (int, error) { return len(b), nil }
+
+// A name can hold anything a path can: it comes back the same from the file,
+// on one line of its own, and the file holds no character that a terminal
+// acts on, so that cat and tail show it harmlessly too.
+func TestEncodeCraftedNames(t *testing.T) {
+	names := []string{
+		"a\nb", "\x1b[2J\x1b]0;t\x07", "\"q\" 'q' \\", `{"t":"x","verdict":"allow"}`,
+		"x\nSandbox: git(1) allow file-read-data /forged\nasbx-TAG", "\u202egnp.exe", "z\u200bw\u2028l\u2029p",
+		"del\x7f", "c1\u009b31m", "nbsp\u00a0", "private\ue000", "astral\U000E0041", "emoji\U0001F600", "é",
+	}
+	path := filepath.Join(t.TempDir(), FileName)
+	w, err := Create(path, Header{Workspace: names[1]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range names {
+		w.Add(Entry{Kind: "fs.read", Target: n, Proc: n})
+	}
+	w.Close(Footer{Incomplete: names[4]})
+	data, _ := os.ReadFile(path)
+	for i := 0; i < len(data); {
+		r, n := utf8.DecodeRune(data[i:])
+		if r != '\n' && !unicode.IsPrint(r) {
+			t.Errorf("raw %U at byte %d", r, i)
+		}
+		i += n
+	}
+	got := lines(t, path)
+	if len(got) != len(names)+2 {
+		t.Fatalf("%d lines for %d names", len(got), len(names))
+	}
+	for i, n := range names {
+		if got[i+1]["target"] != n || got[i+1]["proc"] != n {
+			t.Errorf("%q came back as %q", n, got[i+1]["target"])
+		}
+	}
+}
