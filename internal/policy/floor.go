@@ -184,6 +184,14 @@ var PackageStores = []string{
 // that some command-line tools can read without a prompt.
 var KeychainServices = []string{"com.apple.SecurityServer", "com.apple.securityd.xpc"}
 
+// TrustServices check certificates for a program, outside the sandbox. The
+// baseline does not grant them: trustd fetches the addresses named in a
+// certificate that it is given, around the proxy, and
+// com.apple.TrustEvaluationAgent, which Apple's curl, git, python3, and ruby
+// ask when their own check fails, passes the certificate on to trustd (measured
+// on macOS 27.2, docs/FINDINGS.md Part 1).
+var TrustServices = []string{"com.apple.TrustEvaluationAgent", "com.apple.trustd.agent", "com.apple.trustd"}
+
 // Personal directories hold the owner's own files. A recording does not read
 // them, unless the workspace lies there.
 var Personal = []string{

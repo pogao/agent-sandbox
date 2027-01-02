@@ -276,6 +276,11 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 		s.busy = slices.DeleteFunc(busy, func(p int) bool { return slices.Contains(ports, p) })
 	}
 	alog.ports(ports, s.busy, opensPorts)
+	if file, err := writeRoots(s.dirs.Tmp); err != nil {
+		fmt.Fprintf(os.Stderr, "asbx: no file of the system's trusted roots for the run (%v), so curl, git, and Go may fail to check TLS certificates\n", err)
+	} else if mode == backend.Observe || policy.Decide(p, event.Event{Kind: event.FSRead, Target: file}).Allow {
+		pointAtRoots(env, file)
+	}
 	list, names := envList(runtimeEnv(env, s.dirs, proxy.Port(), p.Packages.RunProxyVars()...))
 	select {
 	case sig := <-signals:

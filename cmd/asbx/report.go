@@ -126,6 +126,11 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 	if n := len(found[platform]); n > 0 {
 		say("%d system operations outside the policy language were denied too; most programs do without them", n)
 	}
+	procs, services := trustRefusals(t)
+	if len(services) > 0 {
+		say("%s", event.OneLine(fmt.Sprintf("%s could not check a TLS certificate: the sandbox refused %s, the system's check, because it fetches the addresses named in a certificate, around the proxy. \"A program cannot check a TLS certificate\" in docs/troubleshooting.md says what to do",
+			strings.Join(procs, " and "), strings.Join(services, " and "))))
+	}
 
 	suggest := "asbx policy suggest --policy " + file
 	for _, o := range overlays {
@@ -145,6 +150,7 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 	case open:
 		say("to see what rules would allow the undecided ones:\n  %s %s", suggest, trace)
 	case hint != "":
+	case len(services) > 0: // the line above names the cause and the page
 	case good:
 		// An agent ends well even when a tool it ran did not.
 		but := ""
@@ -162,4 +168,27 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 		say("record the command once with asbx observe, and give that trace to asbx policy suggest --policy %s", file)
 	}
 	return b.String()
+}
+
+// trustRefusals names the programs that were refused a service that checks
+// certificates, and the services, whatever refused them: the baseline, or a
+// not_needed entry such as toolchain/go's. Nothing else in the report would
+// explain the failure that follows.
+func trustRefusals(t *event.Trace) (procs, services []string) {
+	for _, e := range t.Events() {
+		name, ok := strings.CutPrefix(e.Target, "mach-lookup ")
+		if e.Verdict != event.Deny || e.Kind != event.Platform || !ok || !slices.Contains(policy.TrustServices, name) {
+			continue
+		}
+		services = append(services, name)
+		if e.Proc != "" {
+			procs = append(procs, e.Proc)
+		}
+	}
+	slices.Sort(procs)
+	slices.Sort(services)
+	if procs = slices.Compact(procs); len(procs) == 0 {
+		procs = []string{"a program"}
+	}
+	return procs, slices.Compact(services)
 }

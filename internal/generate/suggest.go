@@ -79,7 +79,7 @@ func Suggest(doc *policy.Document, in []Input, o Options) (*Advice, error) {
 			}
 			continue
 		}
-		if t != platformOp {
+		if t != platformOp && t != trustService {
 			adv.denials++
 		}
 		switch {

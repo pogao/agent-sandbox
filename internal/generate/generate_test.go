@@ -309,7 +309,7 @@ func TestGenerateSaysWhatIsWide(t *testing.T) {
 func TestGenerateEnvironment(t *testing.T) {
 	trace := observed(`read ${workspace}/x`)
 	trace.EnvNames = []string{"PATH", "LC_ALL", "EDITOR", "GOFLAGS", "HTTPS_PROXY", "TMPDIR", "AGENT_CONFIG_DIR", "AGENT_API_KEY",
-		"GITHUB_TOKEN", "SSH_AUTH_SOCK", "DATABASE_URL", "GIT_AUTHOR_NAME", "WEIRD"}
+		"GITHUB_TOKEN", "SSH_AUTH_SOCK", "DATABASE_URL", "GIT_AUTHOR_NAME", "WEIRD", "SSL_CERT_FILE", "GIT_SSL_CAINFO"}
 	d := draft(t, setting("default"), trace)
 	if want := []string{"AGENT_CONFIG_DIR", "EDITOR", "GOFLAGS"}; !slices.Equal(d.EnvPass, want) {
 		t.Errorf("passed %q, want %q", d.EnvPass, want)

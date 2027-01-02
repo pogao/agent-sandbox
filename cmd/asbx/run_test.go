@@ -64,6 +64,61 @@ func TestDenialReport(t *testing.T) {
 	}
 }
 
+// A refused certificate check counts only as a system operation, and a program
+// fails after it, or an agent ends well after its tool did not. The report
+// names it and the page, and gives no all-clear.
+func TestDenialReportNamesTheCertificateCheck(t *testing.T) {
+	dirs := policy.Dirs{Workspace: "/work/p", Home: "/Users/dev", RealHome: "/Users/dev", Tmp: "/private/tmp/r"}
+	doc := &policy.Document{ExecDefault: policy.Text{Value: "allow"},
+		MachNotNeeded: []policy.Text{{Value: "com.apple.trustd.agent"}}}
+	p, err := resolve(doc, dirs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name    string
+		records []event.Record
+		exit    int
+		want    []string
+		not     []string
+	}{
+		{"curl failed", []event.Record{
+			{RawOp: "mach-lookup", Arg: "com.apple.TrustEvaluationAgent", Verdict: event.Deny, Count: 2, Proc: "curl"},
+			{RawOp: "mach-lookup", Arg: "com.apple.SystemConfiguration.configd", Verdict: event.Deny, Count: 1, Proc: "curl"},
+		}, 60,
+			[]string{"curl could not check a TLS certificate: the sandbox refused com.apple.TrustEvaluationAgent", "docs/troubleshooting.md", "2 system operations"},
+			[]string{"nothing here explains", "nothing is left to decide", "asbx observe"}},
+		{"an agent ended well", []event.Record{
+			{RawOp: "mach-lookup", Arg: "com.apple.TrustEvaluationAgent", Verdict: event.Deny, Count: 1, Proc: "git-remote-http"},
+		}, 0,
+			[]string{"git-remote-http could not check a TLS certificate", "docs/troubleshooting.md"},
+			[]string{"nothing is left to decide"}},
+		{"trustd listed as not needed", []event.Record{
+			{RawOp: "mach-lookup", Arg: "com.apple.trustd.agent", Verdict: event.Deny, Count: 1, Proc: "tool\nasbx: forged"},
+		}, 1,
+			[]string{"tool?asbx: forged could not check a TLS certificate: the sandbox refused com.apple.trustd.agent", "1 denied that the policy or its presets list as not needed"},
+			[]string{"\nasbx: forged", "nothing here explains"}},
+		{"granted by an overlay", []event.Record{
+			{RawOp: "mach-lookup", Arg: "com.apple.TrustEvaluationAgent", Verdict: event.Allow, Count: 1, Proc: "curl"},
+		}, 0,
+			[]string{"nothing is left to decide"},
+			[]string{"TLS certificate"}},
+	} {
+		trace := &event.Trace{Header: event.Header{Mode: "enforce", Workspace: dirs.Workspace, Home: dirs.Home, RealHome: dirs.RealHome, Tmp: dirs.Tmp, ExitCode: tt.exit}, Records: tt.records}
+		got := denialReport(p, trace, "trace.jsonl", "policy.yaml", nil, "")
+		for _, w := range tt.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: want %q in\n%s", tt.name, w, got)
+			}
+		}
+		for _, n := range tt.not {
+			if strings.Contains(got, n) {
+				t.Errorf("%s: do not want %q in\n%s", tt.name, n, got)
+			}
+		}
+	}
+}
+
 // run and observe refuse a workspace or a --tmp that the command could not
 // start in, before they make anything, with a message that names the path and
 // what is wrong with it. The kernel's own error names sandbox-exec instead.

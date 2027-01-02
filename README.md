@@ -163,9 +163,10 @@ example.com:80  allowed 1, denied 0, sent 116 bytes, received 757 bytes
 ...
 ```
 
-The examples use plain HTTP because, when this was written, Apple's `/usr/bin/curl` on macOS 27
-could not verify HTTPS certificates inside the sandbox: it asks a system service
-(`com.apple.TrustEvaluationAgent`) that the sandbox denies, so an allowed HTTPS request still fails.
+HTTPS works the same way. Every run gets a file of the roots the system trusts in `SSL_CERT_FILE`
+and `GIT_SSL_CAINFO`, because the system service that would otherwise check a certificate
+fetches addresses named in it, around the proxy, and the sandbox denies it
+([Troubleshooting](docs/troubleshooting.md#a-program-cannot-check-a-tls-certificate)).
 
 ## A short tour
 

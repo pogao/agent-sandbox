@@ -148,6 +148,7 @@ var checks = []struct {
 	{Platform, Error, mach("com.apple.pasteboard.1"), mach("com.example.service")},
 	{Platform, Error, mach("com.apple.coreservices.appleevents"), mach("com.apple.logd")},
 	{Platform, Warning, mach("com.apple.trustd.agent"), mach("com.example.service")},
+	{Platform, Warning, mach("com.apple.TrustEvaluationAgent"), mach("com.example.service")},
 	{Platform, Warning, mach("com.apple.SecurityServer"), read("/usr/lib/**")},
 	{Platform, Warning, raw("(allow iokit-open)"), read("/usr/lib/**")},
 

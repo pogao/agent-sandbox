@@ -173,6 +173,8 @@ func TestSuggestLeavesDecisionsAlone(t *testing.T) {
 		socket /private/var/run/mDNSResponder | node | denied
 		mach com.apple.SecurityServer | node | denied
 		mach com.apple.logd | node
+		mach com.apple.TrustEvaluationAgent | curl | denied
+		mach com.apple.trustd.agent | node | denied
 		read ${workspace}/a | node | denied
 		read ~/.new | node | denied`)
 	trace.BusyPorts = []int{5432}
@@ -182,6 +184,8 @@ func TestSuggestLeavesDecisionsAlone(t *testing.T) {
 	}
 	for title, want := range map[string]int{
 		"Denied by a rule": 2, "On the built-in": 2, "Direct": 1, "Loopback ports": 1, "Addresses": 1, "Unix sockets": 1, "System operations": 1,
+		// They fetch addresses named in a certificate, around the proxy.
+		"System services that check certificates": 1,
 	} {
 		if got := noteItems(adv.Notes, title); len(got) != want {
 			t.Errorf("%s: %q, want %d", title, got, want)

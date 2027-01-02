@@ -51,6 +51,8 @@ var topics = []struct {
 		"A socket gives the agent whatever the program behind it can do. If the task needs one, add unix:PATH under network.allow for that socket alone."},
 	{searched, "A search of the disk",
 		"A program such as find or grep -r looked into many places that have nothing to do with each other. A search skips what it may not see, so nothing is proposed. If the task needs some of these places, add those, or the directory that holds them, under filesystem.read."},
+	{trustService, "System services that check certificates",
+		"Nothing is proposed for these, on purpose. A program asked the system to check a TLS certificate, because the roots that asbx gives the run in SSL_CERT_FILE and GIT_SSL_CAINFO did not cover it, or because the program does not read them. These services fetch the addresses named in a certificate, outside the sandbox and around the proxy, so a run that makes its own certificate could send data anywhere. docs/troubleshooting.md, \"A program cannot check a TLS certificate\", has the options."},
 	{platformOp, "System operations the policy language cannot express",
 		"The backend's fixed baseline does not cover these. Most programs do without them, so try the draft first. If the run fails for lack of a Mach service, platform.macos.mach_lookup can name it; every use of that is worth a finding."},
 	{unresolved, "Events no rule can cover",
@@ -75,7 +77,7 @@ func (n *notebook) add(t topic, a *access, detail string) {
 	switch t {
 	case socket:
 		detail = socketKind(a.Target)
-	case platformOp:
+	case platformOp, trustService:
 		line = a.RawOp // one line for each operation
 	case searched:
 		line = strings.Join(a.procs, ", ")
@@ -130,7 +132,7 @@ func (n *notebook) finish() []Note {
 		for _, line := range slices.Sorted(maps.Keys(lines)) {
 			from := lines[line]
 			switch t.topic {
-			case platformOp:
+			case platformOp, trustService:
 				line += arguments(from)
 			case searched:
 				line += areas(from)

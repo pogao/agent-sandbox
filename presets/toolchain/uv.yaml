@@ -22,10 +22,10 @@ env:
     # A Python that uv downloads would be a program that later runs outside
     # the sandbox.
     UV_PYTHON_DOWNLOADS: never
-    # uv 0.14 asks com.apple.trustd.agent to check certificates unless it is
-    # given a file of them. The sandbox denies that service, because it can be
-    # made to fetch any address. uv 0.8 reads the same variable.
-    SSL_CERT_FILE: /etc/ssl/cert.pem
+# uv 0.14 asks com.apple.trustd.agent to check certificates unless it is given
+# a file of them in SSL_CERT_FILE, which asbx gives every run. The sandbox
+# denies that service, because it fetches the addresses named in a
+# certificate, around the proxy. uv 0.8 reads the same variable.
 # uv 0.8 stops with a panic when it cannot ask com.apple.SystemConfiguration.configd
 # for the system's proxy settings, before it makes any request; uv 0.14 does
 # without. That service also tells the run the DNS servers and network names,

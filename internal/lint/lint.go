@@ -391,9 +391,9 @@ func machFinding(r policy.Rule) Finding {
 		return finding(Warning, Platform, r,
 			"opens the login keychain, where other programs keep their tokens. Pass the one token the task needs with env.pass, or do this step outside the sandbox.")
 	}
-	if r.Text == "com.apple.trustd.agent" || r.Text == "com.apple.trustd" {
+	if slices.Contains(policy.TrustServices, r.Text) {
 		return finding(Warning, Platform, r,
-			"checks certificates outside the sandbox, and can be made to fetch any address on the way. For Go 1.27 or later, put SSL_CERT_FILE: /etc/ssl/cert.pem under env.set instead.")
+			"checks certificates outside the sandbox, and fetches the addresses named in a certificate it is given, around the proxy: a run that makes its own certificate can send data anywhere. asbx gives every run the system's trusted roots in SSL_CERT_FILE and GIT_SSL_CAINFO instead; see docs/troubleshooting.md.")
 	}
 	return finding(Info, Platform, r,
 		"uses the macOS-only section. Say what it is for in a comment; it is counted as something the policy language lacks.")
