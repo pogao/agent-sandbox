@@ -132,3 +132,14 @@ func TestCollectorReadsCaretEscapes(t *testing.T) {
 		t.Errorf("an unreadable line: %+v", got[2])
 	}
 }
+
+// log stream reports a gap with a line of its own, which has no tag. It is a
+// gap, not another run's report.
+func TestCollectorCountsLossEvents(t *testing.T) {
+	var got []event.Record
+	c := testCollector(&got)
+	c.line([]byte(`{"eventType":"lossEvent","eventMessage":"lost 37 unreliable messages from ...","timestamp":"2027-01-02 12:00:01.000000-0800"}`))
+	if c.lossEvents != 1 || c.foreign != 0 || len(got) != 0 {
+		t.Errorf("lossEvents %d, foreign %d, reports %v", c.lossEvents, c.foreign, got)
+	}
+}

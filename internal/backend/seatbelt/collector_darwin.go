@@ -147,6 +147,12 @@ func (c *collector) line(line []byte) {
 		// trusted: it is kept whole, as a denial.
 		r = event.Record{RawOp: "unparsed", Arg: "unreadable: " + string(line[:min(len(line), 4096)]), Verdict: event.Deny, Count: 1}
 	} else {
+		// A gap that log stream reports carries no tag: it is counted
+		// before the tag is looked at.
+		if m.EventType == "lossEvent" {
+			c.keep(m.EventType, event.Record{})
+			return
+		}
 		body, ours := stripTag(m.EventMessage, c.tag)
 		if !ours {
 			c.mu.Lock()
