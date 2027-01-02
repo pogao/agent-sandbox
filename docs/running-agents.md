@@ -315,10 +315,10 @@ Once you have signed in, that line reads `asbx: the run has the sign-in of Codex
 
 The kept directory, with `asbx`'s directory above it, `~/Library/Application Support/asbx`, is on
 the [sensitive list](policy-reference.md#the-sensitive-list) of every run, so no run can make that
-directory either, as a link that would lead your sign-in elsewhere. `asbx observe` cannot read it, `policy suggest`, `policy generate`, and the lines at the end of a run
-never offer a rule for it, and `home.copy_in` never copies it. A run given the flag opens it only to
-the rules that name something in it, as `login/codex` does; a wider one, such as
-`${realhome}/Library/**`, opens nothing there. `asbx policy explain` says both what a run does
+directory either, as a link that would lead your sign-in elsewhere. `asbx observe` cannot read it;
+`policy suggest`, `policy generate`, and the lines at the end of a run never offer a rule for it; and
+`home.copy_in` never copies it. A run given the flag opens it only to the rules that name something
+in it, as `login/codex` does; a wider one, such as `${realhome}/Library/**`, opens nothing there. `asbx policy explain` says both what a run does
 without the flag and what one with it would.
 
 **What a run can leave there.** A run given the flag may write the three names above. Whatever it
@@ -390,8 +390,8 @@ effort, the provider's address, and a header:
 | untrusted, with `-c 'projects={"/path/to/project"={trust_level="trusted"}}'` on Codex's command line | the project's settings again |
 
 Web search could not be measured: through a stand-in provider, Codex offered no search tool even
-with `-c web_search=live`. From the source, `web_search` is not among the keys Codex keeps from a
-project, so a trusted project could turn it back on. In an untrusted project, Codex also ignores the
+with `-c web_search=live`. From the source, `web_search` is not among the keys that Codex refuses to
+take from a project, so a trusted project could turn it back on. In an untrusted project, Codex also ignores the
 project's hooks and exec policies; its skills still load.
 
 To use a project's settings for one run, pass them with `-c`, or trust the project on Codex's command
