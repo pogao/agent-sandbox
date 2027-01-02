@@ -132,11 +132,14 @@ func matchesName(patterns []string, name string) bool {
 }
 
 // runtimeEnv adds what the sandbox itself needs to base: the proxy address and
-// the run's directories.
-func runtimeEnv(base map[string]string, dirs policy.Dirs, proxyPort int) map[string]string {
+// the run's directories. The variables in through get the proxy address too.
+func runtimeEnv(base map[string]string, dirs policy.Dirs, proxyPort int, through ...string) map[string]string {
 	proxy := (&url.URL{Scheme: "http", Host: "127.0.0.1:" + strconv.Itoa(proxyPort)}).String()
 	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"} {
 		base[name], base[strings.ToLower(name)] = proxy, proxy
+	}
+	for _, name := range through {
+		base[name] = proxy
 	}
 	base["NO_PROXY"], base["no_proxy"] = "localhost,127.0.0.1,::1", "localhost,127.0.0.1,::1"
 	base["NODE_USE_ENV_PROXY"] = "1" // Node's own fetch ignores the proxy without it
@@ -200,7 +203,7 @@ func (s *session) execute(mode backend.Mode, p *policy.Policy, env map[string]st
 		}
 		s.busy = slices.DeleteFunc(busy, func(p int) bool { return slices.Contains(ports, p) })
 	}
-	list, names := envList(runtimeEnv(env, s.dirs, proxy.Port()))
+	list, names := envList(runtimeEnv(env, s.dirs, proxy.Port(), p.Packages.RunProxyVars()...))
 	be := seatbelt.New()
 	res, err := be.Run(context.Background(), backend.Spec{
 		Mode: mode, Argv: s.argv, Dir: s.dirs.Workspace, Env: list, Policy: p,

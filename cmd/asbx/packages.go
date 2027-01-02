@@ -131,7 +131,7 @@ func within(path, dir string) bool {
 // proxy, for the line at the end of a run.
 var clientSettings = map[string]string{
 	"go":       "GOPROXY",
-	"npm":      "npm_config_registry (npm, pnpm), YARN_REGISTRY (Yarn 1), YARN_NPM_REGISTRY_SERVER (Yarn 2 and later), or BUN_CONFIG_REGISTRY",
+	"npm":      "npm_config_registry (npm), pnpm_config_registry (pnpm), YARN_REGISTRY (Yarn 1), YARN_NPM_REGISTRY_SERVER (Yarn 2 and later), or BUN_CONFIG_REGISTRY",
 	"pypi":     "PIP_INDEX_URL (pip) or UV_DEFAULT_INDEX (uv); Poetry takes its sources from pyproject.toml",
 	"rubygems": "GEMRC (gem) or BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/ (Bundler)",
 	"cargo":    "the source replacement of crates-io in $CARGO_HOME/config.toml",
