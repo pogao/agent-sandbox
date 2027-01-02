@@ -357,15 +357,18 @@ var hopHeaders = []string{"Connection", "Proxy-Connection", "Keep-Alive", "Proxy
 // forward passes a plain http request on to addr and returns the status the
 // client got and the bytes sent to and received from addr.
 func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, addr string) (status int, sent, received int64) {
-	var up *counted
+	// The transport dials on a goroutine of its own, which can end after
+	// RoundTrip has returned.
+	var up atomic.Pointer[counted]
 	tr := &http.Transport{
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			c, err := p.cfg.dial(ctx, network, addr)
 			if err != nil {
 				return nil, err
 			}
-			up = &counted{Conn: c}
-			return up, nil
+			cc := &counted{Conn: c}
+			up.Store(cc)
+			return cc, nil
 		},
 		DisableKeepAlives: true,
 	}
@@ -390,8 +393,8 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, addr string) (st
 		resp.Body.Close()
 		status = resp.StatusCode
 	}
-	if up != nil {
-		sent, received = up.sent.Load(), up.received.Load()
+	if cc := up.Load(); cc != nil {
+		sent, received = cc.sent.Load(), cc.received.Load()
 	}
 	return status, sent, received
 }

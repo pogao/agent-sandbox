@@ -2,12 +2,14 @@ package netproxy
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
@@ -181,4 +183,41 @@ func TestLogTunnel(t *testing.T) {
 	if n := len(got.wait(t, 3)); n != 3 {
 		t.Errorf("a refused tunnel has %d lines, want its decision only", n-2)
 	}
+}
+
+// A client that goes away while the proxy still dials the host: the dial ends
+// after the request has, and the bytes of the connection it made are read
+// without a race (go test -race).
+func TestForwardWhenTheDialEndsLate(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "body") }))
+	defer up.Close()
+	var got entries
+	cfg := Config{Log: got.add}
+	cfg.resolve = func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("203.0.113.1")}, nil
+	}
+	dialed := make(chan struct{})
+	cfg.dial = func(_ context.Context, network, _ string) (net.Conn, error) {
+		defer close(dialed)
+		time.Sleep(150 * time.Millisecond)
+		return net.Dial(network, up.Listener.Addr().String())
+	}
+	p, err := Start(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", p.Port()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(c, "GET http://site.example/x HTTP/1.1\r\nHost: site.example\r\n\r\n")
+	time.Sleep(30 * time.Millisecond)
+	c.Close()
+	e := got.wait(t, 1)[0]
+	if e.Kind != accesslog.KindHTTP || e.Status != http.StatusBadGateway {
+		t.Errorf("%+v", e)
+	}
+	<-dialed
+	time.Sleep(50 * time.Millisecond)
 }
