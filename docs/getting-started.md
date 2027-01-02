@@ -154,18 +154,21 @@ The access log holds every denial of that run with its time, the program, and wh
 ```
 $ asbx log ../out/refusals
 asbx: log of an enforce run at level denied, started ...
-asbx: workspace /private/tmp/demo, home /private/tmp/asbx-home-2275559921 (the account's: ~), temp /private/tmp/asbx-4205599665, policy 60cbacce967e9b36
-23:24:28.302  DENY   fs.read      /private/tmp/outside.txt  cat[30877]  (file-read-data)  by no rule
-23:24:28.308  DENY   fs.read      /private/tmp/demo/.env  cat[30878]  (file-read-data)  by sensitive list: "floor /**/.env" at "built-in sensitive list"
-23:24:28.309  DENY   fs.write     /private/tmp/new.txt  bash[30871]  (file-write-create)  by no rule
-23:24:28.317  DENY   platform     "ipc-posix-shm-read-data apple.shm.notification_center"  curl[30879]  (ipc-posix-shm-read-data)  by baseline
+asbx: workspace /private/tmp/demo, home /private/tmp/asbx-home-2029206464 (the account's: ${realhome}), temp /private/tmp/asbx-2818810220, policy 60cbacce967e9b36
+05:21:26.421  DENY   fs.read      /private/tmp/outside.txt  cat[49577]  (file-read-data)  by no rule
+05:21:26.426  DENY   fs.read      /private/tmp/demo/.env  cat[49578]  (file-read-data)  by sensitive list: "floor /**/.env" at "built-in sensitive list"
+05:21:26.427  DENY   fs.write     /private/tmp/new.txt  bash[49576]  (file-write-create)  by no rule
+05:21:26.432  DENY   platform     "ipc-posix-shm-read-data apple.shm.notification_center"  curl[49579]  (ipc-posix-shm-read-data)  by baseline
 ...
-23:24:28.333  DENY   fs.read      ~/.CFUserTextEncoding  curl[30879]  (file-read-data)  by not needed: "filesystem.not_needed ${realhome}/.CFUserTextEncoding" at preset:base:43:7
+05:21:26.437  DENY   fs.read      ${realhome}/.CFUserTextEncoding  curl[49579]  (file-read-data)  by not needed: "filesystem.not_needed ${realhome}/.CFUserTextEncoding" at preset:base:43:7
 ...
-23:24:28.351  DENY   net.connect  example.com:443  (proxy-connect)  conn 1  by no rule
+05:21:26.459  DENY   net.connect  example.com:443  (proxy-connect)  conn 1  by no rule
 asbx: ended ... with exit code 0; 14 entries, 14 of them denied
-asbx: heartbeats: 39 sent, 0 lost; the kernel's reports came after 0.6 ms (median), 2.6 ms at most
+asbx: heartbeats: 38 sent, 0 lost; the kernel's reports came after 0.5 ms (median), 1.7 ms at most
 ```
+
+`~` in the log is the run's throwaway home. A path in your own home is written `${realhome}`, as a
+policy writes it, so that the output can be shared without your account's name.
 
 By default the log holds refusals and connections through the proxy only; `--log actions` and
 `--log all` add allowed operations. [The access log](access-log.md) explains the levels, the
@@ -179,5 +182,5 @@ filters, and what the log cannot tell you.
 - If something fails, see [Troubleshooting](troubleshooting.md).
 - Before trusting the sandbox with anything, read the [Security model](security-model.md).
 
-In these pages, the account's home directory is written `~`, and the examples ran in directories
-below `/private/tmp`. Output is shortened where it says `...`.
+In these pages, the account's home directory is written `~` where `asbx` prints it in full, and the
+examples ran in directories below `/private/tmp`. Output is shortened where it says `...`.

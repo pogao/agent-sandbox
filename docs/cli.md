@@ -11,7 +11,7 @@ Every command and flag of `asbx`, checked against the usage text and the flag de
 ```
 usage:
   asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--hosts] DIR|FILE
-  asbx observe [--workspace DIR] [--allow-write PATH]... [--out DIR] [--tmp DIR] [--agent NAME] [--driver NAME] [--label K=V]... [--plumbing-port N]... [--anonymous] -- COMMAND
+  asbx observe [--workspace DIR] [--allow-write PATH]... [--out DIR] [--tmp DIR] [--agent NAME] [--agent-version V] [--driver NAME] [--label K=V]... [--plumbing-port N]... [--anonymous] -- COMMAND
   asbx policy check --policy FILE [--invariants FILE|builtin] [--json] [--workspace DIR] TRACE...
   asbx policy compile --policy FILE [--overlay FILE]... [--workspace DIR] [--log denied|actions|all]
   asbx policy describe --policy FILE
@@ -69,30 +69,34 @@ Runs COMMAND under a policy, denying everything the policy does not allow.
 | `--package-proxy URL` | none | Sets `packages.proxy` after every file and overlay. See [Package proxy](package-proxy.md) |
 | `--log LEVEL` | `denied` | Which allowed operations the access log holds as well: `denied` (none), `actions`, or `all`. See [The access log](access-log.md#levels) |
 | `--report-allows` | off | The same as `--log all`. Given together with `--log` of another level, it is an error |
-| `--workspace DIR` | the current directory | The project the command works in |
+| `--workspace DIR` | the current directory | The project the command works in. It must exist and be a directory you can read and enter |
 | `--out DIR` | `runs/YYYYMMDD-HHMMSS` below the current directory | Where the trace, the access log, and `default-policy.yaml` go. Made if missing. The run cannot write there |
-| `--tmp DIR` | a new directory `/tmp/asbx-NNN`, removed after the run | The run's temporary directory, `${tmp}` and `TMPDIR`. A directory you give is kept |
-| `--agent NAME`, `--agent-version V`, `--driver NAME`, `--label K=V` | none | Recorded in the trace header, for your own bookkeeping. They change nothing in the run. `--label` is repeatable. `--agent-version` is accepted but not in the usage text |
+| `--tmp DIR` | a new directory `/tmp/asbx-NNN`, removed after the run | The run's temporary directory, `${tmp}` and `TMPDIR`. A directory you give must exist and be writable, is taken from the current directory if it is relative, and is kept |
+| `--agent NAME`, `--agent-version V`, `--driver NAME`, `--label K=V` | none | Recorded in the trace header (`agent`, `agent_version`, `driver`, `labels`), for your own bookkeeping. They change nothing in the run. `--label` is repeatable |
 | `--plumbing-port N` | none | A loopback port the run may always reach, such as a local model server that other tooling started. Traffic to it is recorded as `plumbing`. Repeatable |
 | `--anonymous` | off | Hides what would tell a hosted model whose machine this is: the account name and the listings of `/Users`, `/Volumes`, `/Applications`, `/Library/Application Support`, and Homebrew's program directories. What lies below stays usable |
 
 `--allow-write` belongs to `observe`; with `run` it is an error: "--allow-write belongs to observe;
 with run, the policy decides what may be written".
 
-Before the command starts, `run` checks the workspace (see
+Before it makes anything, `run` checks that the workspace and `--tmp` exist and can be used (see
+[Troubleshooting](troubleshooting.md#the-workspace-or-the-temporary-directory-does-not-exist)).
+Before the command starts, it checks the workspace (see
 [Troubleshooting](troubleshooting.md#the-run-refuses-the-workspace)), protects the policy files, the
 output directory, and the `asbx` program, denies the control sockets that the environment names and
 the terminals of other windows, and prepares a throwaway home if the policy asks for one. After the
 command ends, it prints the report of denials and the line with the access log's path.
 
 Errors: `missing the command to run; put it after "--"`; `exec: "NAME": executable file not found in
-$PATH`; `--log "X": want denied, actions, or all`; `--report-allows means --log all, not --log
-actions`; `--label "X": want NAME=VALUE`; `--plumbing-port "X" is not a port`.
+$PATH`; `workspace DIR does not exist`, `is not a directory`, or `cannot be read: permission
+denied`; the same for `--tmp DIR`, and `--tmp DIR cannot be written: permission denied`; `--out DIR
+cannot be made: mkdir ...`; `--log "X": want denied, actions, or all`; `--report-allows means --log
+all, not --log actions`; `--label "X": want NAME=VALUE`; `--plumbing-port "X" is not a port`.
 
 ## asbx observe
 
 ```
-asbx observe [--workspace DIR] [--allow-write PATH]... [--out DIR] [--tmp DIR] [--agent NAME] [--driver NAME] [--label K=V]... [--plumbing-port N]... [--anonymous] -- COMMAND
+asbx observe [--workspace DIR] [--allow-write PATH]... [--out DIR] [--tmp DIR] [--agent NAME] [--agent-version V] [--driver NAME] [--label K=V]... [--plumbing-port N]... [--anonymous] -- COMMAND
 ```
 
 Runs COMMAND permissively and records what it does, for `policy generate`. What observe still
@@ -114,7 +118,9 @@ asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--hos
 ```
 
 Prints an access log, one entry to a line. The argument is a run's output directory (the file
-`access.jsonl` in it is read) or the file itself. See [The access log](access-log.md).
+`access.jsonl` in it is read) or the file itself. Paths in the run's home are written `~`, and,
+after a run with a throwaway home, paths in the account's home `${realhome}`, so that the output
+holds no account name; the file keeps the full paths. See [The access log](access-log.md).
 
 | Flag | Meaning |
 |------|---------|
@@ -134,7 +140,8 @@ asbx trace summary TRACE
 ```
 
 A compact summary of one trace: the mode, program, exit code, and duration; whether it is
-incomplete; what the variables stand for; the variables the command was kept from; counts by kind;
+incomplete; what the variables stand for, with the account's home written `~`, or `${realhome}`
+after a run with another home; the variables the command was kept from; counts by kind;
 every denial; the programs that ran; the directories written and read; the platform operations.
 
 ## asbx policy generate
@@ -286,9 +293,11 @@ asbx policy explain --policy FILE [--workspace DIR] KIND TARGET
 
 Runs one event through Decide and prints the verdict, the reason, and the rule with the file, line,
 and column it came from. KIND is `fs.read`, `fs.write`, `fs.meta`, `net.connect`, `net.listen`,
-`proc.exec`, or `platform`. A path must be absolute or start with `~`. A host without a port gets
-`:443`. For `platform`, the target is the operation and its argument, such as
-`"mach-lookup com.apple.trustd.agent"`. Exits with 1 on deny.
+`proc.exec`, or `platform`. A path must be absolute or start with `~` or `${realhome}`, as `asbx
+log` writes them. A host without a port gets `:443`. The answer writes paths in `$HOME` as `~`, and,
+if `$HOME` is not the account's home, those in the account's home as `${realhome}`. For `platform`,
+the target is the operation and its argument, such as `"mach-lookup com.apple.trustd.agent"`. Exits
+with 1 on deny.
 
 Errors: `unknown kind "X"; use fs.read, fs.write, fs.meta, net.connect, net.listen, proc.exec, or
 platform`; `"./x" is not an absolute path`.

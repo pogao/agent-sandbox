@@ -561,8 +561,10 @@ be none; please report one).
 asbx log [--follow] [--verdict allow|deny] [--kind KIND]... [--proc NAME] [--hosts] DIR|FILE
 ```
 
-`asbx log` prints one entry to a line: the time, `DENY` or `allow`, the kind, the target with `~`
-for the home, the program and its process, and what decided. `--kind fs` and `--kind net` stand
+`asbx log` prints one entry to a line: the time, `DENY` or `allow`, the kind, the target, the
+program and its process, and what decided. It writes the homes as a policy does, `~` for the run's
+home and, after a run with a throwaway home, `${realhome}` for the account's, the longer first, in
+every path and rule it prints; the file keeps the full paths. `--kind fs` and `--kind net` stand
 for every kind of file or network access. `--hosts` prints one row per host, with the connections
 allowed and denied and the bytes sent and received, of the connections the filter selects; a tunnel
 without a closing line is named as such, not counted as no bytes. `--follow` prints entries as they

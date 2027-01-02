@@ -127,15 +127,13 @@ func policyExplain(args []string) error {
 	}
 	target := rest[1]
 	if strings.HasPrefix(string(kind), "fs.") || kind == event.ProcExec {
-		if target == "~" || strings.HasPrefix(target, "~/") {
-			target = p.Dirs.Home + target[1:]
-		}
+		target = expandHome(p.Dirs, target)
 		if !strings.HasPrefix(target, "/") {
 			return fmt.Errorf("%q is not an absolute path", target)
 		}
 		target = canon(target)
 	} else if sock, ok := strings.CutPrefix(target, "unix:"); ok {
-		target = "unix:" + canon(sock)
+		target = "unix:" + canon(expandHome(p.Dirs, sock))
 	} else if kind == event.NetConnect && !strings.Contains(target, ":") {
 		target += ":443"
 	}
@@ -144,30 +142,49 @@ func policyExplain(args []string) error {
 	if d.Allow {
 		verdict = "allow"
 	}
-	fmt.Printf("%s  %s %s\n", verdict, kind, target)
+	// The answer is written with the homes short, as asbx log writes them.
+	homes := event.Homes{Home: p.Dirs.Home, RealHome: p.Dirs.RealHome}
+	shown := homes.Path(target)
+	if kind == event.Platform {
+		shown = homes.Text(target)
+	}
+	fmt.Printf("%s  %s %s\n", verdict, kind, shown)
+	var b strings.Builder
 	switch d.Reason {
 	case policy.NotNeeded:
-		fmt.Printf("  %s says that programs do without this, and nothing allows it\n  written at %s\n", d.Rule, d.Origin)
+		fmt.Fprintf(&b, "  %s says that programs do without this, and nothing allows it\n  written at %s\n", d.Rule, d.Origin)
 	case policy.ByDefault:
-		fmt.Println("  no rule covers this, and what no rule covers is denied")
+		fmt.Fprintln(&b, "  no rule covers this, and what no rule covers is denied")
 	case policy.ByFloor:
-		fmt.Printf("  built-in sensitive list: %s. No policy can allow this.\n", strings.TrimPrefix(d.Rule, "floor "))
+		fmt.Fprintf(&b, "  built-in sensitive list: %s. No policy can allow this.\n", strings.TrimPrefix(d.Rule, "floor "))
 	case policy.ByGuard:
-		fmt.Printf("  built-in guarded list: %s. Only a rule that names this place allows it.\n", strings.TrimPrefix(d.Rule, "guarded "))
+		fmt.Fprintf(&b, "  built-in guarded list: %s. Only a rule that names this place allows it.\n", strings.TrimPrefix(d.Rule, "guarded "))
 	case policy.Uncontrolled:
-		fmt.Println("  not controlled by policies")
+		fmt.Fprintln(&b, "  not controlled by policies")
 	case policy.NoVocabulary:
-		fmt.Println("  the policy language cannot express this; the backend's fixed baseline decides")
+		fmt.Fprintln(&b, "  the policy language cannot express this; the backend's fixed baseline decides")
 	default:
-		fmt.Printf("  %s: %s\n  written at %s\n", d.Reason, d.Rule, d.Origin)
+		fmt.Fprintf(&b, "  %s: %s\n  written at %s\n", d.Reason, d.Rule, d.Origin)
 	}
 	if d.Note != "" {
-		fmt.Println("  " + d.Note)
+		fmt.Fprintln(&b, "  "+d.Note)
 	}
+	fmt.Print(homes.Text(b.String()))
 	if !d.Allow {
 		return exitCode(1)
 	}
 	return nil
+}
+
+// expandHome reads ~ and ${realhome} at the start of a path, as policies and
+// asbx log write them.
+func expandHome(d policy.Dirs, path string) string {
+	for _, v := range []struct{ name, dir string }{{"~", d.Home}, {"${realhome}", d.RealHome}} {
+		if rest, ok := strings.CutPrefix(path, v.name); ok && (rest == "" || rest[0] == '/') {
+			return v.dir + rest
+		}
+	}
+	return path
 }
 
 const showUsage = "policy show --policy FILE [--resolved] [--workspace DIR]"
@@ -179,6 +196,9 @@ func policyShow(args []string) error {
 	ws := fs.String("workspace", "", "")
 	if _, err := parse(fs, showUsage, args); err != nil {
 		return err
+	}
+	if *file == "" {
+		return errRequired
 	}
 	if !*resolved {
 		data, err := os.ReadFile(*file)

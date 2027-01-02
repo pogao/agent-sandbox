@@ -79,8 +79,8 @@ func denialReport(p *policy.Policy, t *event.Trace, trace, file string, overlays
 		if e.Proc != "" && e.Proc != "proxy" {
 			line += "  (" + e.Proc + ")"
 		}
-		if line = event.OneLine(line); detail != "" {
-			line += "  " + detail
+		if line = event.OneLine(line); detail != "" { // a rule and where it was written
+			line += "  " + event.Homes{Home: p.Dirs.Home, RealHome: p.Dirs.RealHome}.Text(detail)
 		}
 		found[kind] = append(found[kind], line)
 	}

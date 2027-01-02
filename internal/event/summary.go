@@ -20,14 +20,22 @@ func Summary(t *Trace) string {
 	p := func(format string, args ...any) { b.WriteString(OneLine(fmt.Sprintf(format, args...)) + "\n") }
 	events := t.Events()
 
-	p("%s run of %s, exit code %d, %s", t.Mode, cmp.Or(t.Agent, t.Executable), t.ExitCode, t.End.Sub(t.Start).Round(time.Millisecond))
+	p("%s run of %s, exit code %d, %s", t.Mode, cmp.Or(t.Agent, t.Short(t.Executable)), t.ExitCode, t.End.Sub(t.Start).Round(time.Millisecond))
 	if t.Driver != "" {
 		p("driven by %s", t.Driver)
 	}
 	if t.Incomplete != "" {
 		p("INCOMPLETE: %s", t.Incomplete)
 	}
-	p("~ = %s, ${workspace} = %s, ${tmp} = %s", t.Home, t.Workspace, t.Tmp)
+	// The account's home is not written out: it holds the account's name.
+	homes := Homes{Home: t.Home, RealHome: t.RealHome}
+	home := "~"
+	if t.Home == "" {
+		home = ""
+	} else if t.RealHome != "" && !strings.EqualFold(t.RealHome, t.Home) {
+		home = Homes{RealHome: t.RealHome}.Path(t.Home)
+	}
+	p("~ = %s, ${workspace} = %s, ${tmp} = %s", home, homes.Path(t.Workspace), homes.Path(t.Tmp))
 	if len(t.EnvWithheld) > 0 {
 		p("variables kept from the command: %s", strings.Join(t.EnvWithheld, ", "))
 	}
@@ -69,7 +77,11 @@ func Summary(t *Trace) string {
 		}
 		switch e.Kind {
 		case NetConnect, NetListen:
-			hosts = append(hosts, fmt.Sprintf("%-11s %s", e.Kind, e.Target))
+			target := e.Target
+			if sock, ok := strings.CutPrefix(target, "unix:"); ok {
+				target = "unix:" + t.Short(sock)
+			}
+			hosts = append(hosts, fmt.Sprintf("%-11s %s", e.Kind, target))
 		case ProcExec:
 			execs = append(execs, t.Short(e.Target))
 		case FSRead:

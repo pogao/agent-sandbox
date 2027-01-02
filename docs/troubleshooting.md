@@ -23,16 +23,23 @@ list", for `~/.config` or `~/Library`). The fix is the same each time: `cd` into
 `--workspace` with the project's directory. A directory that holds several projects, such as
 `~/repos`, is accepted, and a run there may write all of them; avoid that.
 
-## "fork/exec /usr/bin/sandbox-exec: no such file or directory"
+## The workspace or the temporary directory does not exist
 
 ```
 $ asbx run --workspace /private/tmp/nonexistent --policy ../shell.yaml --out ../out/ws3 -- true
-asbx: 0 entries in the access log, 0 of them denied: /private/tmp/out/ws3/access.jsonl
-asbx: fork/exec /usr/bin/sandbox-exec: no such file or directory
+asbx: workspace /private/tmp/nonexistent does not exist
 ```
 
-The message names `sandbox-exec`, but the missing directory is the workspace. Check the path you gave
-to `--workspace`.
+`run` and `observe` check the workspace, and the directory given with `--tmp`, before they make or
+start anything: each must exist, be a directory, and be one you can read and enter, and `--tmp` one
+you can write. The message names the path and says which of these fails ("does not exist", "is not
+a directory", "cannot be read: permission denied", "cannot be written: permission denied"). A
+relative path is taken from the current directory. An `--out` that cannot be made is named the same
+way: `--out DIR cannot be made: ...`.
+
+The offline commands (`policy explain`, `policy compile`, `policy lint`, `policy show`, and
+`policy check --invariants`) only put the path of `--workspace` in for `${workspace}`, so there the
+directory need not exist.
 
 ## The command fails, and the report lists nothing
 

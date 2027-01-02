@@ -85,7 +85,7 @@ func printLog(out *bufio.Writer, r io.Reader, filter logFilter, follow, hosts bo
 	var sum hostSums
 	var footer bool
 	var unparsed, cut int
-	var home string
+	var homes event.Homes
 	for {
 		it, err := rd.Next()
 		if err == io.EOF {
@@ -110,35 +110,35 @@ func printLog(out *bufio.Writer, r io.Reader, filter logFilter, follow, hosts bo
 		}
 		switch {
 		case it.Header != nil:
-			home = it.Header.Home
+			homes = it.Header.Homes()
 			fmt.Fprintln(out, it.Header.Text())
 		case it.Footer != nil:
 			footer = true
 			if hosts {
-				sum.print(out)
+				sum.print(out, homes)
 			}
-			fmt.Fprintln(out, it.Footer.Text())
+			fmt.Fprintln(out, it.Footer.Text(homes))
 		case it.Entry != nil && hosts && it.Entry.Kind == accesslog.KindClose:
 			sum.close(it.Entry) // counted when the filter keeps its net.connect
 		case it.Entry != nil && filter.keep(it.Entry):
 			if hosts {
 				sum.add(it.Entry)
 			} else {
-				fmt.Fprintln(out, it.Entry.Text(home))
+				fmt.Fprintln(out, it.Entry.Text(homes))
 			}
 		case it.Bad != nil:
-			fmt.Fprintln(out, it.BadText())
+			fmt.Fprintln(out, it.BadText(homes))
 		}
 		if footer && follow {
 			break
 		}
 	}
 	if it, ok := rd.Rest(); ok {
-		fmt.Fprintln(out, it.BadText())
+		fmt.Fprintln(out, it.BadText(homes))
 	}
 	if !footer {
 		if hosts {
-			sum.print(out)
+			sum.print(out, homes)
 		}
 		fmt.Fprintln(out, "asbx: the log has no footer: the run still goes, or asbx was stopped before it could finish the log, so the last entries may be missing")
 		if unparsed > 0 {
@@ -195,7 +195,8 @@ func (s hostSums) close(e *accesslog.Entry) {
 	}
 }
 
-func (s hostSums) print(out io.Writer) {
+// print writes one row per host, with the homes short in a socket's path.
+func (s hostSums) print(out io.Writer, homes event.Homes) {
 	names := make([]string, 0, len(s))
 	for name := range s {
 		names = append(names, name)
@@ -203,7 +204,7 @@ func (s hostSums) print(out io.Writer) {
 	slices.Sort(names)
 	for _, name := range names {
 		h := s[name]
-		fmt.Fprintf(out, "%s  allowed %d, denied %d, sent %d bytes, received %d bytes", accesslog.Show(name), h.allowed, h.denied, h.sent, h.received)
+		fmt.Fprintf(out, "%s  allowed %d, denied %d, sent %d bytes, received %d bytes", accesslog.Show(homes.Path(name)), h.allowed, h.denied, h.sent, h.received)
 		switch n := len(h.open); n {
 		case 0:
 		case 1:

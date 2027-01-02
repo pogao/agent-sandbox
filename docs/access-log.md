@@ -38,17 +38,17 @@ cannot move the cursor, clear the screen, or pass for a second entry.
 ```
 $ asbx log ../out/refusals
 asbx: log of an enforce run at level denied, started ...
-asbx: workspace /private/tmp/demo, home /private/tmp/asbx-home-2275559921 (the account's: ~), temp /private/tmp/asbx-4205599665, policy 60cbacce967e9b36
-23:24:28.302  DENY   fs.read      /private/tmp/outside.txt  cat[30877]  (file-read-data)  by no rule
-23:24:28.308  DENY   fs.read      /private/tmp/demo/.env  cat[30878]  (file-read-data)  by sensitive list: "floor /**/.env" at "built-in sensitive list"
-23:24:28.309  DENY   fs.write     /private/tmp/new.txt  bash[30871]  (file-write-create)  by no rule
+asbx: workspace /private/tmp/demo, home /private/tmp/asbx-home-2029206464 (the account's: ${realhome}), temp /private/tmp/asbx-2818810220, policy 60cbacce967e9b36
+05:21:26.421  DENY   fs.read      /private/tmp/outside.txt  cat[49577]  (file-read-data)  by no rule
+05:21:26.426  DENY   fs.read      /private/tmp/demo/.env  cat[49578]  (file-read-data)  by sensitive list: "floor /**/.env" at "built-in sensitive list"
+05:21:26.427  DENY   fs.write     /private/tmp/new.txt  bash[49576]  (file-write-create)  by no rule
 ...
-23:24:28.329  DENY   platform     "ipc-posix-shm-read-data apple.shm.notification_center"  curl[30879]  (ipc-posix-shm-read-data)  4 times  by baseline
-23:24:28.333  DENY   fs.read      ~/.CFUserTextEncoding  curl[30879]  (file-read-data)  by not needed: "filesystem.not_needed ${realhome}/.CFUserTextEncoding" at preset:base:43:7
+05:21:26.434  DENY   platform     "ipc-posix-shm-read-data apple.shm.notification_center"  curl[49579]  (ipc-posix-shm-read-data)  4 times  by baseline
+05:21:26.437  DENY   fs.read      ${realhome}/.CFUserTextEncoding  curl[49579]  (file-read-data)  by not needed: "filesystem.not_needed ${realhome}/.CFUserTextEncoding" at preset:base:43:7
 ...
-23:24:28.351  DENY   net.connect  example.com:443  (proxy-connect)  conn 1  by no rule
+05:21:26.459  DENY   net.connect  example.com:443  (proxy-connect)  conn 1  by no rule
 asbx: ended ... with exit code 0; 14 entries, 14 of them denied
-asbx: heartbeats: 39 sent, 0 lost; the kernel's reports came after 0.6 ms (median), 2.6 ms at most
+asbx: heartbeats: 38 sent, 0 lost; the kernel's reports came after 0.5 ms (median), 1.7 ms at most
 ```
 
 Each entry reads, left to right:
@@ -58,7 +58,7 @@ Each entry reads, left to right:
 | Time | `23:24:28.302` | When the kernel or the proxy saw it, in local time |
 | Verdict | `DENY`, `allow`, `-` | What happened. `-` is a line without a verdict, such as the end of a connection |
 | Kind | `fs.read` | See [Concepts](concepts.md#kinds-of-events) |
-| Target | `/private/tmp/outside.txt` | The path, host and port, or operation. The run's home is written `~` |
+| Target | `/private/tmp/outside.txt` | The path, host and port, or operation, with the homes written short (see below) |
 | Program | `cat[30877]` | The program's name and process id, for kernel reports |
 | Operation | `(file-read-data)` | The kernel's or the proxy's name for it |
 | Count | `4 times` | The kernel merged that many repeats into one report |
@@ -71,9 +71,13 @@ system operation the fixed baseline decides). Two more name refusals that are no
 the local network. In observe mode only what every mode denies is named; the rest of its refusals say
 `observe`.
 
-`asbx log` writes `~` for the home of the run. With a throwaway home that is the throwaway
-directory, and the account's home appears in full. (In these pages, the account's home is written
-`~` everywhere.)
+`asbx log` writes the homes short, as a policy writes them, so that what it prints can be pasted
+into an issue without the account's name: `~` for the home of the run, and, when the run had a
+throwaway home, `${realhome}` for the account's home. Where both fit, the longer one is used, so a
+run's home inside the account's is still `~`. This holds for the target, the rule and where it was
+written, the header (the workspace and the temporary directory are shown with the home they lie in,
+and the account's home is never written out), the footer, `--hosts`, and the lines that are not part
+of a log. The file `access.jsonl` keeps the full paths.
 
 The header and footer lines also say when something is missing: no footer (the run still goes, or
 `asbx` was stopped before it could finish the log), a last line that was cut off, reports the kernel

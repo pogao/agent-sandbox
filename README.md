@@ -130,11 +130,11 @@ The access log says what the run tried and which rule decided:
 
 ```console
 $ asbx log --kind net runs/web
-asbx: log of an enforce run at level denied, started 2027-01-02 04:20:21 +0000
-asbx: workspace /private/tmp/asbx-demo, home /private/tmp/asbx-home-2110006773 (the account's: ~), temp /private/tmp/asbx-1177914072, policy e2559558d46c9341
-04:20:22.232  DENY   net.http     example.com:80  (proxy-connect)  conn 1  GET http://example.com:80/  status 403  by no rule
-asbx: ended 2027-01-02 04:20:22 +0000 with exit code 0; 11 entries, 11 of them denied
-asbx: heartbeats: 35 sent, 0 lost; the kernel's reports came after 0.5 ms (median), 2.6 ms at most
+asbx: log of an enforce run at level denied, started 2027-01-02 05:21:43 +0000
+asbx: workspace /private/tmp/asbx-demo, home /private/tmp/asbx-home-2439917563 (the account's: ${realhome}), temp /private/tmp/asbx-3217911606, policy e2559558d46c9341
+05:21:43.634  DENY   net.http     example.com:80  (proxy-connect)  conn 1  GET http://example.com:80/  status 403  by no rule
+asbx: ended 2027-01-02 05:21:43 +0000 with exit code 0; 11 entries, 11 of them denied
+asbx: heartbeats: 35 sent, 0 lost; the kernel's reports came after 0.6 ms (median), 6.0 ms at most
 ```
 
 `asbx policy suggest` turns refusals into rules on standard output, with review notes on standard

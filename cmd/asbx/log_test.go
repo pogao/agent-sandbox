@@ -303,3 +303,113 @@ func TestLogHostsSaysWhatHasNoClosingLine(t *testing.T) {
 		t.Errorf("--verdict deny:\n%s", out)
 	}
 }
+
+// Under a throwaway home, a path in the account's home is shown as
+// ${realhome}, in every place the reader prints a path or a rule, and the
+// account's home itself is never printed. The file keeps the full paths.
+func TestLogWritesTheAccountsHomeShort(t *testing.T) {
+	const real = "/Users/dev"
+	for _, home := range []string{"/private/tmp/asbx-home-1", real + "/.asbx/home"} {
+		path := filepath.Join(t.TempDir(), accesslog.FileName)
+		w, err := accesslog.Create(path, accesslog.Header{Mode: "enforce", Level: accesslog.Denied, Start: time.Now(),
+			Home: home, RealHome: real, Workspace: real + "/repos/p", Tmp: "/private/tmp/asbx-2"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range []accesslog.Entry{
+			{Src: accesslog.Kernel, Kind: "fs.read", Target: real + "/.ssh/id", Verdict: event.Deny, Proc: "cat", By: "rule", Rule: "home.mode throwaway", Origin: real + "/policies/p.yaml:4:9"},
+			{Src: accesslog.Kernel, Kind: "fs.write", Target: home + "/.gitconfig", Verdict: event.Deny, Proc: "git", By: "no rule"},
+			{Src: accesslog.Kernel, Kind: "fs.write", Target: real + "/repos/p/runs/x/trace.jsonl", Verdict: event.Deny, Proc: "sh", By: "rule", Rule: "run output " + real + "/repos/p/runs/x", Origin: real + "/repos/p/.git"},
+			{Src: accesslog.Kernel, Kind: "net.connect", Target: "unix:" + real + "/.docker/run/docker.sock", Verdict: event.Deny, Proc: "docker", By: "sensitive list"},
+			{Src: accesslog.Kernel, Kind: "platform", Target: "cut Sandbox: perl(55) deny(1) file-read-data " + real + "/repos/p/ddd<…>", Verdict: event.Deny, Op: event.OpCut},
+		} {
+			w.Add(e)
+		}
+		w.Close(accesslog.Footer{End: time.Now(), Incomplete: "asbx stopped early: open " + real + "/repos/p/runs/x/trace.jsonl: disk full"})
+		f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+		f.WriteString(`{"t":"2027-01-01T00:00:00Z","target":"` + real + `/.aws/credentials"` + "\n")
+		f.Close()
+
+		out := readLogOutput(t, path, logFilter{}, false, false) + readLogOutput(t, path, logFilter{}, false, true)
+		for _, want := range []string{
+			"asbx: workspace ${realhome}/repos/p, home " + strings.Replace(home, real, "${realhome}", 1) + " (the account's: ${realhome}), temp /private/tmp/asbx-2,",
+			"DENY   fs.read      ${realhome}/.ssh/id  cat[0]",
+			`by rule: "home.mode throwaway" at ${realhome}/policies/p.yaml:4:9`,
+			"DENY   fs.write     ~/.gitconfig  git[0]",
+			`fs.write     ${realhome}/repos/p/runs/x/trace.jsonl  sh[0]  by rule: "run output ${realhome}/repos/p/runs/x" at ${realhome}/repos/p/.git`,
+			"DENY   net.connect  unix:${realhome}/.docker/run/docker.sock  docker[0]",
+			`"cut Sandbox: perl(55) deny(1) file-read-data ${realhome}/repos/p/ddd<…>"`,
+			"asbx: incomplete: asbx stopped early: open ${realhome}/repos/p/runs/x/trace.jsonl: disk full",
+			`\"target\":\"${realhome}/.aws/credentials\"`,
+			"\nunix:${realhome}/.docker/run/docker.sock  allowed 0, denied 1,",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("home %s: no %q in\n%s", home, want, out)
+			}
+		}
+		if strings.Contains(out, real+"/") || strings.Contains(out, real+" ") {
+			t.Errorf("home %s: the account's home is printed:\n%s", home, out)
+		}
+		if data, _ := os.ReadFile(path); !strings.Contains(string(data), `"target":"`+real+`/.ssh/id"`) {
+			t.Errorf("the file does not keep the full path:\n%s", data)
+		}
+	}
+}
+
+// With the account's home as the run's, the home is ~ and ${realhome} does
+// not appear.
+func TestLogWritesTheHomeAsTildeWhenItIsTheAccounts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), accesslog.FileName)
+	w, err := accesslog.Create(path, accesslog.Header{Home: "/Users/dev", RealHome: "/Users/dev", Workspace: "/Users/dev/repos/p", Tmp: "/private/tmp/asbx-2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Add(accesslog.Entry{Kind: "fs.read", Target: "/Users/dev/.ssh/id", Verdict: event.Deny})
+	w.Close(accesslog.Footer{})
+	out := readLogOutput(t, path, logFilter{}, false, false)
+	for _, want := range []string{"asbx: workspace ~/repos/p, home ~ (the account's: ~), temp /private/tmp/asbx-2,", " ~/.ssh/id\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "/Users/dev") || strings.Contains(out, "${realhome}") {
+		t.Errorf("the home is not ~ everywhere:\n%s", out)
+	}
+}
+
+// Homes whose names hold quotes, spaces, escapes, line breaks, and bytes that
+// are not UTF-8: paths in them are still written short, the run's home in the
+// header is escaped, and nothing reaches the terminal raw.
+func TestLogWritesOddHomesShortAndEscaped(t *testing.T) {
+	real := "/Users/o'd \"d\"\\ \x1b[2J\nname\xff"
+	home := "/private/tmp/asbx-home-\x1b]0;title\x07\u202e"
+	path := filepath.Join(t.TempDir(), accesslog.FileName)
+	w, err := accesslog.Create(path, accesslog.Header{Home: home, RealHome: real, Workspace: real + "/ws", Tmp: "/t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range append([]string{real + "/.ssh/id", home + "/.gitconfig", real + "2/x"}, crafted...) {
+		w.Add(accesslog.Entry{Src: accesslog.Kernel, Kind: "fs.read", Target: name, Verdict: event.Deny, Proc: "cat", Origin: real + "/p.yaml:1:1", By: "rule", Rule: "filesystem.deny " + real + "/**"})
+	}
+	w.Close(accesslog.Footer{Incomplete: "lost in " + real + "/ws"})
+	out := readLogOutput(t, path, logFilter{}, false, false)
+	noControl(t, out)
+	// The log holds valid JSON: an invalid byte becomes U+FFFD, in the
+	// header as in the entries.
+	held := strings.ToValidUTF8(real, "\uFFFD")
+	for _, want := range []string{
+		"asbx: workspace ${realhome}/ws, home " + accesslog.Show(home) + " (the account's: ${realhome}), temp /t,",
+		"  DENY   fs.read      ${realhome}/.ssh/id  cat[0]",
+		`by rule: "filesystem.deny ${realhome}/**" at ${realhome}/p.yaml:1:1`,
+		"  DENY   fs.read      ~/.gitconfig  cat[0]",
+		"  DENY   fs.read      " + accesslog.Show(held+"2/x") + "  cat[0]",
+		"asbx: incomplete: lost in ${realhome}/ws",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in\n%s", want, out)
+		}
+	}
+	if lines := strings.Count(out, "\n"); lines != 2+3+len(crafted)+2 {
+		t.Errorf("%d lines:\n%s", lines, out)
+	}
+}
